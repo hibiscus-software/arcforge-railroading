@@ -60,6 +60,11 @@ public final class RailroadingGameTests {
         TESTS.put("mesh_tie_count", TrackMesherGameTests::tieCount);
         TESTS.put("mesh_rules", TrackMesherGameTests::meshRules);
         TESTS.put("mesh_joins_straights", TrackMesherGameTests::joinsStraights);
+        TESTS.put("select_and_clear", TrackSelectionGameTests::selectAndClear);
+        TESTS.put("select_connected_end", TrackSelectionGameTests::selectConnectedEnd);
+        TESTS.put("selection_cleared_when_broken", TrackSelectionGameTests::clearedWhenBroken);
+        TESTS.put("target_from_aim", TrackSelectionGameTests::target);
+        TESTS.put("ghost_block_ties", TrackSelectionGameTests::ghostBlockTies);
         TESTS.forEach((name, test) -> FUNCTIONS.register(name, () -> test));
     }
 

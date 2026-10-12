@@ -1,5 +1,23 @@
 {
   "itemGroup.arcforge_railroading": "Arcforge: Railroading",
   "block.arcforge_railroading.track": "Track",
-  "item.arcforge_railroading.track": "Track"
+  "item.arcforge_railroading.track": "Track",
+
+  "message.arcforge_railroading.track.start": "Start selected. Click where the track should end.",
+  "message.arcforge_railroading.track.cleared": "Selection cleared",
+  "message.arcforge_railroading.track.curve": "Curve: radius %s, length %s, %s track",
+  "message.arcforge_railroading.track.straight": "Straight: %s blocks, %s track",
+  "message.arcforge_railroading.track.too_sharp": "Too sharp: radius %s, at least %s",
+  "message.arcforge_railroading.track.too_long": "Too long: %s blocks, at most %s",
+  "message.arcforge_railroading.track.too_steep": "Too steep: 1 in %s, at most 1 in %s",
+  "message.arcforge_railroading.track.too_high": "Climbs too far: %s blocks, at most %s",
+  "message.arcforge_railroading.track.behind": "The end is behind the start",
+  "message.arcforge_railroading.track.wrong_way": "The ends face each other",
+  "message.arcforge_railroading.track.miss": "The ends don't meet ahead of each other",
+  "message.arcforge_railroading.track.over_90": "Turns more than 90°",
+  "message.arcforge_railroading.track.obstructed": "Something's in the way at %s",
+  "message.arcforge_railroading.track.connected": "That track end is already connected",
+  "message.arcforge_railroading.track.items": "Not enough track: needs %s",
+  "message.arcforge_railroading.track.no_start": "The start track is gone",
+  "message.arcforge_railroading.track.not_allowed": "You can't build here"
 }

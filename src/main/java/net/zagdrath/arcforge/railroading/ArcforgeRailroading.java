@@ -18,6 +18,7 @@ import net.zagdrath.arcforge.railroading.network.RailroadingNetwork;
 import net.zagdrath.arcforge.railroading.registry.ModBlockEntityTypes;
 import net.zagdrath.arcforge.railroading.registry.ModBlocks;
 import net.zagdrath.arcforge.railroading.registry.ModCreativeTabs;
+import net.zagdrath.arcforge.railroading.registry.ModDataComponents;
 import net.zagdrath.arcforge.railroading.registry.ModItems;
 
 // Arcforge: Railroading by Zagdrath, an Arcforge addon. Must match the modId in META-INF/neoforge.mods.toml.
@@ -30,6 +31,7 @@ public class ArcforgeRailroading {
         ModBlocks.register(modEventBus);
         ModItems.register(modEventBus);
         ModBlockEntityTypes.register(modEventBus);
+        ModDataComponents.register(modEventBus);
         ModCreativeTabs.register(modEventBus);
         RailroadingNetwork.register(modEventBus);
         RailroadingGameTests.register(modEventBus);

@@ -57,10 +57,15 @@ public final class CurveFit {
         END
     }
 
-    // Why a fit can't be built, with the value that broke the rule and its limit where there is one.
-    public record Invalid(Reason reason, double value, double limit) implements Result {
+    // Why a fit can't be built, with the value that broke the rule and its limit where there is one, and the curve that
+    // broke it when there was one to check (so the ghost can show it).
+    public record Invalid(Reason reason, double value, double limit, @Nullable Curve attempt) implements Result {
         public Invalid(Reason reason) {
-            this(reason, 0, 0);
+            this(reason, 0, 0, null);
+        }
+
+        public Invalid(Reason reason, double value, double limit) {
+            this(reason, value, limit, null);
         }
     }
 
@@ -168,19 +173,19 @@ public final class CurveFit {
     // The checks every curve passes, in this order: radius, length (extension included), grade, then rise.
     private static Result check(Curve curve, double extensionLength, Limits limits) {
         if (curve.radius() < limits.minRadius() - EPSILON) {
-            return new Invalid(Reason.TOO_SHARP, curve.radius(), limits.minRadius());
+            return new Invalid(Reason.TOO_SHARP, curve.radius(), limits.minRadius(), curve);
         }
         double length = curve.path().length() + extensionLength;
         if (length > limits.maxLength() + EPSILON) {
-            return new Invalid(Reason.TOO_LONG, length, limits.maxLength());
+            return new Invalid(Reason.TOO_LONG, length, limits.maxLength(), curve);
         }
         double grade = curve.grade();
         if (grade > limits.maxGrade() + EPSILON) {
-            return new Invalid(Reason.TOO_STEEP, grade, limits.maxGrade());
+            return new Invalid(Reason.TOO_STEEP, grade, limits.maxGrade(), curve);
         }
         double rise = Math.abs(curve.bezier().p3().y() - curve.bezier().p0().y());
         if (rise > limits.maxRise() + EPSILON) {
-            return new Invalid(Reason.TOO_HIGH, rise, limits.maxRise());
+            return new Invalid(Reason.TOO_HIGH, rise, limits.maxRise(), curve);
         }
         return curve;
     }

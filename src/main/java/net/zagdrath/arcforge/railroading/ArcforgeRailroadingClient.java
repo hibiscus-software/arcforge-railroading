@@ -9,14 +9,18 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import net.zagdrath.arcforge.railroading.registry.ModBlockEntityTypes;
 import net.zagdrath.arcforge.railroading.track.client.TrackBlockEntityRenderer;
+import net.zagdrath.arcforge.railroading.track.client.TrackGhost;
 
 // The client side of Arcforge: Railroading. Not loaded on a dedicated server.
 @Mod(value = ArcforgeRailroading.MODID, dist = Dist.CLIENT)
 public class ArcforgeRailroadingClient {
     public ArcforgeRailroadingClient(IEventBus modEventBus) {
         modEventBus.addListener(ArcforgeRailroadingClient::registerRenderers);
+        NeoForge.EVENT_BUS.addListener(TrackGhost::onSubmitGeometry);
+        NeoForge.EVENT_BUS.addListener(TrackGhost::onClientTick);
     }
 
     private static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {

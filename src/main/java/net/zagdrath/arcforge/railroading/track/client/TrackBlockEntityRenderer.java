@@ -80,6 +80,11 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
 
     public TrackBlockEntityRenderer(BlockEntityRendererProvider.Context context) {}
 
+    // The sprite id of a track part's texture.
+    public static Identifier texture(TrackMesher.Texture texture) {
+        return TEXTURES.get(texture);
+    }
+
     @Override
     public State createRenderState() {
         return new State();

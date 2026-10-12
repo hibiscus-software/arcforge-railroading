@@ -58,6 +58,27 @@ public final class TrackRenderGeometry {
         return new TrackMesher.Spec(path, 0, length, new TrackMesher.Ties(2, length / 4, length * 3 / 4), from, dir, to, dir);
     }
 
+    // A track block's own piece, as its block model (or a diagonal's segment) draws it: for the ghost of blocks not yet
+    // placed.
+    public static TrackMesher.Spec block(BlockPos pos, TrackShape shape) {
+        if (shape.isDiagonal()) {
+            return diagonal(pos, shape);
+        }
+        Vec3d dir = shape.positive().unit();
+        Vec3d anchor = TrackNodes.anchor(pos);
+        Vec3d from = anchor.offsetXZ(dir, -0.5), to = anchor.offsetXZ(dir, 0.5);
+        // The slice's ties, measured along the shape's +axis from the block edge: model +Z is south (north-south) or
+        // west (east-west, which runs the other way along +X).
+        int[] ties = STRAIGHT_TIES[shape.phaseAt(pos)];
+        double first = Double.MAX_VALUE, last = -Double.MAX_VALUE;
+        for (int tie : ties) {
+            double s = (shape == TrackShape.NORTH_SOUTH ? tie : 16 - tie) / 16.0;
+            first = Math.min(first, s);
+            last = Math.max(last, s);
+        }
+        return new TrackMesher.Spec(new BezierPath(Bezier.straight(from, to)), 0, 1, new TrackMesher.Ties(ties.length, first, last), from, dir, to, dir);
+    }
+
     // The mesh origin for a block: its lower corner.
     public static Vec3d origin(BlockPos pos) {
         return new Vec3d(pos.getX(), pos.getY(), pos.getZ());

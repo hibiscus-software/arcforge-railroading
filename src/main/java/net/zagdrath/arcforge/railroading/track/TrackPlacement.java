@@ -50,10 +50,15 @@ public final class TrackPlacement {
     // (which costs its own cost). items is the total.
     public record Build(CurveFit.Result fit, List<NewBlock> blocks, @Nullable TrackConnection connection, int items) implements Plan {}
 
-    // Why a placement isn't allowed, and for an obstruction the block in the way.
-    public record Refused(Invalid invalid, @Nullable BlockPos at) implements Plan {
+    // Why a placement isn't allowed, for an obstruction the block in the way, and the curve that was refused when one
+    // was fitted (the ghost shows it in red).
+    public record Refused(Invalid invalid, @Nullable BlockPos at, CurveFit.@Nullable Curve curve) implements Plan {
         Refused(Reason reason) {
-            this(new Invalid(reason), null);
+            this(new Invalid(reason), null, null);
+        }
+
+        Refused(Invalid invalid, @Nullable BlockPos at) {
+            this(invalid, at, invalid.attempt());
         }
     }
 
@@ -121,20 +126,20 @@ public final class TrackPlacement {
                 b = TrackNodes.step(target, targetDir, -extension.blocks());
             }
             if (refused != null) {
-                return refused;
+                return new Refused(refused.invalid(), refused.at(), curve);
             }
         }
         if (!isFree(level, a, startDir) || !isFree(level, b, targetDir.opposite())) {
-            return new Refused(Reason.CONNECTED);
+            return new Refused(new Invalid(Reason.CONNECTED), null, curve);
         }
         // The fit moves the extended end along its direction by whole block steps, so the curve's ends are the nodes'
         // anchors.
         if (curve.bezier().p0().distanceTo(TrackNodes.anchor(a)) > 1e-6 || curve.bezier().p3().distanceTo(TrackNodes.anchor(b)) > 1e-6) {
-            return new Refused(Reason.MISS);
+            return new Refused(new Invalid(Reason.MISS), null, curve);
         }
         BlockPos obstruction = obstruction(level, curve, Set.of(a, b));
         if (obstruction != null) {
-            return new Refused(new Invalid(Reason.OBSTRUCTED), obstruction);
+            return new Refused(new Invalid(Reason.OBSTRUCTED), obstruction, curve);
         }
         int cost = (int) Math.ceil(curve.path().length() / blocksPerTrack - 1e-9);
         TrackConnection connection = new TrackConnection(a, startDir, b, targetDir, curve.bezier(), cost);
@@ -226,7 +231,7 @@ public final class TrackPlacement {
     public static Plan build(ServerLevel level, @Nullable Player payer, Build build) {
         boolean pays = payer != null && !payer.isCreative();
         if (pays && countTrack(payer.getInventory()) < build.items()) {
-            return new Refused(new Invalid(Reason.ITEMS, build.items(), 0), null);
+            return new Refused(new Invalid(Reason.ITEMS, build.items(), 0), null, build.fit() instanceof CurveFit.Curve curve ? curve : null);
         }
         Block track = ModBlocks.TRACK.get();
         for (NewBlock block : build.blocks()) {
