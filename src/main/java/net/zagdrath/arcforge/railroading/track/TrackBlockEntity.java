@@ -24,6 +24,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.phys.AABB;
 import net.zagdrath.arcforge.railroading.registry.ModBlockEntityTypes;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
 
@@ -32,6 +33,7 @@ import net.zagdrath.arcforge.railroading.track.geom.Dir8;
 // the clients, which render it from its primary node.
 public class TrackBlockEntity extends BlockEntity {
     private final Map<NodeEnd, TrackConnection> connections = new EnumMap<>(NodeEnd.class);
+    private @Nullable AABB renderBox;
 
     public TrackBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlockEntityTypes.TRACK.get(), pos, state);
@@ -66,6 +68,7 @@ public class TrackBlockEntity extends BlockEntity {
 
     public void setConnection(NodeEnd end, TrackConnection connection) {
         connections.put(end, connection);
+        renderBox = null;
         sync();
     }
 
@@ -73,6 +76,7 @@ public class TrackBlockEntity extends BlockEntity {
     public boolean removeConnection(TrackConnection connection) {
         boolean removed = connections.values().removeIf(connection::equals);
         if (removed) {
+            renderBox = null;
             sync();
         }
         return removed;
@@ -112,6 +116,19 @@ public class TrackBlockEntity extends BlockEntity {
         for (NodeEnd end : NodeEnd.values()) {
             input.child(end.getSerializedName()).ifPresent(child -> connections.put(end, TrackConnection.load(child)));
         }
+        renderBox = null;
+    }
+
+    // What the renderer may draw from this block: the track's three-block width, and the curves leaving it.
+    public AABB renderBox() {
+        if (renderBox == null) {
+            AABB box = new AABB(worldPosition).inflate(1.5, 0.5, 1.5);
+            for (TrackConnection connection : connections.values()) {
+                box = box.minmax(connection.bounds());
+            }
+            renderBox = box;
+        }
+        return renderBox;
     }
 
     // Saves the block entity and sends it to the clients tracking it, for the curve renderer.

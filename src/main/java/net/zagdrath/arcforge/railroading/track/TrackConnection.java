@@ -10,6 +10,7 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.zagdrath.arcforge.railroading.track.geom.Bezier;
@@ -30,6 +31,8 @@ public final class TrackConnection implements TrackPath {
     private final Bezier bezier;
     private final int cost;
     private @Nullable BezierPath path;
+    // The client renderer's mesh of this curve. A synced connection arrives as a new object, so it's rebuilt then.
+    private @Nullable Object renderCache;
 
     public TrackConnection(BlockPos a, Dir8 aDir, BlockPos b, Dir8 bDir, Bezier bezier, int cost) {
         this.a = a.immutable();
@@ -87,6 +90,25 @@ public final class TrackConnection implements TrackPath {
     // The direction the curve leaves the node at pos, out of that node.
     public Dir8 leavingDir(BlockPos pos) {
         return pos.equals(a) ? aDir : bDir.opposite();
+    }
+
+    public @Nullable Object renderCache() {
+        return renderCache;
+    }
+
+    public void setRenderCache(@Nullable Object renderCache) {
+        this.renderCache = renderCache;
+    }
+
+    // The box the curve stays inside: a Bezier lies within its control points' box, here grown by the track's half
+    // width plus the parts' height.
+    public AABB bounds() {
+        double minX = Math.min(Math.min(bezier.p0().x(), bezier.p1().x()), Math.min(bezier.p2().x(), bezier.p3().x()));
+        double maxX = Math.max(Math.max(bezier.p0().x(), bezier.p1().x()), Math.max(bezier.p2().x(), bezier.p3().x()));
+        double minZ = Math.min(Math.min(bezier.p0().z(), bezier.p1().z()), Math.min(bezier.p2().z(), bezier.p3().z()));
+        double maxZ = Math.max(Math.max(bezier.p0().z(), bezier.p1().z()), Math.max(bezier.p2().z(), bezier.p3().z()));
+        double minY = Math.min(bezier.p0().y(), bezier.p3().y()), maxY = Math.max(bezier.p0().y(), bezier.p3().y());
+        return new AABB(minX, minY, minZ, maxX, maxY, maxZ).inflate(1.5);
     }
 
     public Vec3d midpoint() {

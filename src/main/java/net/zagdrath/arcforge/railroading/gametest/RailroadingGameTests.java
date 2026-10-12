@@ -57,6 +57,9 @@ public final class RailroadingGameTests {
         TESTS.put("curve_saves", TrackPlacementGameTests::connectionSaves);
         TESTS.put("curve_paths", TrackPlacementGameTests::paths);
         TESTS.put("straight_run", TrackPlacementGameTests::straightRun);
+        TESTS.put("mesh_tie_count", TrackMesherGameTests::tieCount);
+        TESTS.put("mesh_rules", TrackMesherGameTests::meshRules);
+        TESTS.put("mesh_joins_straights", TrackMesherGameTests::joinsStraights);
         TESTS.forEach((name, test) -> FUNCTIONS.register(name, () -> test));
     }
 

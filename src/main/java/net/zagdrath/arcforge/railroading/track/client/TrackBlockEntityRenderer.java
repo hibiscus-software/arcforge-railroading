@@ -1,0 +1,176 @@
+/*
+ * Copyright (c) 2026 Zagdrath
+ * SPDX-License-Identifier: MIT
+ */
+
+package net.zagdrath.arcforge.railroading.track.client;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+
+import org.jspecify.annotations.Nullable;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
+import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
+import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.BlockPos;
+import net.minecraft.data.AtlasIds;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
+import net.zagdrath.arcforge.railroading.track.TrackBlockEntity;
+import net.zagdrath.arcforge.railroading.track.TrackConnection;
+import net.zagdrath.arcforge.railroading.track.TrackShape;
+import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
+
+// Draws what a track block's model can't: the curves whose primary node it is, and a diagonal block's own straight
+// segment. Each curve's mesh is built once (TrackMesher) and kept on the connection; its light is sampled at each tie
+// every few ticks, since a long curve crosses light changes. A curve whose primary node isn't loaded on this client is
+// drawn by its other node instead.
+public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockEntity, TrackBlockEntityRenderer.State> {
+    // The four track textures, by part; the block models reference them all, so they're in the block atlas.
+    private static final Map<TrackMesher.Texture, Identifier> TEXTURES = new EnumMap<>(Map.of(
+            TrackMesher.Texture.RAIL, ArcforgeRailroading.id("block/track/brown_concrete"),
+            TrackMesher.Texture.RUNNING, ArcforgeRailroading.id("block/track/light_gray_concrete"),
+            TrackMesher.Texture.PLATE, ArcforgeRailroading.id("block/track/gray_concrete"),
+            TrackMesher.Texture.TIE, ArcforgeRailroading.id("block/track/dark_oak_planks")));
+    // How often (ticks) a curve's light is sampled again.
+    private static final int LIGHT_INTERVAL = 10;
+    // Curves are up to 64 blocks long, and drawn from one end.
+    private static final int VIEW_DISTANCE = 160;
+
+    // A diagonal block's segment is the same at every position, relative to its block: one mesh per diagonal shape.
+    private static final Map<TrackShape, TrackMesher.Mesh> DIAGONALS = new EnumMap<>(TrackShape.class);
+
+    // A curve's mesh, from its primary node's block corner, and its tie lights.
+    private static final class Cached {
+        final TrackMesher.Mesh mesh;
+        final int[] lights;
+        long litAt = Long.MIN_VALUE;
+
+        Cached(TrackMesher.Mesh mesh) {
+            this.mesh = mesh;
+            this.lights = new int[mesh.lightPoints().length];
+        }
+    }
+
+    // A mesh to draw, its tie lights, and where its origin is from this block.
+    record Part(TrackMesher.Mesh mesh, int[] lights, float dx, float dy, float dz) {}
+
+    public static class State extends BlockEntityRenderState {
+        final List<Part> parts = new ArrayList<>();
+        final TextureAtlasSprite[] sprites = new TextureAtlasSprite[TrackMesher.Texture.values().length];
+    }
+
+    public TrackBlockEntityRenderer(BlockEntityRendererProvider.Context context) {}
+
+    @Override
+    public State createRenderState() {
+        return new State();
+    }
+
+    @Override
+    public void extractRenderState(TrackBlockEntity track, State state, float partialTicks, Vec3 cameraPosition,
+            ModelFeatureRenderer.@Nullable CrumblingOverlay breakProgress) {
+        BlockEntityRenderer.super.extractRenderState(track, state, partialTicks, cameraPosition, breakProgress);
+        state.parts.clear();
+        Level level = track.getLevel();
+        if (level == null) {
+            return;
+        }
+        BlockPos pos = track.getBlockPos();
+        long time = level.getGameTime();
+        for (TrackConnection connection : track.connections()) {
+            BlockPos primary = connection.primary();
+            if (!primary.equals(pos) && level.isLoaded(primary)) {
+                continue;
+            }
+            Cached cached = connection.renderCache() instanceof Cached c ? c : null;
+            if (cached == null) {
+                cached = new Cached(TrackMesher.mesh(TrackRenderGeometry.connection(connection), TrackRenderGeometry.origin(primary)));
+                connection.setRenderCache(cached);
+            }
+            if (Math.abs(time - cached.litAt) >= LIGHT_INTERVAL) {
+                cached.litAt = time;
+                Vec3d[] points = cached.mesh.lightPoints();
+                for (int i = 0; i < points.length; i++) {
+                    cached.lights[i] = LightCoordsUtil.getLightCoords(level, BlockPos.containing(points[i].x(), points[i].y(), points[i].z()));
+                }
+            }
+            state.parts.add(new Part(cached.mesh, cached.lights, primary.getX() - pos.getX(), primary.getY() - pos.getY(), primary.getZ() - pos.getZ()));
+        }
+        TrackShape shape = track.shape();
+        if (shape.isDiagonal()) {
+            TrackMesher.Mesh mesh = DIAGONALS.computeIfAbsent(shape,
+                    s -> TrackMesher.mesh(TrackRenderGeometry.diagonal(BlockPos.ZERO, s), TrackRenderGeometry.origin(BlockPos.ZERO)));
+            int[] lights = new int[mesh.lightPoints().length];
+            Arrays.fill(lights, LightCoordsUtil.getLightCoords(level, pos));
+            state.parts.add(new Part(mesh, lights, 0, 0, 0));
+        }
+        if (!state.parts.isEmpty()) {
+            var atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
+            for (TrackMesher.Texture texture : TrackMesher.Texture.values()) {
+                state.sprites[texture.ordinal()] = atlas.getSprite(TEXTURES.get(texture));
+            }
+        }
+    }
+
+    @Override
+    public void submit(State state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
+        if (state.parts.isEmpty()) {
+            return;
+        }
+        List<Part> parts = List.copyOf(state.parts);
+        TextureAtlasSprite[] sprites = state.sprites.clone();
+        collector.submitCustomGeometry(poseStack, RenderTypes.entitySolid(sprites[0].atlasLocation()), (pose, buffer) -> {
+            for (Part part : parts) {
+                emit(pose, buffer, part, sprites);
+            }
+        });
+    }
+
+    private static void emit(PoseStack.Pose pose, VertexConsumer buffer, Part part, TextureAtlasSprite[] sprites) {
+        TrackMesher.Mesh mesh = part.mesh();
+        float[] v = mesh.vertices();
+        int quads = mesh.quadCount();
+        for (int q = 0; q < quads; q++) {
+            TextureAtlasSprite sprite = sprites[mesh.textures()[q].ordinal()];
+            int light = part.lights()[mesh.lightGroups()[q]];
+            for (int corner = 0; corner < 4; corner++) {
+                int i = (q * 4 + corner) * TrackMesher.STRIDE;
+                buffer.addVertex(pose, v[i] + part.dx(), v[i + 1] + part.dy(), v[i + 2] + part.dz())
+                        .setColor(-1)
+                        .setUv(sprite.getU(v[i + 3] / 16), sprite.getV(v[i + 4] / 16))
+                        .setOverlay(OverlayTexture.NO_OVERLAY)
+                        .setLight(light)
+                        .setNormal(pose, v[i + 5], v[i + 6], v[i + 7]);
+            }
+        }
+    }
+
+    @Override
+    public AABB getRenderBoundingBox(TrackBlockEntity track) {
+        return track.renderBox();
+    }
+
+    @Override
+    public int getViewDistance() {
+        return VIEW_DISTANCE;
+    }
+}
