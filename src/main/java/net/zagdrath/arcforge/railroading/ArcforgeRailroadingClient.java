@@ -11,6 +11,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.zagdrath.arcforge.railroading.registry.ModBlockEntityTypes;
+import net.zagdrath.arcforge.railroading.track.client.CurveTargeting;
 import net.zagdrath.arcforge.railroading.track.client.TrackBlockEntityRenderer;
 import net.zagdrath.arcforge.railroading.track.client.TrackGhost;
 
@@ -21,6 +22,10 @@ public class ArcforgeRailroadingClient {
         modEventBus.addListener(ArcforgeRailroadingClient::registerRenderers);
         NeoForge.EVENT_BUS.addListener(TrackGhost::onSubmitGeometry);
         NeoForge.EVENT_BUS.addListener(TrackGhost::onClientTick);
+        NeoForge.EVENT_BUS.addListener(CurveTargeting::onClientTick);
+        NeoForge.EVENT_BUS.addListener(CurveTargeting::onSubmitGeometry);
+        NeoForge.EVENT_BUS.addListener(CurveTargeting::onExtractBlockOutline);
+        NeoForge.EVENT_BUS.addListener(CurveTargeting::onInteraction);
     }
 
     private static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {

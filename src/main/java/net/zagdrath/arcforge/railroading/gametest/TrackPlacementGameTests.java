@@ -43,11 +43,11 @@ import net.zagdrath.arcforge.railroading.track.geom.TrackPath;
 // the start going south to arrive travelling east, the legs are 8 and 12, so the curve is a quarter circle of radius 8
 // ending at (9, 2, 9), with an extension of 4 blocks, (9..12, 2, 9), into the target.
 final class TrackPlacementGameTests {
-    private static final BlockPos START = new BlockPos(1, 2, 1);
+    static final BlockPos START = new BlockPos(1, 2, 1);
     private static final BlockPos TARGET = new BlockPos(13, 2, 9);
-    private static final BlockPos CURVE_END = new BlockPos(9, 2, 9);
+    static final BlockPos CURVE_END = new BlockPos(9, 2, 9);
     // A quarter circle of radius 8 is 12.57 blocks long, so it costs 13 track; the extension's 4 blocks cost one each.
-    private static final int CURVE_COST = 13;
+    static final int CURVE_COST = 13;
     private static final int CURVE_ITEMS = CURVE_COST + 4;
     private static final int STACK = 64;
 
@@ -163,14 +163,14 @@ final class TrackPlacementGameTests {
     }
 
     // Lays the curve layout: a stone floor, the two nodes, and a player with a stack of track.
-    private static ServerPlayer curveLayout(GameTestHelper helper, GameType gameType) {
+    static ServerPlayer curveLayout(GameTestHelper helper, GameType gameType) {
         floor(helper, 0, 14, 0, 10);
         helper.setBlock(START, track(helper, START, TrackShape.NORTH_SOUTH));
         helper.setBlock(TARGET, track(helper, TARGET, TrackShape.EAST_WEST));
         return player(helper, gameType);
     }
 
-    private static TrackConnection placeCurve(GameTestHelper helper, ServerPlayer player) {
+    static TrackConnection placeCurve(GameTestHelper helper, ServerPlayer player) {
         TrackPlacement.Plan plan = TrackPlacement.place(player, helper.absolutePos(START), Dir8.SOUTH, helper.absolutePos(TARGET), Dir8.EAST);
         helper.assertTrue(plan instanceof TrackPlacement.Build build && build.connection() != null, Component.literal("expected a curve, got " + plan));
         return ((TrackPlacement.Build) plan).connection();
@@ -200,7 +200,7 @@ final class TrackPlacementGameTests {
     }
 
     // The track items lying around the layout.
-    private static int droppedTrack(GameTestHelper helper) {
+    static int droppedTrack(GameTestHelper helper) {
         AABB area = AABB.encapsulatingFullBlocks(helper.absolutePos(new BlockPos(-2, 0, -2)), helper.absolutePos(new BlockPos(16, 6, 12)));
         List<ItemEntity> items = helper.getLevel().getEntitiesOfClass(ItemEntity.class, area, item -> item.getItem().is(ModItems.TRACK.get()));
         return items.stream().mapToInt(item -> item.getItem().getCount()).sum();

@@ -65,6 +65,9 @@ public final class RailroadingGameTests {
         TESTS.put("selection_cleared_when_broken", TrackSelectionGameTests::clearedWhenBroken);
         TESTS.put("target_from_aim", TrackSelectionGameTests::target);
         TESTS.put("ghost_block_ties", TrackSelectionGameTests::ghostBlockTies);
+        TESTS.put("curve_raycast", CurveHitGameTests::raycast);
+        TESTS.put("curve_break_by_aim", CurveHitGameTests::breakByAim);
+        TESTS.put("curve_break_needs_aim", CurveHitGameTests::breakNeedsAim);
         TESTS.forEach((name, test) -> FUNCTIONS.register(name, () -> test));
     }
 
