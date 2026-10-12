@@ -1,0 +1,61 @@
+/*
+ * Copyright (c) 2026 Zagdrath
+ * SPDX-License-Identifier: MIT
+ */
+
+package net.zagdrath.arcforge.railroading.gametest;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.Consumer;
+
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.gametest.framework.FunctionGameTestInstance;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.TestData;
+import net.minecraft.gametest.framework.TestEnvironmentDefinition;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Rotation;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.event.RegisterGameTestsEvent;
+import net.neoforged.neoforge.registries.DeferredRegister;
+import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
+
+// In-game tests, run with `gradlew runGameTestServer` or `/test runall` in a dev client.
+public final class RailroadingGameTests {
+    private static final DeferredRegister<Consumer<GameTestHelper>> FUNCTIONS = DeferredRegister.create(Registries.TEST_FUNCTION,
+            ArcforgeRailroading.MODID);
+
+    // Every test, by name. All run in the same batch on an empty structure with room around it.
+    private static final Map<String, Consumer<GameTestHelper>> TESTS = new LinkedHashMap<>();
+
+    static {
+        TESTS.put("track_phase_north_south", TrackBlockGameTests::phaseNorthSouth);
+        TESTS.put("track_phase_east_west", TrackBlockGameTests::phaseEastWest);
+        TESTS.put("track_shape_from_facing", TrackBlockGameTests::shapeFromFacing);
+        TESTS.put("track_needs_sturdy_floor", TrackBlockGameTests::needsSturdyFloor);
+        TESTS.put("track_has_block_entity", TrackBlockGameTests::hasBlockEntity);
+        TESTS.forEach((name, test) -> FUNCTIONS.register(name, () -> test));
+    }
+
+    private RailroadingGameTests() {}
+
+    public static void register(IEventBus modEventBus) {
+        FUNCTIONS.register(modEventBus);
+        modEventBus.addListener(RailroadingGameTests::registerTests);
+    }
+
+    private static void registerTests(RegisterGameTestsEvent event) {
+        Holder<TestEnvironmentDefinition<?>> environment = event.registerEnvironment(ArcforgeRailroading.id("default"));
+        TestData<Holder<TestEnvironmentDefinition<?>>> data = new TestData<>(environment, Level.OVERWORLD, Identifier.withDefaultNamespace("empty"),
+                200, 0, true, Rotation.NONE, false, 1, 1, false, 8);
+        TESTS.keySet().forEach(name -> event.registerTest(ArcforgeRailroading.id(name), new FunctionGameTestInstance(function(name), data)));
+    }
+
+    private static ResourceKey<Consumer<GameTestHelper>> function(String path) {
+        return ResourceKey.create(Registries.TEST_FUNCTION, ArcforgeRailroading.id(path));
+    }
+}

@@ -1,0 +1,43 @@
+{
+ "variants": {
+  "shape=north_south,phase=0": {
+   "model": "arcforge_railroading:block/track_straight_0"
+  },
+  "shape=east_west,phase=0": {
+   "model": "arcforge_railroading:block/track_straight_0",
+   "y": 90
+  },
+  "shape=north_south,phase=1": {
+   "model": "arcforge_railroading:block/track_straight_1"
+  },
+  "shape=east_west,phase=1": {
+   "model": "arcforge_railroading:block/track_straight_1",
+   "y": 90
+  },
+  "shape=north_south,phase=2": {
+   "model": "arcforge_railroading:block/track_straight_2"
+  },
+  "shape=east_west,phase=2": {
+   "model": "arcforge_railroading:block/track_straight_2",
+   "y": 90
+  },
+  "shape=diag_ne_sw,phase=0": {
+   "model": "arcforge_railroading:block/track_empty"
+  },
+  "shape=diag_ne_sw,phase=1": {
+   "model": "arcforge_railroading:block/track_empty"
+  },
+  "shape=diag_ne_sw,phase=2": {
+   "model": "arcforge_railroading:block/track_empty"
+  },
+  "shape=diag_nw_se,phase=0": {
+   "model": "arcforge_railroading:block/track_empty"
+  },
+  "shape=diag_nw_se,phase=1": {
+   "model": "arcforge_railroading:block/track_empty"
+  },
+  "shape=diag_nw_se,phase=2": {
+   "model": "arcforge_railroading:block/track_empty"
+  }
+ }
+}
