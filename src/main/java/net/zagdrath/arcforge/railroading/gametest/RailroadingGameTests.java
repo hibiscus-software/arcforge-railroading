@@ -38,6 +38,16 @@ public final class RailroadingGameTests {
         TESTS.put("track_shape_from_facing", TrackBlockGameTests::shapeFromFacing);
         TESTS.put("track_needs_sturdy_floor", TrackBlockGameTests::needsSturdyFloor);
         TESTS.put("track_has_block_entity", TrackBlockGameTests::hasBlockEntity);
+        TESTS.put("fit_quarter_turn", CurveFitGameTests::quarterTurn);
+        TESTS.put("fit_unequal_legs", CurveFitGameTests::unequalLegs);
+        TESTS.put("fit_diagonal_extension", CurveFitGameTests::diagonalExtension);
+        TESTS.put("fit_s_bend", CurveFitGameTests::sBend);
+        TESTS.put("fit_too_sharp", CurveFitGameTests::tooSharp);
+        TESTS.put("fit_behind", CurveFitGameTests::behind);
+        TESTS.put("fit_over_90", CurveFitGameTests::over90);
+        TESTS.put("fit_grade", CurveFitGameTests::grade);
+        TESTS.put("fit_straight", CurveFitGameTests::straight);
+        TESTS.put("fit_arc_length", CurveFitGameTests::arcLength);
         TESTS.forEach((name, test) -> FUNCTIONS.register(name, () -> test));
     }
 

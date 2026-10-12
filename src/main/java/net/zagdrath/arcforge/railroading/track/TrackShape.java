@@ -6,8 +6,8 @@
 package net.zagdrath.arcforge.railroading.track;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.util.Mth;
 import net.minecraft.util.StringRepresentable;
+import net.zagdrath.arcforge.railroading.track.geom.Dir8;
 
 // The axis a track block runs along: the two block axes and the two diagonals. Each is one line through the block, so
 // it covers both directions along it.
@@ -35,11 +35,26 @@ public enum TrackShape implements StringRepresentable {
     // The shape a player facing this way lays: their yaw snapped to the nearest of the 8 directions, so a diagonal when
     // they face within 22.5 degrees of one. Yaw 0 faces south (+Z) and 90 faces west (-X), as in Entity.getYRot.
     public static TrackShape fromYaw(float yaw) {
-        return switch (Mth.positiveModulo(Math.round(yaw / 45.0F), 8)) {
-            case 0, 4 -> NORTH_SOUTH;
-            case 2, 6 -> EAST_WEST;
-            case 1, 5 -> DIAG_NE_SW;
-            default -> DIAG_NW_SE;
+        return of(Dir8.fromYaw(yaw));
+    }
+
+    // The shape that runs along dir (either way).
+    public static TrackShape of(Dir8 dir) {
+        return switch (dir) {
+            case NORTH, SOUTH -> NORTH_SOUTH;
+            case EAST, WEST -> EAST_WEST;
+            case NORTH_EAST, SOUTH_WEST -> DIAG_NE_SW;
+            case NORTH_WEST, SOUTH_EAST -> DIAG_NW_SE;
+        };
+    }
+
+    // The direction of the shape's +axis, which a node's FRONT end faces: +Z, +X, and on the diagonals the way with +X.
+    public Dir8 positive() {
+        return switch (this) {
+            case NORTH_SOUTH -> Dir8.SOUTH;
+            case EAST_WEST -> Dir8.EAST;
+            case DIAG_NE_SW -> Dir8.NORTH_EAST;
+            case DIAG_NW_SE -> Dir8.SOUTH_EAST;
         };
     }
 
