@@ -13,6 +13,8 @@ import net.minecraft.resources.Identifier;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
+import net.zagdrath.arcforge.railroading.config.RailroadingConfig;
 import net.zagdrath.arcforge.railroading.gametest.RailroadingGameTests;
 import net.zagdrath.arcforge.railroading.network.RailroadingNetwork;
 import net.zagdrath.arcforge.railroading.registry.ModBlockEntityTypes;
@@ -35,6 +37,20 @@ public class ArcforgeRailroading {
         ModCreativeTabs.register(modEventBus);
         RailroadingNetwork.register(modEventBus);
         RailroadingGameTests.register(modEventBus);
+
+        // The file name is fixed so it stays arcforge_railroading-common.toml whichever name the type has.
+        modContainer.registerConfig(localConfigType(), RailroadingConfig.SPEC, MODID + "-common.toml");
+    }
+
+    // FML 12.0.8 (NeoForge 26.3.0.37-beta) renamed ModConfig.Type.COMMON to LOCAL. Looked up by name, as Arcforge does,
+    // so the jar loads on either side of the rename.
+    private static ModConfig.Type localConfigType() {
+        for (ModConfig.Type type : ModConfig.Type.values()) {
+            if (type.name().equals("LOCAL") || type.name().equals("COMMON")) {
+                return type;
+            }
+        }
+        throw new IllegalStateException("ModConfig.Type has neither LOCAL nor COMMON");
     }
 
     public static Identifier id(String path) {

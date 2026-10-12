@@ -1,0 +1,97 @@
+# Arcforge: Railroading
+
+An addon to [Arcforge](https://github.com/zagdrath/arcforge) for Minecraft 26.3 on NeoForge. It adds railway track that
+you lay in straight runs or as smooth curves, picked out with a live preview before you build.
+
+Trains, switches and signals aren't in yet; the track is built so they can follow it later.
+
+**Requires:** Arcforge 2.6.0 or later, on NeoForge 26.3.
+
+## Track
+
+Track is three blocks wide, with wooden ties and steel rails. It's carried as **Track** items, found in the
+**Arcforge: Railroading** creative tab. There's no crafting recipe yet.
+
+### Laying straight track
+
+Use Track on the ground to place one block. It runs the way you're facing, snapped to the nearest of eight directions:
+along a block axis, or diagonally when you face within 22.5° of a diagonal. Track needs a solid block beneath it, and
+breaks if that block goes.
+
+### Building curves
+
+1. **Pick a start.** Use Track on a track block. The end of it you're looking towards is where the new track leaves
+   from. The action bar reads *Start selected*.
+2. **Aim where it should end.** A see-through ghost of the track follows your aim, up to 64 blocks away:
+   - Aim at another track block to join it.
+   - Aim at the ground to end on a new block there. The track arrives the way you're facing, so to aim a curve, look
+     along where you want it to go.
+
+   The ghost is **green** when it can be built, with its radius, length and cost on the action bar. It's **red** when
+   it can't, with the reason, and anything in the way is outlined.
+3. **Build it.** Use Track again and exactly what the ghost showed is built.
+
+Sneak-use clears the selection. So does changing dimension, or breaking the start block.
+
+When the start and end line up, the build is a straight run of track blocks. Otherwise it's a curve: a smooth arc that
+leaves and joins the track at both ends in a straight line. When one side of a turn is longer than the other, the extra
+length is laid as straight track before or after the arc. Curves can climb, levelling out at both ends.
+
+A curve can't be built when:
+
+| Reason | Limit (default) |
+|---|---|
+| It's sharper than the minimum radius | radius 6 blocks |
+| It's too long | 64 blocks, straight runs included |
+| It's too steep at its steepest point | 1 in 4 |
+| It climbs or falls too far | 8 blocks |
+| It turns more than 90°, or the ends point away from each other | — |
+| Something solid is in its path, or in the block above it | — |
+| A track end already has a curve (junctions come later) | — |
+| You don't have enough Track | — |
+
+### Cost and breaking
+
+A curve costs one Track per block of its length, rounded up. Each track block placed with it costs one more. Creative
+mode builds for free.
+
+Breaking either end block of a curve removes the curve and drops the Track it cost, plus the block itself. You can also
+aim at a curve directly: it's outlined like a block. Left-click breaks it, with the same refund. Middle-click picks Track.
+
+## Config
+
+`config/arcforge_railroading-common.toml`, section `track`. Changes apply straight away.
+
+| Key | Default | What it does |
+|---|---|---|
+| `minRadius` | 6.0 | The tightest curve allowed: its radius in blocks, to the track's centre line |
+| `maxLength` | 64 | The longest piece one placement builds, and how far from the start you can aim |
+| `maxGrade` | 0.25 | The steepest climb allowed, rise over run (0.25 is 1 in 4) |
+| `maxRise` | 8 | The most one curve may climb or fall, in blocks |
+| `blocksPerTrack` | 1.0 | Blocks of curve each Track item pays for |
+
+The server checks every build against its own config. If a player's config differs from the server's, their ghost can
+disagree with what the server allows.
+
+## For mod developers
+
+`TrackPaths.at(level, pos, dir)` returns the path that leaves a track block's end in a direction. It's either the curve
+on that end or the straight run of track blocks. Each `TrackPath` gives its `length()`, and its `positionAt(s)` and
+`tangentAt(s)` at any distance `s` along it.
+
+## Building
+
+The mod compiles against Arcforge's API, which is kept in `libs/maven`. Arcforge is required, so to run the game or the
+game tests, point `arcforge_jar` at an Arcforge 2.6.0 or later jar:
+
+```
+./gradlew build
+./gradlew runClient -Parcforge_jar=path/to/arcforge-2.6.0+26.3.jar
+./gradlew runGameTestServer -Parcforge_jar=path/to/arcforge-2.6.0+26.3.jar
+```
+
+`arcforge_jar` can also go in `~/.gradle/gradle.properties`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

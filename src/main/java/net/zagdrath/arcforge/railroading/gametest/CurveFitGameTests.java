@@ -7,6 +7,7 @@ package net.zagdrath.arcforge.railroading.gametest;
 
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
+import net.zagdrath.arcforge.railroading.track.TrackSettings;
 import net.zagdrath.arcforge.railroading.track.geom.Bezier;
 import net.zagdrath.arcforge.railroading.track.geom.BezierPath;
 import net.zagdrath.arcforge.railroading.track.geom.CurveFit;
@@ -120,6 +121,14 @@ final class CurveFitGameTests {
         near(helper, path.positionAt(path.length()).distanceTo(new Vec3d(8, 2, -8)), 0, 1e-9, "end");
         near(helper, path.positionAt(path.length() / 2).distanceTo(new Vec3d(4.5, 2, -2.5)), 0, 1e-3, "middle");
         near(helper, path.tangentAt(1).dot(end.normalize()), 1, 1e-9, "tangent");
+        helper.succeed();
+    }
+
+    // The config's defaults are the handoff's: radius 6, length 64, grade 1 in 4, rise 8, a track per block.
+    static void configDefaults(GameTestHelper helper) {
+        helper.assertValueEqual(TrackSettings.limits(), CurveFit.Limits.DEFAULT, Component.literal("limits"));
+        helper.assertValueEqual(CurveFit.Limits.DEFAULT, new CurveFit.Limits(6.0, 64, 0.25, 8), Component.literal("default limits"));
+        near(helper, TrackSettings.blocksPerTrack(), 1.0, 0, "blocks per track");
         helper.succeed();
     }
 

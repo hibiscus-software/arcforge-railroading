@@ -50,6 +50,7 @@ public final class RailroadingGameTests {
         TESTS.put("fit_grade", CurveFitGameTests::grade);
         TESTS.put("fit_straight", CurveFitGameTests::straight);
         TESTS.put("fit_arc_length", CurveFitGameTests::arcLength);
+        TESTS.put("config_defaults", CurveFitGameTests::configDefaults);
         TESTS.put("curve_place", TrackPlacementGameTests::placeCurve);
         TESTS.put("curve_break_refunds", TrackPlacementGameTests::breakRefunds);
         TESTS.put("curve_creative_break", TrackPlacementGameTests::creativeBreak);

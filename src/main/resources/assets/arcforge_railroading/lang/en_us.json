@@ -19,5 +19,15 @@
   "message.arcforge_railroading.track.connected": "That track end is already connected",
   "message.arcforge_railroading.track.items": "Not enough track: needs %s",
   "message.arcforge_railroading.track.no_start": "The start track is gone",
-  "message.arcforge_railroading.track.not_allowed": "You can't build here"
+  "message.arcforge_railroading.track.not_allowed": "You can't build here",
+
+  "arcforge_railroading.configuration.title": "Arcforge: Railroading Configs",
+  "arcforge_railroading.configuration.section.arcforge_railroading.common.toml": "Arcforge: Railroading Configs",
+  "arcforge_railroading.configuration.section.arcforge_railroading.common.toml.title": "Arcforge: Railroading Configs",
+  "arcforge_railroading.configuration.track": "Track",
+  "arcforge_railroading.configuration.minRadius": "Minimum Curve Radius",
+  "arcforge_railroading.configuration.maxLength": "Maximum Length",
+  "arcforge_railroading.configuration.maxGrade": "Maximum Grade",
+  "arcforge_railroading.configuration.maxRise": "Maximum Rise",
+  "arcforge_railroading.configuration.blocksPerTrack": "Blocks per Track"
 }
