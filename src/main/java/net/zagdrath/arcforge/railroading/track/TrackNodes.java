@@ -1,0 +1,51 @@
+/*
+ * Copyright (c) 2026 Zagdrath
+ * SPDX-License-Identifier: MIT
+ */
+
+package net.zagdrath.arcforge.railroading.track;
+
+import org.jspecify.annotations.Nullable;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+import net.zagdrath.arcforge.railroading.track.geom.Dir8;
+import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
+
+// Where track nodes are and how they line up.
+public final class TrackNodes {
+    // The bottom of the rails, on top of the ties, above the block's floor.
+    public static final double RAIL_BOTTOM = 2 / 16.0;
+
+    private TrackNodes() {}
+
+    // A node's anchor: the centre line at the bottom of the rails, in the middle of its block.
+    public static Vec3d anchor(BlockPos pos) {
+        return new Vec3d(pos.getX() + 0.5, pos.getY() + RAIL_BOTTOM, pos.getZ() + 0.5);
+    }
+
+    // pos moved steps whole block steps along dir (a corner neighbour per step on a diagonal).
+    public static BlockPos step(BlockPos pos, Dir8 dir, int steps) {
+        return pos.offset(dir.stepX() * steps, 0, dir.stepZ() * steps);
+    }
+
+    public static Vec3 toVec3(Vec3d v) {
+        return new Vec3(v.x(), v.y(), v.z());
+    }
+
+    public static Vec3d toVec3d(Vec3 v) {
+        return new Vec3d(v.x, v.y, v.z);
+    }
+
+    // The shape of the track at pos, or null when there's no track there.
+    public static @Nullable TrackShape shapeAt(BlockGetter level, BlockPos pos) {
+        BlockState state = level.getBlockState(pos);
+        return state.getBlock() instanceof TrackBlock ? state.getValue(TrackBlock.SHAPE) : null;
+    }
+
+    public static @Nullable TrackBlockEntity nodeAt(BlockGetter level, BlockPos pos) {
+        return level.getBlockEntity(pos) instanceof TrackBlockEntity node ? node : null;
+    }
+}

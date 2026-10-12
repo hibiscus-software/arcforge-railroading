@@ -5,6 +5,11 @@
 
 package net.zagdrath.arcforge.railroading.track;
 
+import java.util.Collection;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
@@ -13,33 +18,100 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.zagdrath.arcforge.railroading.registry.ModBlockEntityTypes;
+import net.zagdrath.arcforge.railroading.track.geom.Dir8;
 
 // The block entity of every track block. It holds the curves (connections) that leave the node, at most one per end:
-// FRONT along the shape's +axis and BACK the other way. Connections come with curve placement; until then a node has
-// none, and the block entity saves and syncs nothing.
+// FRONT along the shape's +axis and BACK the other way. Each connection is saved on both of its nodes and synced to
+// the clients, which render it from its primary node.
 public class TrackBlockEntity extends BlockEntity {
+    private final Map<NodeEnd, TrackConnection> connections = new EnumMap<>(NodeEnd.class);
+
     public TrackBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlockEntityTypes.TRACK.get(), pos, state);
     }
 
     public boolean hasConnections() {
-        return false;
+        return !connections.isEmpty();
+    }
+
+    public Collection<TrackConnection> connections() {
+        return connections.values();
+    }
+
+    public @Nullable TrackConnection connection(NodeEnd end) {
+        return connections.get(end);
+    }
+
+    public TrackShape shape() {
+        return getBlockState().getValue(TrackBlock.SHAPE);
+    }
+
+    // The end of this node facing out along dir, or null when dir isn't along its shape.
+    public @Nullable NodeEnd endFacing(Dir8 dir) {
+        return NodeEnd.facing(shape(), dir);
+    }
+
+    // Whether the end facing out along dir exists and has no connection yet.
+    public boolean isFree(Dir8 dir) {
+        NodeEnd end = endFacing(dir);
+        return end != null && !connections.containsKey(end);
+    }
+
+    public void setConnection(NodeEnd end, TrackConnection connection) {
+        connections.put(end, connection);
+        sync();
+    }
+
+    // Removes the connection from whichever end holds it, and says whether one did.
+    public boolean removeConnection(TrackConnection connection) {
+        boolean removed = connections.values().removeIf(connection::equals);
+        if (removed) {
+            sync();
+        }
+        return removed;
+    }
+
+    // Breaking a node removes its connections from both ends. A player in creative mode gets nothing back (see
+    // TrackBlock.playerWillDestroy, which removes them first); otherwise each refunds its cost.
+    @Override
+    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
+        super.preRemoveSideEffects(pos, state);
+        if (level instanceof ServerLevel serverLevel) {
+            removeAll(serverLevel, true);
+        }
+    }
+
+    public void removeAll(ServerLevel level, boolean refund) {
+        for (TrackConnection connection : List.copyOf(connections.values())) {
+            TrackBreaking.remove(level, connection, refund);
+        }
     }
 
     @Override
     protected void saveAdditional(ValueOutput output) {
         super.saveAdditional(output);
+        for (NodeEnd end : NodeEnd.values()) {
+            TrackConnection connection = connections.get(end);
+            if (connection != null) {
+                connection.save(output.child(end.getSerializedName()));
+            }
+        }
     }
 
     @Override
     protected void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
+        connections.clear();
+        for (NodeEnd end : NodeEnd.values()) {
+            input.child(end.getSerializedName()).ifPresent(child -> connections.put(end, TrackConnection.load(child)));
+        }
     }
 
     // Saves the block entity and sends it to the clients tracking it, for the curve renderer.

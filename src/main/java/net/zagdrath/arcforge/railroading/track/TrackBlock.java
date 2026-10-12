@@ -9,9 +9,12 @@ import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.ScheduledTickAccess;
 import net.minecraft.world.level.block.BaseEntityBlock;
@@ -95,6 +98,16 @@ public class TrackBlock extends BaseEntityBlock implements SimpleWaterloggedBloc
     @Override
     protected boolean propagatesSkylightDown(BlockState state) {
         return !state.getValue(WATERLOGGED);
+    }
+
+    // A player in creative mode gets no track back for the curves of a node they break: they're removed here, before
+    // the block entity would refund them.
+    @Override
+    public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
+        if (player.isCreative() && level instanceof ServerLevel serverLevel && TrackNodes.nodeAt(level, pos) instanceof TrackBlockEntity node) {
+            node.removeAll(serverLevel, false);
+        }
+        return super.playerWillDestroy(level, pos, state, player);
     }
 
     @Override

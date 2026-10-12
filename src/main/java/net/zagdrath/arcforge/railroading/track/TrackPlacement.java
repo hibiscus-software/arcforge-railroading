@@ -1,0 +1,294 @@
+/*
+ * Copyright (c) 2026 Zagdrath
+ * SPDX-License-Identifier: MIT
+ */
+
+package net.zagdrath.arcforge.railroading.track;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+import org.jspecify.annotations.Nullable;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.block.Block;
+import net.zagdrath.arcforge.railroading.registry.ModBlocks;
+import net.zagdrath.arcforge.railroading.registry.ModItems;
+import net.zagdrath.arcforge.railroading.track.geom.CurveFit;
+import net.zagdrath.arcforge.railroading.track.geom.CurveFit.Invalid;
+import net.zagdrath.arcforge.railroading.track.geom.CurveFit.Reason;
+import net.zagdrath.arcforge.railroading.track.geom.Dir8;
+import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
+
+// Building track from a selected start node end to a target: a straight run of track blocks, or a curve with the
+// straight blocks it needs. plan() works out what would be built and whether it's allowed; it only reads the level, so
+// the client's ghost uses it too. build() makes a plan real on the server, all at once.
+public final class TrackPlacement {
+    // How often the obstruction check samples the centre line, in blocks.
+    private static final double OBSTRUCTION_STEP = 0.25;
+    // How far past maxLength from the player the start and target may be.
+    private static final double REACH_MARGIN = 8;
+
+    private TrackPlacement() {}
+
+    // A track block to place.
+    public record NewBlock(BlockPos pos, TrackShape shape) {}
+
+    public sealed interface Plan permits Build, Refused {}
+
+    // What a valid placement builds: the new track blocks (each costs one track), and for a curve the connection
+    // (which costs its own cost). items is the total.
+    public record Build(CurveFit.Result fit, List<NewBlock> blocks, @Nullable TrackConnection connection, int items) implements Plan {}
+
+    // Why a placement isn't allowed, and for an obstruction the block in the way.
+    public record Refused(Invalid invalid, @Nullable BlockPos at) implements Plan {
+        Refused(Reason reason) {
+            this(new Invalid(reason), null);
+        }
+    }
+
+    // Plans track from the start node, leaving it along startDir, to target, arriving there travelling targetDir.
+    // target is either an existing track node (whose shape must run along targetDir) or where a new one would go.
+    public static Plan plan(LevelReader level, BlockPos start, Dir8 startDir, BlockPos target, Dir8 targetDir, CurveFit.Limits limits,
+            double blocksPerTrack) {
+        TrackShape startShape = TrackNodes.shapeAt(level, start);
+        if (startShape == null || startShape != TrackShape.of(startDir)) {
+            return new Refused(Reason.NO_START);
+        }
+        if (!isFree(level, start, startDir)) {
+            return new Refused(Reason.CONNECTED);
+        }
+        if (target.equals(start)) {
+            return new Refused(Reason.BEHIND);
+        }
+        TrackShape targetShape = TrackNodes.shapeAt(level, target);
+        boolean newTarget = targetShape == null;
+        if (newTarget) {
+            if (!canPlace(level, target)) {
+                return new Refused(new Invalid(Reason.OBSTRUCTED), target);
+            }
+        } else if (targetShape != TrackShape.of(targetDir)) {
+            return new Refused(Reason.MISS);
+        } else if (!isFree(level, target, targetDir.opposite())) {
+            return new Refused(Reason.CONNECTED);
+        }
+
+        CurveFit.Result fit = CurveFit.fit(TrackNodes.anchor(start), startDir.unit(), TrackNodes.anchor(target), targetDir.unit(), limits);
+        return switch (fit) {
+            case Invalid invalid -> new Refused(invalid, null);
+            case CurveFit.Straight straight -> planStraight(level, start, startDir, target, straight);
+            case CurveFit.Curve curve -> planCurve(level, start, startDir, target, targetDir, newTarget, curve, blocksPerTrack);
+        };
+    }
+
+    // A straight run: a track block on every step from the start to the target, keeping the track already there.
+    private static Plan planStraight(LevelReader level, BlockPos start, Dir8 dir, BlockPos target, CurveFit.Straight straight) {
+        int steps = (int) Math.round(straight.length() / dir.stepLength());
+        if (!TrackNodes.step(start, dir, steps).equals(target)) {
+            return new Refused(Reason.MISS);
+        }
+        List<NewBlock> blocks = new ArrayList<>();
+        Refused refused = addRun(level, start, dir, 1, steps, blocks);
+        return refused != null ? refused : new Build(straight, blocks, null, blocks.size());
+    }
+
+    private static Plan planCurve(LevelReader level, BlockPos start, Dir8 startDir, BlockPos target, Dir8 targetDir, boolean newTarget,
+            CurveFit.Curve curve, double blocksPerTrack) {
+        List<NewBlock> blocks = new ArrayList<>();
+        if (newTarget) {
+            blocks.add(new NewBlock(target, TrackShape.of(targetDir)));
+        }
+        // The extension: straight blocks out of the start, or into the target; the last one is the curve's node.
+        BlockPos a = start, b = target;
+        CurveFit.Extension extension = curve.extension();
+        if (extension != null) {
+            Refused refused;
+            if (extension.end() == CurveFit.End.START) {
+                refused = addRun(level, start, startDir, 1, extension.blocks(), blocks);
+                a = TrackNodes.step(start, startDir, extension.blocks());
+            } else {
+                refused = addRun(level, target, targetDir.opposite(), 1, extension.blocks(), blocks);
+                b = TrackNodes.step(target, targetDir, -extension.blocks());
+            }
+            if (refused != null) {
+                return refused;
+            }
+        }
+        if (!isFree(level, a, startDir) || !isFree(level, b, targetDir.opposite())) {
+            return new Refused(Reason.CONNECTED);
+        }
+        // The fit moves the extended end along its direction by whole block steps, so the curve's ends are the nodes'
+        // anchors.
+        if (curve.bezier().p0().distanceTo(TrackNodes.anchor(a)) > 1e-6 || curve.bezier().p3().distanceTo(TrackNodes.anchor(b)) > 1e-6) {
+            return new Refused(Reason.MISS);
+        }
+        BlockPos obstruction = obstruction(level, curve, Set.of(a, b));
+        if (obstruction != null) {
+            return new Refused(new Invalid(Reason.OBSTRUCTED), obstruction);
+        }
+        int cost = (int) Math.ceil(curve.path().length() / blocksPerTrack - 1e-9);
+        TrackConnection connection = new TrackConnection(a, startDir, b, targetDir, curve.bezier(), cost);
+        return new Build(curve, blocks, connection, cost + blocks.size());
+    }
+
+    // Adds track blocks along dir from steps first to last out of from: a step that already has track along dir is
+    // kept; any other must be free to place track on. Returns why not when one isn't.
+    private static @Nullable Refused addRun(LevelReader level, BlockPos from, Dir8 dir, int first, int last, List<NewBlock> blocks) {
+        TrackShape shape = TrackShape.of(dir);
+        for (int k = first; k <= last; k++) {
+            BlockPos pos = TrackNodes.step(from, dir, k);
+            TrackShape existing = TrackNodes.shapeAt(level, pos);
+            if (existing == shape || containsPos(blocks, pos)) {
+                continue;
+            }
+            if (existing != null || !canPlace(level, pos)) {
+                return new Refused(new Invalid(Reason.OBSTRUCTED), pos);
+            }
+            blocks.add(new NewBlock(pos, shape));
+        }
+        return null;
+    }
+
+    // The first block in the curve's way: sampling its centre line, the block at each point and the one above must
+    // be replaceable (air, plants, snow) or one of the curve's own nodes.
+    public static @Nullable BlockPos obstruction(LevelReader level, CurveFit.Curve curve, Set<BlockPos> nodes) {
+        double length = curve.path().length();
+        Set<BlockPos> checked = new HashSet<>();
+        for (double s = 0; ; s = Math.min(length, s + OBSTRUCTION_STEP)) {
+            Vec3d p = curve.path().positionAt(s);
+            BlockPos pos = BlockPos.containing(p.x(), p.y(), p.z());
+            for (BlockPos q : new BlockPos[] {pos, pos.above()}) {
+                if (checked.add(q) && !nodes.contains(q) && !level.getBlockState(q).canBeReplaced()) {
+                    return q;
+                }
+            }
+            if (s >= length) {
+                return null;
+            }
+        }
+    }
+
+    // Whether a new track block could go at pos: the block there is replaceable and the one below is sturdy.
+    public static boolean canPlace(LevelReader level, BlockPos pos) {
+        return level.getBlockState(pos).canBeReplaced() && ModBlocks.TRACK.get().defaultBlockState().canSurvive(level, pos);
+    }
+
+    // Whether pos is a node that will be free for a connection leaving along dir: a track node whose end facing dir
+    // has no connection, or no track yet (it's placed with the build).
+    private static boolean isFree(LevelReader level, BlockPos pos, Dir8 dir) {
+        TrackBlockEntity node = TrackNodes.nodeAt(level, pos);
+        return node == null ? TrackNodes.shapeAt(level, pos) == null : node.isFree(dir);
+    }
+
+    private static boolean containsPos(List<NewBlock> blocks, BlockPos pos) {
+        return blocks.stream().anyMatch(block -> block.pos().equals(pos));
+    }
+
+    // A player asks to build (PlaceTrackPayload). The server plans again from its own state, checks the player may
+    // build there and can pay, then builds; a refusal goes to their action bar and changes nothing.
+    public static Plan place(ServerPlayer player, BlockPos start, Dir8 startDir, BlockPos target, Dir8 targetDir) {
+        ServerLevel level = player.level();
+        CurveFit.Limits limits = TrackSettings.limits();
+        Plan plan;
+        double reach = limits.maxLength() + REACH_MARGIN;
+        if (!level.isLoaded(start) || !level.isLoaded(target)) {
+            plan = new Refused(Reason.NO_START);
+        } else if (!player.mayBuild() || !level.mayInteract(player, start) || !level.mayInteract(player, target)) {
+            plan = new Refused(Reason.NOT_ALLOWED);
+        } else if (player.position().distanceTo(TrackNodes.toVec3(TrackNodes.anchor(start))) > reach
+                || player.position().distanceTo(TrackNodes.toVec3(TrackNodes.anchor(target))) > reach) {
+            plan = new Refused(new Invalid(Reason.TOO_LONG, TrackNodes.anchor(start).distanceTo(TrackNodes.anchor(target)), limits.maxLength()), null);
+        } else {
+            plan = plan(level, start, startDir, target, targetDir, limits, TrackSettings.blocksPerTrack());
+            if (plan instanceof Build build) {
+                plan = build(level, player, build);
+            }
+        }
+        if (plan instanceof Refused refused) {
+            player.sendOverlayMessage(TrackMessages.refused(refused));
+        }
+        return plan;
+    }
+
+    // Builds a plan: takes the items (a player in creative mode pays nothing; a null payer is the game itself),
+    // places the new blocks and writes the connection into both nodes. Refuses, changing nothing, when the payer is
+    // short of track.
+    public static Plan build(ServerLevel level, @Nullable Player payer, Build build) {
+        boolean pays = payer != null && !payer.isCreative();
+        if (pays && countTrack(payer.getInventory()) < build.items()) {
+            return new Refused(new Invalid(Reason.ITEMS, build.items(), 0), null);
+        }
+        Block track = ModBlocks.TRACK.get();
+        for (NewBlock block : build.blocks()) {
+            level.setBlock(block.pos(), ModBlocks.TRACK.get().stateFor(level, block.pos(), block.shape()), Block.UPDATE_ALL);
+        }
+        TrackConnection connection = build.connection();
+        if (connection != null) {
+            connect(level, connection.a(), connection.aDir(), connection);
+            connect(level, connection.b(), connection.bDir().opposite(), connection);
+        }
+        if (pays) {
+            takeTrack(payer.getInventory(), build.items());
+        }
+        playSounds(level, build, track);
+        return build;
+    }
+
+    private static void connect(ServerLevel level, BlockPos pos, Dir8 leaving, TrackConnection connection) {
+        TrackBlockEntity node = TrackNodes.nodeAt(level, pos);
+        NodeEnd end = node == null ? null : node.endFacing(leaving);
+        if (end != null) {
+            node.setConnection(end, connection);
+        }
+    }
+
+    // The placing sound along what was built: every few blocks of a curve, or at each end of a straight run.
+    private static void playSounds(Level level, Build build, Block track) {
+        var sound = track.defaultBlockState().getSoundType();
+        List<Vec3d> points = new ArrayList<>();
+        if (build.connection() != null) {
+            double length = build.connection().length();
+            int count = Math.max(2, (int) Math.ceil(length / 6) + 1);
+            for (int i = 0; i < count; i++) {
+                points.add(build.connection().positionAt(length * i / (count - 1)));
+            }
+        }
+        build.blocks().forEach(block -> points.add(TrackNodes.anchor(block.pos())));
+        for (Vec3d p : points.subList(0, Math.min(points.size(), 12))) {
+            level.playSound(null, p.x(), p.y(), p.z(), sound.getPlaceSound(), SoundSource.BLOCKS, (sound.getVolume() + 1) / 2, sound.getPitch() * 0.8F);
+        }
+    }
+
+    public static int countTrack(Inventory inventory) {
+        int count = 0;
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            ItemStack stack = inventory.getItem(i);
+            if (stack.is(ModItems.TRACK.get())) {
+                count += stack.getCount();
+            }
+        }
+        return count;
+    }
+
+    private static void takeTrack(Inventory inventory, int count) {
+        for (int i = 0; i < inventory.getContainerSize() && count > 0; i++) {
+            ItemStack stack = inventory.getItem(i);
+            if (stack.is(ModItems.TRACK.get())) {
+                int taken = Math.min(count, stack.getCount());
+                stack.shrink(taken);
+                count -= taken;
+            }
+        }
+        inventory.setChanged();
+    }
+}

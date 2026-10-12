@@ -1,0 +1,155 @@
+/*
+ * Copyright (c) 2026 Zagdrath
+ * SPDX-License-Identifier: MIT
+ */
+
+package net.zagdrath.arcforge.railroading.track;
+
+import java.util.Objects;
+
+import org.jspecify.annotations.Nullable;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.zagdrath.arcforge.railroading.track.geom.Bezier;
+import net.zagdrath.arcforge.railroading.track.geom.BezierPath;
+import net.zagdrath.arcforge.railroading.track.geom.Dir8;
+import net.zagdrath.arcforge.railroading.track.geom.TrackPath;
+import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
+
+// A curve between two track nodes, saved on both. It leaves node a along aDir and arrives at node b travelling bDir,
+// so it uses a's end facing aDir and b's end facing the opposite of bDir. The Bezier is in world coordinates. cost is
+// the track items paid for the curve itself (not the blocks placed with it, which drop as blocks), refunded when it's
+// broken. The node with the smaller BlockPos.asLong() is its primary node, the one that renders it.
+//
+// Two copies are equal when they join the same ends; the arc-length table is built when first needed and not saved.
+public final class TrackConnection implements TrackPath {
+    private final BlockPos a, b;
+    private final Dir8 aDir, bDir;
+    private final Bezier bezier;
+    private final int cost;
+    private @Nullable BezierPath path;
+
+    public TrackConnection(BlockPos a, Dir8 aDir, BlockPos b, Dir8 bDir, Bezier bezier, int cost) {
+        this.a = a.immutable();
+        this.aDir = aDir;
+        this.b = b.immutable();
+        this.bDir = bDir;
+        this.bezier = bezier;
+        this.cost = cost;
+    }
+
+    public BlockPos a() {
+        return a;
+    }
+
+    public Dir8 aDir() {
+        return aDir;
+    }
+
+    public BlockPos b() {
+        return b;
+    }
+
+    public Dir8 bDir() {
+        return bDir;
+    }
+
+    public Bezier bezier() {
+        return bezier;
+    }
+
+    public int cost() {
+        return cost;
+    }
+
+    public BezierPath path() {
+        if (path == null) {
+            path = new BezierPath(bezier);
+        }
+        return path;
+    }
+
+    public BlockPos primary() {
+        return a.asLong() <= b.asLong() ? a : b;
+    }
+
+    public boolean isPrimary(BlockPos pos) {
+        return primary().equals(pos);
+    }
+
+    // The node at the other end from pos.
+    public BlockPos other(BlockPos pos) {
+        return pos.equals(a) ? b : a;
+    }
+
+    // The direction the curve leaves the node at pos, out of that node.
+    public Dir8 leavingDir(BlockPos pos) {
+        return pos.equals(a) ? aDir : bDir.opposite();
+    }
+
+    public Vec3d midpoint() {
+        return path().positionAt(path().length() / 2);
+    }
+
+    @Override
+    public double length() {
+        return path().length();
+    }
+
+    @Override
+    public Vec3d positionAt(double s) {
+        return path().positionAt(s);
+    }
+
+    @Override
+    public Vec3d tangentAt(double s) {
+        return path().tangentAt(s);
+    }
+
+    public void save(ValueOutput output) {
+        output.putLong("a", a.asLong());
+        output.putInt("a_dir", aDir.ordinal());
+        output.putLong("b", b.asLong());
+        output.putInt("b_dir", bDir.ordinal());
+        savePoint(output.child("p0"), bezier.p0());
+        savePoint(output.child("p1"), bezier.p1());
+        savePoint(output.child("p2"), bezier.p2());
+        savePoint(output.child("p3"), bezier.p3());
+        output.putInt("cost", cost);
+    }
+
+    public static TrackConnection load(ValueInput input) {
+        Dir8[] dirs = Dir8.values();
+        Bezier bezier = new Bezier(loadPoint(input.childOrEmpty("p0")), loadPoint(input.childOrEmpty("p1")),
+                loadPoint(input.childOrEmpty("p2")), loadPoint(input.childOrEmpty("p3")));
+        return new TrackConnection(BlockPos.of(input.getLongOr("a", 0)), dirs[Math.floorMod(input.getIntOr("a_dir", 0), 8)],
+                BlockPos.of(input.getLongOr("b", 0)), dirs[Math.floorMod(input.getIntOr("b_dir", 0), 8)], bezier, input.getIntOr("cost", 0));
+    }
+
+    private static void savePoint(ValueOutput output, Vec3d p) {
+        output.putDouble("x", p.x());
+        output.putDouble("y", p.y());
+        output.putDouble("z", p.z());
+    }
+
+    private static Vec3d loadPoint(ValueInput input) {
+        return new Vec3d(input.getDoubleOr("x", 0), input.getDoubleOr("y", 0), input.getDoubleOr("z", 0));
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof TrackConnection c && a.equals(c.a) && b.equals(c.b) && aDir == c.aDir && bDir == c.bDir;
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(a, b, aDir, bDir);
+    }
+
+    @Override
+    public String toString() {
+        return "TrackConnection[" + a.toShortString() + " " + aDir + " -> " + b.toShortString() + " " + bDir + ", cost " + cost + "]";
+    }
+}

@@ -75,6 +75,8 @@ public final class CurveFit {
         TOO_STEEP("too_steep"),
         TOO_HIGH("too_high"),
         // Checked in the world, not by the fit.
+        NO_START("no_start"),
+        NOT_ALLOWED("not_allowed"),
         OBSTRUCTED("obstructed"),
         CONNECTED("connected"),
         ITEMS("items");

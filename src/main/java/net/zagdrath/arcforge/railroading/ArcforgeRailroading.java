@@ -14,6 +14,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.zagdrath.arcforge.railroading.gametest.RailroadingGameTests;
+import net.zagdrath.arcforge.railroading.network.RailroadingNetwork;
 import net.zagdrath.arcforge.railroading.registry.ModBlockEntityTypes;
 import net.zagdrath.arcforge.railroading.registry.ModBlocks;
 import net.zagdrath.arcforge.railroading.registry.ModCreativeTabs;
@@ -30,6 +31,7 @@ public class ArcforgeRailroading {
         ModItems.register(modEventBus);
         ModBlockEntityTypes.register(modEventBus);
         ModCreativeTabs.register(modEventBus);
+        RailroadingNetwork.register(modEventBus);
         RailroadingGameTests.register(modEventBus);
     }
 

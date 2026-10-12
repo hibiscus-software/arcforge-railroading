@@ -29,7 +29,9 @@ public final class RailroadingGameTests {
     private static final DeferredRegister<Consumer<GameTestHelper>> FUNCTIONS = DeferredRegister.create(Registries.TEST_FUNCTION,
             ArcforgeRailroading.MODID);
 
-    // Every test, by name. All run in the same batch on an empty structure with room around it.
+    // Every test, by name. All run in the same batch on an empty structure, with PADDING blocks between neighbours:
+    // the curve tests build up to 16 blocks out from their origin.
+    private static final int PADDING = 24;
     private static final Map<String, Consumer<GameTestHelper>> TESTS = new LinkedHashMap<>();
 
     static {
@@ -48,6 +50,13 @@ public final class RailroadingGameTests {
         TESTS.put("fit_grade", CurveFitGameTests::grade);
         TESTS.put("fit_straight", CurveFitGameTests::straight);
         TESTS.put("fit_arc_length", CurveFitGameTests::arcLength);
+        TESTS.put("curve_place", TrackPlacementGameTests::placeCurve);
+        TESTS.put("curve_break_refunds", TrackPlacementGameTests::breakRefunds);
+        TESTS.put("curve_creative_break", TrackPlacementGameTests::creativeBreak);
+        TESTS.put("curve_obstructed", TrackPlacementGameTests::obstructed);
+        TESTS.put("curve_saves", TrackPlacementGameTests::connectionSaves);
+        TESTS.put("curve_paths", TrackPlacementGameTests::paths);
+        TESTS.put("straight_run", TrackPlacementGameTests::straightRun);
         TESTS.forEach((name, test) -> FUNCTIONS.register(name, () -> test));
     }
 
@@ -61,7 +70,7 @@ public final class RailroadingGameTests {
     private static void registerTests(RegisterGameTestsEvent event) {
         Holder<TestEnvironmentDefinition<?>> environment = event.registerEnvironment(ArcforgeRailroading.id("default"));
         TestData<Holder<TestEnvironmentDefinition<?>>> data = new TestData<>(environment, Level.OVERWORLD, Identifier.withDefaultNamespace("empty"),
-                200, 0, true, Rotation.NONE, false, 1, 1, false, 8);
+                200, 0, true, Rotation.NONE, false, 1, 1, false, PADDING);
         TESTS.keySet().forEach(name -> event.registerTest(ArcforgeRailroading.id(name), new FunctionGameTestInstance(function(name), data)));
     }
 
