@@ -40,14 +40,15 @@ import net.zagdrath.arcforge.railroading.track.geom.TrackPath;
 // Building and breaking track in the world, through the same entry point as the place payload's handler.
 //
 // The curve tests share one layout: a north-south start node at (1, 2, 1) and an east-west node at (13, 2, 9). From
-// the start going south to arrive travelling east, the legs are 8 and 12, so the curve is a quarter circle of radius 8
-// ending at (9, 2, 9), with an extension of 4 blocks, (9..12, 2, 9), into the target.
+// the start going south to arrive travelling east, the legs are 8 and 12 from the anchors, 7.5 and 11.5 from the block
+// edges the curve runs between, so it's a quarter circle of radius 7.5 ending at (9, 2, 9), with an extension of 4
+// blocks, (9..12, 2, 9), into the target.
 final class TrackPlacementGameTests {
     static final BlockPos START = new BlockPos(1, 2, 1);
     private static final BlockPos TARGET = new BlockPos(13, 2, 9);
     static final BlockPos CURVE_END = new BlockPos(9, 2, 9);
-    // A quarter circle of radius 8 is 12.57 blocks long, so it costs 13 track; the extension's 4 blocks cost one each.
-    static final int CURVE_COST = 13;
+    // A quarter circle of radius 7.5 is 11.78 blocks long, so it costs 12 track; the extension's 4 blocks cost one each.
+    static final int CURVE_COST = 12;
     private static final int CURVE_ITEMS = CURVE_COST + 4;
     private static final int STACK = 64;
 
@@ -73,24 +74,24 @@ final class TrackPlacementGameTests {
         helper.succeed();
     }
 
-    // Tight, the layout's legs of 8 and 12 make a radius 6 curve from (1, 2, 3) to (7, 2, 9), with 2 straight blocks
-    // out of the start and 6 into the target.
+    // Tight, the layout's legs of 7.5 and 11.5 make a radius 6 curve from (1, 2, 2) to (8, 2, 9), with 1 straight block
+    // out of the start and 5 into the target.
     static void placeTightCurve(GameTestHelper helper) {
         ServerPlayer player = curveLayout(helper, GameType.SURVIVAL);
         TrackPlacement.Plan plan = TrackPlacement.place(player, helper.absolutePos(START), Dir8.SOUTH, helper.absolutePos(TARGET), Dir8.EAST,
                 CurveFit.Size.TIGHT);
         helper.assertTrue(plan instanceof TrackPlacement.Build build && build.connection() != null, Component.literal("expected a curve, got " + plan));
         TrackConnection connection = ((TrackPlacement.Build) plan).connection();
-        helper.assertValueEqual(connection.a(), helper.absolutePos(new BlockPos(1, 2, 3)), Component.literal("curve start"));
-        helper.assertValueEqual(connection.b(), helper.absolutePos(new BlockPos(7, 2, 9)), Component.literal("curve end"));
-        for (BlockPos pos : List.of(new BlockPos(1, 2, 2), new BlockPos(1, 2, 3))) {
+        helper.assertValueEqual(connection.a(), helper.absolutePos(new BlockPos(1, 2, 2)), Component.literal("curve start"));
+        helper.assertValueEqual(connection.b(), helper.absolutePos(new BlockPos(8, 2, 9)), Component.literal("curve end"));
+        for (BlockPos pos : List.of(new BlockPos(1, 2, 2))) {
             helper.assertValueEqual(helper.getBlockState(pos).getValue(TrackBlock.SHAPE), TrackShape.NORTH_SOUTH, Component.literal("start extension at " + pos));
         }
-        for (int x = 7; x <= 12; x++) {
+        for (int x = 8; x <= 12; x++) {
             helper.assertValueEqual(helper.getBlockState(new BlockPos(x, 2, 9)).getValue(TrackBlock.SHAPE), TrackShape.EAST_WEST,
                     Component.literal("end extension at x " + x));
         }
-        helper.assertValueEqual(TrackPlacement.countTrack(player.getInventory()), STACK - 8 - connection.cost(), Component.literal("track left"));
+        helper.assertValueEqual(TrackPlacement.countTrack(player.getInventory()), STACK - 6 - connection.cost(), Component.literal("track left"));
         helper.succeed();
     }
 

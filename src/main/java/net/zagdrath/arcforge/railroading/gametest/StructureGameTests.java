@@ -57,10 +57,10 @@ final class StructureGameTests {
         TrackConnection connection = held.getFirst();
         helper.assertValueEqual(connection.a(), helper.absolutePos(start), Component.literal("curve's start node"));
         helper.assertValueEqual(connection.b(), helper.absolutePos(end), Component.literal("curve's end node"));
-        helper.assertTrue(connection.bezier().p0().distanceTo(TrackNodes.anchor(helper.absolutePos(start))) < 1e-9,
-                Component.literal("starts at the copied start's anchor"));
-        helper.assertTrue(connection.bezier().p3().distanceTo(TrackNodes.anchor(helper.absolutePos(end))) < 1e-9,
-                Component.literal("ends at the copied end's anchor"));
+        helper.assertTrue(connection.bezier().p0().distanceTo(TrackNodes.edge(helper.absolutePos(start), leaving)) < 1e-9,
+                Component.literal("starts at the copied start's block edge"));
+        helper.assertTrue(connection.bezier().p3().distanceTo(TrackNodes.edge(helper.absolutePos(end), connection.bDir().opposite())) < 1e-9,
+                Component.literal("ends at the copied end's block edge"));
         Vec3d tangent = connection.bezier().p1().subtract(connection.bezier().p0()).normalize();
         helper.assertTrue(tangent.distanceTo(leaving.unit()) < 1e-9, Component.literal("leaves along " + leaving + ", got " + tangent));
         TrackBlockEntity endNode = helper.getBlockEntity(end, TrackBlockEntity.class);

@@ -95,7 +95,8 @@ public final class TrackPlacement {
             return new Refused(Reason.MISS);
         }
 
-        CurveFit.Result fit = CurveFit.fit(TrackNodes.anchor(start), startDir.unit(), TrackNodes.anchor(target), targetDir.unit(), limits, size);
+        CurveFit.Result fit = CurveFit.fit(TrackNodes.anchor(start), startDir.unit(), TrackNodes.halfStep(startDir), TrackNodes.anchor(target),
+                targetDir.unit(), TrackNodes.halfStep(targetDir), limits, size);
         return switch (fit) {
             case Invalid invalid -> new Refused(invalid, null);
             case CurveFit.Straight straight -> planStraight(level, start, startDir, target, straight, paving);
@@ -141,9 +142,10 @@ public final class TrackPlacement {
                 return new Refused(new Invalid(Reason.CROSSING), end, curve);
             }
         }
-        // The fit moves the extended end along its direction by whole block steps, so the curve's ends are the nodes'
-        // anchors.
-        if (curve.bezier().p0().distanceTo(TrackNodes.anchor(a)) > 1e-6 || curve.bezier().p3().distanceTo(TrackNodes.anchor(b)) > 1e-6) {
+        // The fit moves the extended end along its direction by whole block steps, so the curve's ends are the edges of
+        // the nodes' blocks.
+        if (curve.bezier().p0().distanceTo(TrackNodes.edge(a, startDir)) > 1e-6
+                || curve.bezier().p3().distanceTo(TrackNodes.edge(b, targetDir.opposite())) > 1e-6) {
             return new Refused(new Invalid(Reason.MISS), null, curve);
         }
         BlockPos obstruction = obstruction(level, curve, Set.of(a, b));

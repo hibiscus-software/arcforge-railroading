@@ -26,6 +26,17 @@ public final class TrackNodes {
         return new Vec3d(pos.getX() + 0.5, pos.getY() + RAIL_BOTTOM, pos.getZ() + 0.5);
     }
 
+    // Where the track of the block at pos meets its neighbour's along dir: the edge of the block, or its corner on a
+    // diagonal, on the centre line at the anchor's height. Curves start and end there.
+    public static Vec3d edge(BlockPos pos, Dir8 dir) {
+        return anchor(pos).offsetXZ(dir.unit(), halfStep(dir));
+    }
+
+    // From a block's anchor to its edge along dir: half a block step.
+    public static double halfStep(Dir8 dir) {
+        return dir.stepLength() / 2;
+    }
+
     // pos moved steps whole block steps along dir (a corner neighbour per step on a diagonal).
     public static BlockPos step(BlockPos pos, Dir8 dir, int steps) {
         return pos.offset(dir.stepX() * steps, 0, dir.stepZ() * steps);

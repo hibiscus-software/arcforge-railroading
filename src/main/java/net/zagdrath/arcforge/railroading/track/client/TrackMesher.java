@@ -13,7 +13,10 @@ import net.zagdrath.arcforge.railroading.track.geom.BezierPath;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // Builds the quads of a piece of track along a path: ties (with their tie plates) at even spacing, turned and tilted to
-// the path, and the two rails as straight chords of the curves 17 px either side of the centre line. The parts and their
+// the path, and the two rails along the curves 17 px either side of the centre line. Each rail is one unbroken strip of
+// straight chords: neighbouring chords share the rail's cross-section where they meet, cut on the angle between them, so
+// nothing overlaps or gaps; and its ends are cut square to the track where the straight track it joins ends, so its
+// profile meets that rail's exactly. The parts and their
 // sizes are the straight block models' (px; across from the centre line, y up from the block's floor):
 //
 //   ties 48 across x 2 tall x 4 along; tie plates 6 x 1 x 2 at y 1.5, centred on each rail; rails 34 px apart, each a
@@ -32,11 +35,13 @@ public final class TrackMesher {
     private static final double PX = 1 / 16.0;
     // The rail bottom, where the path runs, above the floor the part sizes are measured from.
     private static final double RAIL_BOTTOM_PX = 2;
-    // Rails are cut into chords no longer than a block and no further than 0.2 px off the curve...
+    // Rails are cut into chords no longer than a block and no further than 0.2 px off the curve.
     private static final double MAX_CHORD = 1.0;
     private static final double MAX_CHORD_DEVIATION = 0.2 * PX;
-    // ...each a little longer than its chord at both ends, so the joints close on the outside of a curve.
-    private static final double CHORD_OVERLAP_PX = 0.3;
+    // The rail's profile, as boxes across (x) and up (y) in px: the base, the web, and the head in three, its middle the
+    // running surface.
+    private static final double[][] RAIL_PROFILE = {{-2, 2, 1, 2}, {-1, 1, 2, 4}, {-2, -1, 4, 5}, {-1, 1, 4, 5}, {1, 2, 4, 5}};
+    private static final int RUNNING_PART = 3;
 
     public enum Texture {
         RAIL,
@@ -74,7 +79,7 @@ public final class TrackMesher {
     }
 
     // Quads as STRIDE floats per vertex, four vertices each; per quad, its texture and the tie whose light it takes.
-    // chords are the rail chords' lengths in px, overlap included.
+    // chords are the rail chords' lengths in px.
     public record Mesh(float[] vertices, Texture[] textures, int[] lightGroups, Vec3d[] lightPoints, double[] chords) {
         public int quadCount() {
             return textures.length;
@@ -105,7 +110,7 @@ public final class TrackMesher {
         return builder.build(lightPoints, chords.stream().mapToDouble(Double::doubleValue).toArray());
     }
 
-    // One rail: the centre line offset across by the gauge, cut into chords, each the rail's profile along it.
+    // One rail: the centre line offset across by the gauge, cut into chords, and the rail's profile swept along them.
     private static void rail(Builder builder, Spec spec, int side, List<Double> chords) {
         int steps = Math.max(2, (int) Math.ceil((spec.end() - spec.start()) * 16));
         double[] s = new double[steps + 1];
@@ -125,25 +130,79 @@ public final class TrackMesher {
             }
             points[i] = centre.add(across(dir).scale(side * GAUGE));
         }
+        // The chords' ends.
+        List<Integer> joints = new ArrayList<>();
+        joints.add(0);
         int i = 0;
         while (i < steps) {
             int j = i + 1;
             while (j < steps && points[i].distanceTo(points[j + 1]) <= MAX_CHORD && deviation(points, i, j + 1) <= MAX_CHORD_DEVIATION) {
                 j++;
             }
-            Vec3d from = points[i], to = points[j];
-            double length = from.distanceTo(to) / PX + 2 * CHORD_OVERLAP_PX;
-            chords.add(length);
-            Frame frame = Frame.at(from.lerp(to, 0.5), to.subtract(from));
-            int light = spec.ties().nearest((s[i] + s[j]) / 2);
-            double half = length / 2;
-            builder.box(frame, -2, 2, 1, 2, -half, half, Texture.RAIL, Texture.RAIL, light);
-            builder.box(frame, -1, 1, 2, 4, -half, half, Texture.RAIL, Texture.RAIL, light);
-            builder.box(frame, -2, -1, 4, 5, -half, half, Texture.RAIL, Texture.RAIL, light);
-            builder.box(frame, -1, 1, 4, 5, -half, half, Texture.RAIL, Texture.RUNNING, light);
-            builder.box(frame, 1, 2, 4, 5, -half, half, Texture.RAIL, Texture.RAIL, light);
+            joints.add(j);
             i = j;
         }
+        // The cross-section at each joint: square to the track at the two ends, and on the angle between the chords in
+        // between, widened so the rail keeps its width through the bend.
+        int n = joints.size();
+        Section[] sections = new Section[n];
+        for (int k = 0; k < n; k++) {
+            Vec3d p = points[joints.get(k)];
+            if (k == 0) {
+                sections[k] = Section.at(p, spec.startDir(), 1);
+            } else if (k == n - 1) {
+                sections[k] = Section.at(p, spec.endDir(), 1);
+            } else {
+                Vec3d in = p.subtract(points[joints.get(k - 1)]).normalize(), out = points[joints.get(k + 1)].subtract(p).normalize();
+                Vec3d bisector = in.add(out).normalize();
+                sections[k] = Section.at(p, bisector, 1 / Math.max(0.5, bisector.dot(in)));
+            }
+        }
+        for (int k = 0; k + 1 < n; k++) {
+            Section from = sections[k], to = sections[k + 1];
+            double length = from.centre().distanceTo(to.centre()) / PX;
+            chords.add(length);
+            Vec3d forward = to.centre().subtract(from.centre()).normalize();
+            Vec3d acrossChord = across(forward);
+            Vec3d upChord = cross(forward, acrossChord).normalize();
+            int light = spec.ties().nearest((s[joints.get(k)] + s[joints.get(k + 1)]) / 2);
+            for (int part = 0; part < RAIL_PROFILE.length; part++) {
+                double[] box = RAIL_PROFILE[part];
+                double x0 = box[0], x1 = box[1], y0 = box[2], y1 = box[3];
+                Texture top = part == RUNNING_PART ? Texture.RUNNING : Texture.RAIL;
+                // Top and bottom show across x forward; the sides forward x height (as the block models do).
+                builder.strip(from, to, x0, y1, x1, y1, upChord, top, x0 + 8, x1 + 8, length, true, light);
+                builder.strip(from, to, x1, y0, x0, y0, upChord.scale(-1), Texture.RAIL, x1 + 8, x0 + 8, length, true, light);
+                builder.strip(from, to, x0, y0, x0, y1, acrossChord.scale(-1), Texture.RAIL, 16 - y0, 16 - y1, length, false, light);
+                builder.strip(from, to, x1, y1, x1, y0, acrossChord, Texture.RAIL, 16 - y1, 16 - y0, length, false, light);
+                if (k == 0) {
+                    builder.cap(from, x0, x1, y0, y1, spec.startDir().normalize().scale(-1), light);
+                }
+                if (k + 1 == n - 1) {
+                    builder.cap(to, x0, x1, y0, y1, spec.endDir().normalize(), light);
+                }
+            }
+        }
+    }
+
+    // The rail's cross-section where two chords meet: its centre on the rail, and the across and up directions its
+    // profile is laid out in (across stretched by the miter's widening).
+    private record Section(Vec3d centre, Vec3d a, Vec3d u) {
+        static Section at(Vec3d centre, Vec3d dir, double widen) {
+            Vec3d f = dir.normalize();
+            Vec3d a = across(f);
+            Vec3d u = cross(f, a).normalize();
+            return new Section(centre, a.scale(widen), u);
+        }
+
+        // A profile point, px across and up from the block floor (the rail bottom is RAIL_BOTTOM_PX up).
+        Vec3d point(double x, double y) {
+            return centre.add(a.scale(x * PX)).add(u.scale((y - RAIL_BOTTOM_PX) * PX));
+        }
+    }
+
+    private static Vec3d cross(Vec3d p, Vec3d q) {
+        return new Vec3d(p.y() * q.z() - p.z() * q.y(), p.z() * q.x() - p.x() * q.z(), p.x() * q.y() - p.y() * q.x());
     }
 
     // The horizontal unit vector across the track, to the right of dir: +X when dir is +Z.
@@ -185,9 +244,6 @@ public final class TrackMesher {
             return origin.add(a.scale(x * PX)).add(u.scale(y * PX)).add(f.scale(z * PX));
         }
 
-        private static Vec3d cross(Vec3d p, Vec3d q) {
-            return new Vec3d(p.y() * q.z() - p.z() * q.y(), p.z() * q.x() - p.x() * q.z(), p.x() * q.y() - p.y() * q.x());
-        }
     }
 
     private static final class Builder {
@@ -220,6 +276,38 @@ public final class TrackMesher {
                     }
                 }
             }
+        }
+
+        // One long face of a rail chord: the edge from profile point (xa, ya) to (xb, yb), swept from one section to the
+        // next. Its UV runs across the edge from ua to ub and forward from 0 to length px (along u when alongU).
+        void strip(Section from, Section to, double xa, double ya, double xb, double yb, Vec3d normal, Texture texture, double ua, double ub,
+                double length, boolean alongV, int light) {
+            Vec3d[] corners = {from.point(xa, ya), from.point(xb, yb), to.point(xb, yb), to.point(xa, ya)};
+            double[][] uvs = alongV
+                    ? new double[][] {{ua, 0}, {ub, 0}, {ub, length}, {ua, length}}
+                    : new double[][] {{0, ua}, {0, ub}, {length, ub}, {length, ua}};
+            face(corners, uvs, normal, texture, light);
+        }
+
+        // A rail chord's end: the profile box in the section's plane, facing normal.
+        void cap(Section section, double x0, double x1, double y0, double y1, Vec3d normal, int light) {
+            Vec3d[] corners = {section.point(x0, y0), section.point(x1, y0), section.point(x1, y1), section.point(x0, y1)};
+            double[][] uvs = {{x0 + 8, 16 - y0}, {x1 + 8, 16 - y0}, {x1 + 8, 16 - y1}, {x0 + 8, 16 - y1}};
+            face(corners, uvs, normal, Texture.RAIL, light);
+        }
+
+        // A quad with these corners and UVs, wound counter-clockwise seen from the side normal points to.
+        private void face(Vec3d[] corners, double[][] uvs, Vec3d normal, Texture texture, int light) {
+            Vec3d e1 = corners[1].subtract(corners[0]), e2 = corners[2].subtract(corners[0]);
+            boolean flip = cross(e1, e2).dot(normal) < 0;
+            for (int c = 0; c < 4; c++) {
+                int k = flip ? 3 - c : c;
+                Vec3d p = corners[k].subtract(origin);
+                add((float) p.x(), (float) p.y(), (float) p.z(), (float) uvs[k][0], (float) uvs[k][1], (float) normal.x(), (float) normal.y(),
+                        (float) normal.z());
+            }
+            textures.add(texture);
+            lights.add(light);
         }
 
         // One face piece: corners (a0, b0), (a1, b0), (a1, b1), (a0, b1). UVs as the block models have them: the top

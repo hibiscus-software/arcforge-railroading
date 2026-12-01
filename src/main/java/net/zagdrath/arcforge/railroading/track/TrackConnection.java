@@ -15,13 +15,16 @@ import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.zagdrath.arcforge.railroading.track.geom.Bezier;
 import net.zagdrath.arcforge.railroading.track.geom.BezierPath;
+import net.zagdrath.arcforge.railroading.track.geom.CurveFit;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
 import net.zagdrath.arcforge.railroading.track.geom.TrackPath;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // A curve between two track nodes, saved on both. It leaves node a along aDir and arrives at node b travelling bDir,
 // so it uses a's end facing aDir and b's end facing the opposite of bDir. The Bezier is in world coordinates (saved
-// relative to the block holding it). cost is
+// relative to the block holding it), and runs between the edges of the two nodes' blocks, where their straight track
+// ends (path() is just that); as a TrackPath for trains it runs from anchor to anchor, the half blocks of straight track
+// at each end included. cost is
 // the track items paid for the curve itself (not the blocks placed with it, which drop as blocks), refunded when it's
 // broken. The node with the smaller BlockPos.asLong() is its primary node, the one that renders it.
 //
@@ -40,8 +43,17 @@ public final class TrackConnection implements TrackPath {
         this.aDir = aDir;
         this.b = b.immutable();
         this.bDir = bDir;
-        this.bezier = bezier;
+        this.bezier = fromEdges(this.a, aDir, this.b, bDir, bezier);
         this.cost = cost;
+    }
+
+    // Curves used to run from anchor to anchor, curving inside the nodes' own blocks, where the straight track the
+    // blocks draw doesn't: one saved like that is shaped again between the blocks' edges.
+    private static Bezier fromEdges(BlockPos a, Dir8 aDir, BlockPos b, Dir8 bDir, Bezier bezier) {
+        if (bezier.p0().distanceTo(TrackNodes.anchor(a)) > 1e-6 || bezier.p3().distanceTo(TrackNodes.anchor(b)) > 1e-6) {
+            return bezier;
+        }
+        return CurveFit.between(TrackNodes.edge(a, aDir), aDir.unit(), TrackNodes.edge(b, bDir.opposite()), bDir.unit());
     }
 
     public BlockPos a() {
@@ -118,17 +130,31 @@ public final class TrackConnection implements TrackPath {
 
     @Override
     public double length() {
-        return path().length();
+        return TrackNodes.halfStep(aDir) + path().length() + TrackNodes.halfStep(bDir);
     }
 
     @Override
     public Vec3d positionAt(double s) {
-        return path().positionAt(s);
+        double into = TrackNodes.halfStep(aDir), curve = path().length();
+        if (s <= into) {
+            return TrackNodes.anchor(a).offsetXZ(aDir.unit(), Math.max(0, s));
+        }
+        if (s >= into + curve) {
+            return TrackNodes.edge(b, bDir.opposite()).offsetXZ(bDir.unit(), Math.min(s - into - curve, TrackNodes.halfStep(bDir)));
+        }
+        return path().positionAt(s - into);
     }
 
     @Override
     public Vec3d tangentAt(double s) {
-        return path().tangentAt(s);
+        double into = TrackNodes.halfStep(aDir), curve = path().length();
+        if (s <= into) {
+            return aDir.unit();
+        }
+        if (s >= into + curve) {
+            return bDir.unit();
+        }
+        return path().tangentAt(s - into);
     }
 
     // This curve with a structure's mirror and rotation applied about the block at pivot: the nodes and control points

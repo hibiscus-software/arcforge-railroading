@@ -111,9 +111,16 @@ public final class CurveFit {
         return fit(p0, d0, p3, d3, limits, Size.WIDE);
     }
 
-    // Fits from p0, leaving along d0, to p3, arriving along d3 (unit vectors in XZ). p0 and p3 are node anchors: the
-    // centre line at the bottom of the rails.
+    // Fits a curve that starts and ends at the points themselves (see the full fit).
     public static Result fit(Vec3d p0, Vec3d d0, Vec3d p3, Vec3d d3, Limits limits, Size size) {
+        return fit(p0, d0, 0, p3, d3, 0, limits, size);
+    }
+
+    // Fits from p0, leaving along d0, to p3, arriving along d3 (unit vectors in XZ). p0 and p3 are node anchors: the
+    // centre line at the bottom of the rails. A curve starts h0 out from p0 along d0 and ends h3 back from p3, at the
+    // edges of the nodes' blocks, whose straight track carries it to the anchors; so it meets that track exactly,
+    // in line and tangent. Whether the fit is a straight run, or behind, is still judged from the anchors.
+    public static Result fit(Vec3d p0, Vec3d d0, double h0, Vec3d p3, Vec3d d3, double h3, Limits limits, Size size) {
         double cross = d0.x() * d3.z() - d0.z() * d3.x();
         double dot = d0.x() * d3.x() + d0.z() * d3.z();
         double dx = p3.x() - p0.x(), dz = p3.z() - p0.z();
@@ -129,6 +136,12 @@ public final class CurveFit {
             }
             if (Math.abs(side) < EPSILON && rise < EPSILON) {
                 return along > limits.maxLength() + EPSILON ? new Invalid(Reason.TOO_LONG, along, limits.maxLength()) : new Straight(along);
+            }
+            p0 = p0.offsetXZ(d0, h0);
+            p3 = p3.offsetXZ(d3, -h3);
+            along -= h0 + h3;
+            if (along <= EPSILON) {
+                return new Invalid(Reason.TOO_SHARP, 0, limits.minRadius());
             }
             Result wide = parallel(p0, d0, p3, along, side, 0, 0, limits);
             if (size == Size.WIDE) {
@@ -156,6 +169,13 @@ public final class CurveFit {
         double theta = Math.acos(Math.clamp(dot, -1, 1));
         if (theta > Math.PI / 2 + EPSILON) {
             return new Invalid(Reason.OVER_90);
+        }
+        p0 = p0.offsetXZ(d0, h0);
+        p3 = p3.offsetXZ(d3, -h3);
+        t -= h0;
+        s -= h3;
+        if (t <= EPSILON || s <= EPSILON) {
+            return new Invalid(Reason.TOO_SHARP, 0, limits.minRadius());
         }
         double step0 = stepLength(d0), step3 = stepLength(d3);
         int wideStart = t > s + EPSILON ? (int) Math.floor((t - s) / step0 + EPSILON) : 0;
@@ -211,6 +231,24 @@ public final class CurveFit {
         double radius = (run * run + side * side) / (4 * Math.abs(side));
         Bezier bezier = new Bezier(a, a.offsetXZ(d, h), b.offsetXZ(d, -h), b);
         return check(new Curve(new BezierPath(bezier), radius, 0, extension), (start + end) * step, limits);
+    }
+
+    // The curve from p0 leaving along d0 to p3 arriving along d3 as the fit would shape it, with no extension and no
+    // limits: for reshaping a curve saved before they ran between block edges. A straight piece when there's no curve.
+    public static Bezier between(Vec3d p0, Vec3d d0, Vec3d p3, Vec3d d3) {
+        Limits none = new Limits(0, Double.MAX_VALUE, Double.MAX_VALUE, Double.MAX_VALUE);
+        double cross = d0.x() * d3.z() - d0.z() * d3.x();
+        double dx = p3.x() - p0.x(), dz = p3.z() - p0.z();
+        Result result;
+        if (Math.abs(cross) < EPSILON) {
+            double along = dx * d0.x() + dz * d0.z(), side = dx * -d0.z() + dz * d0.x();
+            result = along <= EPSILON ? null : parallel(p0, d0, p3, along, side, 0, 0, none);
+        } else {
+            double t = (dx * d3.z() - dz * d3.x()) / cross, s = (d0.x() * dz - d0.z() * dx) / cross;
+            double theta = Math.acos(Math.clamp(d0.x() * d3.x() + d0.z() * d3.z(), -1, 1));
+            result = t <= EPSILON || s <= EPSILON ? null : turn(p0, d0, p3, d3, t, s, theta, 0, 0, none);
+        }
+        return result instanceof Curve curve ? curve.bezier() : Bezier.straight(p0, p3);
     }
 
     private static @Nullable Extension extension(int start, int end) {

@@ -5,6 +5,9 @@
 
 package net.zagdrath.arcforge.railroading.gametest;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
@@ -31,15 +34,15 @@ final class TrackMesherGameTests {
         helper.succeed();
     }
 
-    // No rail chord is longer than 16 px plus its 0.3 px overlap at each end, every UV is inside its sprite, and every
-    // quad winds counter-clockwise seen from the side its normal points to, so face culling keeps it.
+    // No rail chord is longer than 16 px, every UV is inside its sprite, and every quad winds counter-clockwise seen from
+    // the side its normal points to, so face culling keeps it.
     static void meshRules(GameTestHelper helper) {
         for (TrackMesher.Mesh mesh : new TrackMesher.Mesh[] {
                 TrackMesher.mesh(TrackMesher.Spec.whole(quarterTurn(Vec3d.ZERO).path()), Vec3d.ZERO),
                 TrackMesher.mesh(TrackMesher.Spec.whole(climb().path()), Vec3d.ZERO),
                 TrackMesher.mesh(TrackRenderGeometry.diagonal(BlockPos.ZERO, TrackShape.DIAG_NE_SW), Vec3d.ZERO)}) {
             for (double chord : mesh.chords()) {
-                helper.assertTrue(chord <= 16.6 + 1e-6, Component.literal("chord of " + chord + " px"));
+                helper.assertTrue(chord <= 16 + 1e-6, Component.literal("chord of " + chord + " px"));
             }
             float[] v = mesh.vertices();
             helper.assertValueEqual(v.length, mesh.quadCount() * 4 * TrackMesher.STRIDE, Component.literal("four vertices a quad"));
@@ -70,18 +73,54 @@ final class TrackMesherGameTests {
                     CurveFit.Limits.DEFAULT);
             TrackConnection connection = new TrackConnection(a, Dir8.SOUTH, b, Dir8.EAST, curve.bezier(), 0);
             TrackMesher.Spec spec = TrackRenderGeometry.connection(connection);
-            near(helper, spec.start(), 0.5, 1e-9, "starts at the start node's block edge");
-            near(helper, connection.length() - spec.end(), 0.5, 1e-9, "ends at the end node's block edge");
+            near(helper, spec.start(), 0, 1e-9, "meshed from the curve's start");
+            near(helper, connection.path().length() - spec.end(), 0, 1e-9, "to its end");
+            near(helper, connection.bezier().derivative(0).normalize().distanceTo(Dir8.SOUTH.unit()), 0, 1e-9, "the curve leaves in line with the start node");
+            near(helper, connection.bezier().derivative(1).normalize().distanceTo(Dir8.EAST.unit()), 0, 1e-9, "and arrives in line with the end node");
             near(helper, spec.railStart().distanceTo(TrackNodes.anchor(a).add(new Vec3d(0, 0, 0.5))), 0, 1e-9, "rails start at the block edge");
             near(helper, spec.railEnd().distanceTo(TrackNodes.anchor(b).add(new Vec3d(-0.5, 0, 0))), 0, 1e-9, "rails end at the block edge");
             // The start node's ties (model +Z is south): {10}, {6} or {2, 14} px into the block; the last before the
             // edge at 16 px is the largest.
             int lastTiePx = new int[] {10, 6, 14}[TrackShape.NORTH_SOUTH.phaseAt(a)];
-            near(helper, spec.ties().first() - (lastTiePx / 16.0 - 0.5), 0.75, 1e-9, "first tie 12 px past the node's, phase " + phase);
+            near(helper, spec.ties().first() - (lastTiePx / 16.0 - 1), 0.75, 1e-9, "first tie 12 px past the node's, phase " + phase);
             double spacing = (spec.ties().last() - spec.ties().first()) / (spec.ties().count() - 1);
             helper.assertTrue(spacing > 0.6 && spacing < 0.9, Component.literal("tie spacing " + spacing));
+            railsMeetStraights(helper, spec);
         }
         helper.succeed();
+    }
+
+    // The curve's rails stop exactly at the block edges, not reaching into the straight rails (they'd overlap and
+    // flicker), and end in the straight rail's own profile: every rail vertex is on the curve's side of each edge, and
+    // the corners of both rails' profiles are there in the edge's plane.
+    private static void railsMeetStraights(GameTestHelper helper, TrackMesher.Spec spec) {
+        TrackMesher.Mesh mesh = TrackMesher.mesh(spec, Vec3d.ZERO);
+        float[] v = mesh.vertices();
+        Vec3d startDir = spec.startDir().normalize(), endDir = spec.endDir().normalize();
+        List<Vec3d> rails = new ArrayList<>();
+        for (int q = 0; q < mesh.quadCount(); q++) {
+            TrackMesher.Texture texture = mesh.textures()[q];
+            if (texture != TrackMesher.Texture.RAIL && texture != TrackMesher.Texture.RUNNING) {
+                continue;
+            }
+            for (int corner = 0; corner < 4; corner++) {
+                Vec3d p = vertex(v, (q * 4 + corner) * TrackMesher.STRIDE);
+                rails.add(p);
+                helper.assertTrue(p.subtract(spec.railStart()).dot(startDir) >= -1e-5, Component.literal("rail behind the start edge at " + p));
+                helper.assertTrue(spec.railEnd().subtract(p).dot(endDir) >= -1e-5, Component.literal("rail past the end edge at " + p));
+            }
+        }
+        for (Vec3d edge : new Vec3d[] {spec.railStart(), spec.railEnd()}) {
+            Vec3d dir = edge == spec.railStart() ? startDir : endDir;
+            Vec3d across = new Vec3d(dir.z(), 0, -dir.x());
+            for (int side : new int[] {-1, 1}) {
+                // The head's outer top corner: 17 + 2 px across, 5 - 2 px above the rail bottom.
+                Vec3d corner = edge.add(across.scale(side * 19 / 16.0)).add(new Vec3d(0, 3 / 16.0, 0));
+                Vec3d corner2 = edge.add(across.scale(side * 15 / 16.0)).add(new Vec3d(0, 3 / 16.0, 0));
+                helper.assertTrue(rails.stream().anyMatch(p -> p.distanceTo(corner) < 1e-4) && rails.stream().anyMatch(p -> p.distanceTo(corner2) < 1e-4),
+                        Component.literal("the rail head's corners at the edge " + edge + ", side " + side));
+            }
+        }
     }
 
     private static CurveFit.Curve quarterTurn(Vec3d from) {

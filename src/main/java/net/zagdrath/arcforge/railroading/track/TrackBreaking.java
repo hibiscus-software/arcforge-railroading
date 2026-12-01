@@ -37,10 +37,10 @@ public final class TrackBreaking {
                 entity.removeConnection(connection);
             }
         }
-        double length = connection.length();
+        double length = connection.path().length();
         BlockParticleOption particle = new BlockParticleOption(ParticleTypes.BLOCK, ModBlocks.TRACK.get().defaultBlockState());
         for (double s = 0; s <= length; s += PARTICLE_STEP) {
-            Vec3d p = connection.positionAt(s);
+            Vec3d p = connection.path().positionAt(s);
             level.sendParticles(particle, p.x(), p.y() + 0.1, p.z(), 4, 0.6, 0.05, 0.6, 0);
         }
         if (refund) {
@@ -66,7 +66,7 @@ public final class TrackBreaking {
         Vec3d eye = TrackNodes.toVec3d(player.getEyePosition());
         Vec3d look = TrackNodes.toVec3d(player.getViewVector(1.0F));
         double reach = player.blockInteractionRange() + REACH_MARGIN;
-        double distance = CurveHit.raycast(connection, eye, look, reach, CurveHit.RADIUS);
+        double distance = CurveHit.raycast(connection.path(), eye, look, reach, CurveHit.RADIUS);
         if (Double.isNaN(distance)) {
             return false;
         }
@@ -79,9 +79,9 @@ public final class TrackBreaking {
 
     // Drops count track items one at a time, evenly along the curve, as Create does; they merge as they land.
     public static void dropAlong(ServerLevel level, TrackConnection connection, int count) {
-        double length = connection.length();
+        double length = connection.path().length();
         for (int i = 0; i < count; i++) {
-            Vec3d p = connection.positionAt(length * (i + 0.5) / count);
+            Vec3d p = connection.path().positionAt(length * (i + 0.5) / count);
             Block.popResource(level, BlockPos.containing(p.x(), p.y() + 0.25, p.z()), new ItemStack(ModItems.TRACK.get()));
         }
     }

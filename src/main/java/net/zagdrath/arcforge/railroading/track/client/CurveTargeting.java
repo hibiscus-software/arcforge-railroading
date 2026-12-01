@@ -198,7 +198,7 @@ public final class CurveTargeting {
             if (!candidate.connection().bounds().intersects(ray)) {
                 continue;
             }
-            double distance = CurveHit.raycast(candidate.connection(), eye, look, reach, CurveHit.RADIUS);
+            double distance = CurveHit.raycast(candidate.connection().path(), eye, look, reach, CurveHit.RADIUS);
             if (!Double.isNaN(distance) && (best == null || distance < best.distance())) {
                 best = new Target(candidate.connection(), candidate.node(), distance, eye.add(look.scale(distance)));
             }
@@ -257,13 +257,13 @@ public final class CurveTargeting {
     // The outline as line segments (x, y, z pairs, world coordinates): lines along the curve at each outline offset,
     // and across at both ends, just above the ties.
     private static float[] outline(TrackConnection connection) {
-        double length = connection.length();
+        double length = connection.path().length();
         int steps = Math.max(1, (int) Math.ceil(length / OUTLINE_STEP));
         Vec3d[][] lines = new Vec3d[OUTLINE_OFFSETS.length][steps + 1];
         for (int i = 0; i <= steps; i++) {
             double s = length * i / steps;
-            Vec3d centre = connection.positionAt(s).add(new Vec3d(0, 0.01, 0));
-            Vec3d across = TrackMesher.across(connection.tangentAt(s));
+            Vec3d centre = connection.path().positionAt(s).add(new Vec3d(0, 0.01, 0));
+            Vec3d across = TrackMesher.across(connection.path().tangentAt(s));
             for (int k = 0; k < OUTLINE_OFFSETS.length; k++) {
                 lines[k][i] = centre.add(across.scale(OUTLINE_OFFSETS[k] / 16));
             }

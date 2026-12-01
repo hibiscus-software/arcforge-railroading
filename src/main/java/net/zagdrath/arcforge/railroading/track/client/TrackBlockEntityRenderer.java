@@ -190,6 +190,13 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
         return track.renderBox();
     }
 
+    // A curve is drawn from one of its two nodes, so it has to be drawn when that node's chunk section is off screen (or
+    // hidden) but the curve isn't: rendered globally, each still culled by its render box, which takes in its curves.
+    @Override
+    public boolean shouldRenderOffScreen() {
+        return true;
+    }
+
     @Override
     public int getViewDistance() {
         return VIEW_DISTANCE;

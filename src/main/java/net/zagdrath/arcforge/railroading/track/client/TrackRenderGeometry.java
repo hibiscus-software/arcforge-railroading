@@ -32,20 +32,13 @@ public final class TrackRenderGeometry {
         BezierPath path = connection.path();
         double length = path.length();
         TrackShape aShape = TrackShape.of(connection.aDir()), bShape = TrackShape.of(connection.bDir());
-        double start = halfStep(aShape), end = length - halfStep(bShape);
-        if (end <= start) {
-            start = 0;
-            end = length;
-        }
-        double first = start + pitch(aShape) - tieGap(aShape, connection.a(), connection.aDir());
-        double last = end - pitch(bShape) + tieGap(bShape, connection.b(), connection.bDir().opposite());
+        double first = pitch(aShape) - tieGap(aShape, connection.a(), connection.aDir());
+        double last = length - pitch(bShape) + tieGap(bShape, connection.b(), connection.bDir().opposite());
         TrackMesher.Ties ties = last <= first
-                ? new TrackMesher.Ties(1, (start + end) / 2, (start + end) / 2)
+                ? new TrackMesher.Ties(1, length / 2, length / 2)
                 : new TrackMesher.Ties((int) Math.round((last - first) / TrackMesher.TIE_PITCH) + 1, first, last);
         Vec3d aDir = connection.aDir().unit(), bDir = connection.bDir().unit();
-        Vec3d railStart = TrackNodes.anchor(connection.a()).offsetXZ(aDir, start);
-        Vec3d railEnd = TrackNodes.anchor(connection.b()).offsetXZ(bDir, -halfStep(bShape));
-        return new TrackMesher.Spec(path, start, end, ties, railStart, aDir, railEnd, bDir);
+        return new TrackMesher.Spec(path, 0, length, ties, path.positionAt(0), aDir, path.positionAt(length), bDir);
     }
 
     // A diagonal track block's own segment: one diagonal step through its anchor, corner to corner, with two ties.
