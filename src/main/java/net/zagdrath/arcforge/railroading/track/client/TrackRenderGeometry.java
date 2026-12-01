@@ -362,7 +362,7 @@ public final class TrackRenderGeometry {
                     || other.b().equals(connection.b());
             if (curveOrder(other, connection) < 0 || !shares) {
                 for (int side : new int[] {-1, 1}) {
-                    curveRails(others, other.path(), side);
+                    curveRails(others, other.path(), side, curveOrder(other, connection) < 0 ? -1 : 1);
                 }
             }
             if (curveOrder(other, connection) < 0) {
@@ -429,6 +429,7 @@ public final class TrackRenderGeometry {
     }
 
     // A track block's two rails along one of its lines, from block edge to block edge (corner to corner on a diagonal).
+    // Their rank is -1: a block's model can't be cut, so a curve crossing it gives way (TrackMesher.crossed).
     private static void blockRails(Set<TrackMesher.RailLine> rails, BlockPos pos, TrackShape shape) {
         Dir8 dir = shape.positive();
         Vec3d anchor = TrackNodes.anchor(pos);
@@ -436,18 +437,21 @@ public final class TrackRenderGeometry {
         Vec3d across = TrackMesher.across(dir.unit());
         for (int side : new int[] {-1, 1}) {
             Vec3d offset = across.scale(side * TrackMesher.GAUGE);
-            rails.add(new TrackMesher.RailLine(anchor.offsetXZ(dir.unit(), -half).add(offset), anchor.offsetXZ(dir.unit(), half).add(offset)));
+            rails.add(new TrackMesher.RailLine(anchor.offsetXZ(dir.unit(), -half).add(offset), anchor.offsetXZ(dir.unit(), half).add(offset),
+                    across.scale(-side), -1));
         }
     }
 
-    // A curve's rail on one side, as short straight pieces.
-    private static void curveRails(Set<TrackMesher.RailLine> rails, BezierPath path, int side) {
+    // A curve's rail on one side, as short straight pieces, ranked against the curve being drawn (ranked 0): -1 when it
+    // comes first (curveOrder) and runs through where they cross, 1 when it gives way.
+    private static void curveRails(Set<TrackMesher.RailLine> rails, BezierPath path, int side, int rank) {
         double length = path.length();
         Vec3d previous = null;
         for (double s = 0; ; s = Math.min(length, s + SAMPLE_STEP)) {
-            Vec3d p = path.positionAt(s).add(TrackMesher.across(path.tangentAt(s)).scale(side * TrackMesher.GAUGE));
+            Vec3d across = TrackMesher.across(path.tangentAt(s));
+            Vec3d p = path.positionAt(s).add(across.scale(side * TrackMesher.GAUGE));
             if (previous != null) {
-                rails.add(new TrackMesher.RailLine(previous, p));
+                rails.add(new TrackMesher.RailLine(previous, p, across.scale(-side), rank));
             }
             previous = p;
             if (s >= length) {

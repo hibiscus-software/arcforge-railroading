@@ -170,7 +170,7 @@ public final class TrackMesher {
             }
             Vec3d at = centre.add(across(dir).scale(side * GAUGE));
             double offset = lateral(at, dir, others, 4);
-            double[] head = crossed(at, dir, others) ? new double[] {0, 0} : giveWay(offset);
+            double[] head = crossed(at, dir, others, 0) ? new double[] {0, 0} : giveWay(offset);
             points.add(new RailPoint(at, dir, head[0], head[1]));
             lights[i] = spec.ties().nearest(s);
         }
