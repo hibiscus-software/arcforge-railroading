@@ -5,10 +5,9 @@
 
 package net.zagdrath.arcforge.railroading.track;
 
-import java.util.Collection;
-import java.util.EnumMap;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
 
@@ -30,11 +29,11 @@ import net.minecraft.world.phys.AABB;
 import net.zagdrath.arcforge.railroading.registry.ModBlockEntityTypes;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
 
-// The block entity of every track block. It holds the curves (connections) that leave the node, at most one per end:
-// FRONT along the shape's +axis and BACK the other way. Each connection is saved on both of its nodes and synced to
-// the clients, which render it from its primary node.
+// The block entity of every track block. It holds the curves (connections) that leave the node, on either end: FRONT
+// along the shape's +axis and BACK the other way. An end can take any number of curves, which makes it a junction. Each
+// connection is saved on both of its nodes and synced to the clients, which render it from its primary node.
 public class TrackBlockEntity extends BlockEntity {
-    private final Map<NodeEnd, TrackConnection> connections = new EnumMap<>(NodeEnd.class);
+    private final List<TrackConnection> connections = new ArrayList<>();
     private @Nullable AABB renderBox;
 
     public TrackBlockEntity(BlockPos pos, BlockState state) {
@@ -45,12 +44,17 @@ public class TrackBlockEntity extends BlockEntity {
         return !connections.isEmpty();
     }
 
-    public Collection<TrackConnection> connections() {
-        return connections.values();
+    public List<TrackConnection> connections() {
+        return Collections.unmodifiableList(connections);
     }
 
-    public @Nullable TrackConnection connection(NodeEnd end) {
-        return connections.get(end);
+    // The curves leaving by one end, in the order they were built.
+    public List<TrackConnection> connections(NodeEnd end) {
+        return connections.stream().filter(connection -> endOf(connection) == end).toList();
+    }
+
+    public boolean has(TrackConnection connection) {
+        return connections.contains(connection);
     }
 
     public TrackShape shape() {
@@ -62,21 +66,25 @@ public class TrackBlockEntity extends BlockEntity {
         return NodeEnd.facing(shape(), dir);
     }
 
-    // Whether the end facing out along dir exists and has no connection yet.
-    public boolean isFree(Dir8 dir) {
-        NodeEnd end = endFacing(dir);
-        return end != null && !connections.containsKey(end);
+    // The end a connection of this node leaves by, or null when it doesn't run along the node's shape.
+    public @Nullable NodeEnd endOf(TrackConnection connection) {
+        return endFacing(connection.leavingDir(worldPosition));
     }
 
-    public void setConnection(NodeEnd end, TrackConnection connection) {
-        connections.put(end, connection);
+    // Adds a connection, unless the node holds it already. Says whether it did.
+    public boolean addConnection(TrackConnection connection) {
+        if (connections.contains(connection)) {
+            return false;
+        }
+        connections.add(connection);
         renderBox = null;
         sync();
+        return true;
     }
 
-    // Removes the connection from whichever end holds it, and says whether one did.
+    // Removes the connection, and says whether the node held it.
     public boolean removeConnection(TrackConnection connection) {
-        boolean removed = connections.values().removeIf(connection::equals);
+        boolean removed = connections.remove(connection);
         if (removed) {
             renderBox = null;
             sync();
@@ -95,7 +103,7 @@ public class TrackBlockEntity extends BlockEntity {
     }
 
     public void removeAll(ServerLevel level, boolean refund) {
-        for (TrackConnection connection : List.copyOf(connections.values())) {
+        for (TrackConnection connection : List.copyOf(connections)) {
             TrackBreaking.remove(level, connection, refund);
         }
     }
@@ -103,39 +111,35 @@ public class TrackBlockEntity extends BlockEntity {
     @Override
     protected void saveAdditional(ValueOutput output) {
         super.saveAdditional(output);
-        for (NodeEnd end : NodeEnd.values()) {
-            TrackConnection connection = connections.get(end);
-            if (connection != null) {
-                connection.save(output.child(end.getSerializedName()), worldPosition);
-            }
+        if (!connections.isEmpty()) {
+            ValueOutput.ValueOutputList list = output.childrenList("connections");
+            connections.forEach(connection -> connection.save(list.addChild(), worldPosition));
         }
     }
 
+    // Before junctions a node saved at most one connection per end, under "front" and "back"; those load too.
     @Override
     protected void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
         connections.clear();
+        for (ValueInput child : input.childrenListOrEmpty("connections")) {
+            connections.add(TrackConnection.load(child, worldPosition));
+        }
         for (NodeEnd end : NodeEnd.values()) {
-            input.child(end.getSerializedName()).ifPresent(child -> connections.put(end, TrackConnection.load(child, worldPosition)));
+            input.child(end.getSerializedName()).ifPresent(child -> connections.add(TrackConnection.load(child, worldPosition)));
         }
         renderBox = null;
     }
 
     // A structure placed this block mirrored and rotated (the block state has been already): turn the curves with it.
-    // The ends are found again from the turned directions, as FRONT may now be the other way. Called during world
-    // generation too, so it only changes this block entity's own data.
+    // Called during world generation too, so it only changes this block entity's own data.
     @Override
     public void applyStructureRotation(Mirror mirror, Rotation rotation) {
         TrackTransform transform = TrackTransform.of(mirror, rotation);
         if (transform.isIdentity() || connections.isEmpty()) {
             return;
         }
-        List<TrackConnection> turned = connections.values().stream().map(c -> c.transformed(transform, worldPosition)).toList();
-        connections.clear();
-        for (TrackConnection connection : turned) {
-            Dir8 leaving = connection.leavingDir(worldPosition);
-            connections.put(NodeEnd.facing(TrackShape.of(leaving), leaving), connection);
-        }
+        connections.replaceAll(connection -> connection.transformed(transform, worldPosition));
         renderBox = null;
     }
 
@@ -143,20 +147,16 @@ public class TrackBlockEntity extends BlockEntity {
     // doesn't hold the same curve (a structure or schematic copied only part of it). Nothing is refunded, as nothing
     // was paid for the copy. Curves whose other node isn't loaded are kept.
     public void validateConnections(ServerLevel level) {
-        boolean changed = connections.entrySet().removeIf(entry -> {
-            TrackConnection connection = entry.getValue();
+        boolean changed = connections.removeIf(connection -> {
+            if (!connection.a().equals(worldPosition) && !connection.b().equals(worldPosition) || endOf(connection) == null) {
+                return true;
+            }
             BlockPos other = connection.other(worldPosition);
-            if (!connection.a().equals(worldPosition) && !connection.b().equals(worldPosition)) {
-                return true;
-            }
-            if (endFacing(connection.leavingDir(worldPosition)) != entry.getKey()) {
-                return true;
-            }
             if (!level.isLoaded(other)) {
                 return false;
             }
             TrackBlockEntity node = TrackNodes.nodeAt(level, other);
-            return node == null || !node.connections.containsValue(connection);
+            return node == null || !node.has(connection);
         });
         if (changed) {
             renderBox = null;
@@ -168,7 +168,7 @@ public class TrackBlockEntity extends BlockEntity {
     public AABB renderBox() {
         if (renderBox == null) {
             AABB box = new AABB(worldPosition).inflate(1.5, 0.5, 1.5);
-            for (TrackConnection connection : connections.values()) {
+            for (TrackConnection connection : connections) {
                 box = box.minmax(connection.bounds());
             }
             renderBox = box;

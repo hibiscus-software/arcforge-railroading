@@ -60,8 +60,8 @@ final class TrackPlacementGameTests {
         helper.assertValueEqual(connection.cost(), CURVE_COST, Component.literal("cost"));
         TrackBlockEntity start = helper.getBlockEntity(START, TrackBlockEntity.class);
         TrackBlockEntity end = helper.getBlockEntity(CURVE_END, TrackBlockEntity.class);
-        helper.assertValueEqual(start.connection(NodeEnd.FRONT), connection, Component.literal("start node's FRONT end"));
-        helper.assertValueEqual(end.connection(NodeEnd.BACK), connection, Component.literal("curve end's BACK end"));
+        helper.assertValueEqual(start.connections(NodeEnd.FRONT), List.of(connection), Component.literal("start node's FRONT end"));
+        helper.assertValueEqual(end.connections(NodeEnd.BACK), List.of(connection), Component.literal("curve end's BACK end"));
         helper.assertTrue(connection.isPrimary(helper.absolutePos(START)) != connection.isPrimary(helper.absolutePos(CURVE_END)),
                 Component.literal("exactly one node is primary"));
         for (int x = 9; x <= 12; x++) {
@@ -138,7 +138,7 @@ final class TrackPlacementGameTests {
         CompoundTag tag = helper.getBlockEntity(START, TrackBlockEntity.class).saveWithFullMetadata(level.registryAccess());
         BlockEntity loaded = BlockEntity.loadStatic(pos, level.getBlockState(pos), tag, level.registryAccess());
         helper.assertTrue(loaded instanceof TrackBlockEntity, Component.literal("loads as a track block entity"));
-        TrackConnection copy = ((TrackBlockEntity) loaded).connection(NodeEnd.FRONT);
+        TrackConnection copy = ((TrackBlockEntity) loaded).connections(NodeEnd.FRONT).getFirst();
         helper.assertValueEqual(copy, connection, Component.literal("connection"));
         helper.assertValueEqual(copy.bezier(), connection.bezier(), Component.literal("curve"));
         helper.assertValueEqual(copy.cost(), connection.cost(), Component.literal("cost"));

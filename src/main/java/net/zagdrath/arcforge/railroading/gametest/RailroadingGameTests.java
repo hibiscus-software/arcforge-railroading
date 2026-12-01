@@ -71,6 +71,10 @@ public final class RailroadingGameTests {
         TESTS.put("curve_break_needs_aim", CurveHitGameTests::breakNeedsAim);
         TESTS.put("structure_rotated_copy", StructureGameTests::rotatedCopy);
         TESTS.put("structure_partial_copy", StructureGameTests::partialCopy);
+        TESTS.put("junction_three_way", JunctionGameTests::threeWay);
+        TESTS.put("junction_no_duplicates", JunctionGameTests::noDuplicates);
+        TESTS.put("junction_break_one_branch", JunctionGameTests::breakOneBranch);
+        TESTS.put("junction_loads_old_format", JunctionGameTests::loadsOldFormat);
         TESTS.forEach((name, test) -> FUNCTIONS.register(name, () -> test));
     }
 

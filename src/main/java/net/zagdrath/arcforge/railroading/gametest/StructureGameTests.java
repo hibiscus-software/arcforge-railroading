@@ -52,8 +52,9 @@ final class StructureGameTests {
 
         helper.assertValueEqual(helper.getBlockState(start).getValue(TrackBlock.SHAPE), TrackShape.of(leaving), Component.literal("copied start's shape"));
         TrackBlockEntity startNode = helper.getBlockEntity(start, TrackBlockEntity.class);
-        TrackConnection connection = startNode.connection(startNode.endFacing(leaving));
-        helper.assertTrue(connection != null, Component.literal("the copied start holds the curve on the end facing " + leaving));
+        List<TrackConnection> held = startNode.connections(startNode.endFacing(leaving));
+        helper.assertTrue(held.size() == 1, Component.literal("the copied start holds the curve on the end facing " + leaving));
+        TrackConnection connection = held.getFirst();
         helper.assertValueEqual(connection.a(), helper.absolutePos(start), Component.literal("curve's start node"));
         helper.assertValueEqual(connection.b(), helper.absolutePos(end), Component.literal("curve's end node"));
         helper.assertTrue(connection.bezier().p0().distanceTo(TrackNodes.anchor(helper.absolutePos(start))) < 1e-9,
@@ -63,7 +64,7 @@ final class StructureGameTests {
         Vec3d tangent = connection.bezier().p1().subtract(connection.bezier().p0()).normalize();
         helper.assertTrue(tangent.distanceTo(leaving.unit()) < 1e-9, Component.literal("leaves along " + leaving + ", got " + tangent));
         TrackBlockEntity endNode = helper.getBlockEntity(end, TrackBlockEntity.class);
-        helper.assertValueEqual(endNode.connection(endNode.endFacing(connection.leavingDir(connection.b()))), connection,
+        helper.assertValueEqual(endNode.connections(endNode.endFacing(connection.leavingDir(connection.b()))), List.of(connection),
                 Component.literal("the copied end holds the same curve"));
         // The check a tick after placing keeps it, as both ends came along.
         helper.runAfterDelay(2, () -> {

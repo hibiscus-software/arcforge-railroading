@@ -5,6 +5,9 @@
 
 package net.zagdrath.arcforge.railroading.track;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
@@ -22,20 +25,53 @@ public final class TrackPaths {
 
     private TrackPaths() {}
 
-    // The path leaving the node at pos along dir, from its anchor: the curve on that end if it has one (followed
-    // from this node), otherwise the straight run of track blocks of the same shape in that direction, to the anchor
-    // of the last one (empty when the next block isn't track). Null when pos isn't track running along dir.
+    // The path leaving the node at pos along dir, from its anchor: the first curve built on that end if it has one,
+    // otherwise the straight run (see straight). Null when pos isn't track running along dir. At a junction, routes
+    // gives every way on.
     public static @Nullable TrackPath at(BlockGetter level, BlockPos pos, Dir8 dir) {
+        List<TrackPath> curves = curves(level, pos, dir);
+        if (curves == null) {
+            return null;
+        }
+        return curves.isEmpty() ? straight(level, pos, dir) : curves.getFirst();
+    }
+
+    // Every way on from the node end at pos facing dir: its curves in the order they were built, then the straight
+    // run when the next block along is track of the same shape. Empty at a dead end; null when pos isn't track running
+    // along dir.
+    public static @Nullable List<TrackPath> routes(BlockGetter level, BlockPos pos, Dir8 dir) {
+        List<TrackPath> curves = curves(level, pos, dir);
+        if (curves == null) {
+            return null;
+        }
+        List<TrackPath> routes = new ArrayList<>(curves);
+        StraightPath straight = straight(level, pos, dir);
+        if (straight.length() > 0) {
+            routes.add(straight);
+        }
+        return routes;
+    }
+
+    // The curves on the node end at pos facing dir, each followed from that node.
+    private static @Nullable List<TrackPath> curves(BlockGetter level, BlockPos pos, Dir8 dir) {
         TrackShape shape = TrackNodes.shapeAt(level, pos);
         NodeEnd end = shape == null ? null : NodeEnd.facing(shape, dir);
         if (end == null) {
             return null;
         }
         TrackBlockEntity node = TrackNodes.nodeAt(level, pos);
-        TrackConnection connection = node == null ? null : node.connection(end);
-        if (connection != null) {
-            return connection.a().equals(pos) ? connection : new ReversedPath(connection);
+        if (node == null) {
+            return List.of();
         }
+        return node.connections(end).stream()
+                .map(connection -> connection.a().equals(pos) ? (TrackPath) connection : new ReversedPath(connection))
+                .toList();
+    }
+
+    // The straight run of track blocks of the same shape from pos along dir, to the anchor of the last one (empty when
+    // the next block isn't track).
+    public static StraightPath straight(BlockGetter level, BlockPos pos, Dir8 dir) {
+        TrackShape shape = TrackNodes.shapeAt(level, pos);
         int steps = 0;
         while (steps < MAX_RUN && TrackNodes.shapeAt(level, TrackNodes.step(pos, dir, steps + 1)) == shape) {
             steps++;

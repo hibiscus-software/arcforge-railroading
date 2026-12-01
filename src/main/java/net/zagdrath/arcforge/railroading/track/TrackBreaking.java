@@ -14,6 +14,7 @@ import net.minecraft.world.level.block.Block;
 import net.zagdrath.arcforge.railroading.registry.ModBlocks;
 import net.zagdrath.arcforge.railroading.registry.ModItems;
 import net.zagdrath.arcforge.railroading.track.geom.CurveHit;
+import net.zagdrath.arcforge.railroading.track.geom.Dir8;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // Removing curves: from both of their nodes, giving back the track they cost.
@@ -36,16 +37,18 @@ public final class TrackBreaking {
         }
     }
 
-    // A player breaks a curve by aiming at it (BreakConnectionPayload): the curve on that end of the node at pos. The
+    // A player breaks a curve by aiming at it (BreakConnectionPayload): the curve joining the end of the node at pos
+    // leaving along dir to the end of the node at other leaving along otherDir. The
     // server checks they may build there and that their own aim reaches the curve, then removes it, refunding its cost
     // unless they're in creative mode. Says whether it did.
-    public static boolean breakByPlayer(ServerPlayer player, BlockPos pos, NodeEnd end) {
+    public static boolean breakByPlayer(ServerPlayer player, BlockPos pos, Dir8 dir, BlockPos other, Dir8 otherDir) {
         ServerLevel level = player.level();
         if (!level.isLoaded(pos) || !player.mayBuild() || !level.mayInteract(player, pos)) {
             return false;
         }
         TrackBlockEntity node = TrackNodes.nodeAt(level, pos);
-        TrackConnection connection = node == null ? null : node.connection(end);
+        TrackConnection connection = node == null ? null
+                : node.connections().stream().filter(c -> c.joins(pos, dir, other, otherDir)).findFirst().orElse(null);
         if (connection == null) {
             return false;
         }

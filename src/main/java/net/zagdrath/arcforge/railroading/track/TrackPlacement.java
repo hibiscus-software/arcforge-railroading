@@ -22,6 +22,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.zagdrath.arcforge.railroading.registry.ModBlocks;
 import net.zagdrath.arcforge.railroading.registry.ModItems;
 import net.zagdrath.arcforge.railroading.track.geom.CurveFit;
@@ -70,9 +71,6 @@ public final class TrackPlacement {
         if (startShape == null || startShape != TrackShape.of(startDir)) {
             return new Refused(Reason.NO_START);
         }
-        if (!isFree(level, start, startDir)) {
-            return new Refused(Reason.CONNECTED);
-        }
         if (target.equals(start)) {
             return new Refused(Reason.BEHIND);
         }
@@ -84,8 +82,6 @@ public final class TrackPlacement {
             }
         } else if (targetShape != TrackShape.of(targetDir)) {
             return new Refused(Reason.MISS);
-        } else if (!isFree(level, target, targetDir.opposite())) {
-            return new Refused(Reason.CONNECTED);
         }
 
         CurveFit.Result fit = CurveFit.fit(TrackNodes.anchor(start), startDir.unit(), TrackNodes.anchor(target), targetDir.unit(), limits);
@@ -129,9 +125,6 @@ public final class TrackPlacement {
                 return new Refused(refused.invalid(), refused.at(), curve);
             }
         }
-        if (!isFree(level, a, startDir) || !isFree(level, b, targetDir.opposite())) {
-            return new Refused(new Invalid(Reason.CONNECTED), null, curve);
-        }
         // The fit moves the extended end along its direction by whole block steps, so the curve's ends are the nodes'
         // anchors.
         if (curve.bezier().p0().distanceTo(TrackNodes.anchor(a)) > 1e-6 || curve.bezier().p3().distanceTo(TrackNodes.anchor(b)) > 1e-6) {
@@ -143,6 +136,10 @@ public final class TrackPlacement {
         }
         int cost = (int) Math.ceil(curve.path().length() / blocksPerTrack - 1e-9);
         TrackConnection connection = new TrackConnection(a, startDir, b, targetDir, curve.bezier(), cost);
+        // An end can take more curves (a junction), but not the same curve twice.
+        if (TrackNodes.nodeAt(level, a) instanceof TrackBlockEntity node && node.has(connection)) {
+            return new Refused(new Invalid(Reason.CONNECTED), null, curve);
+        }
         return new Build(curve, blocks, connection, cost + blocks.size());
     }
 
@@ -165,7 +162,8 @@ public final class TrackPlacement {
     }
 
     // The first block in the curve's way: sampling its centre line, the block at each point and the one above must
-    // be replaceable (air, plants, snow) or one of the curve's own nodes.
+    // be replaceable (air, plants, snow), one of the curve's own nodes, or track: a curve may branch off a line or
+    // cross one.
     public static @Nullable BlockPos obstruction(LevelReader level, CurveFit.Curve curve, Set<BlockPos> nodes) {
         double length = curve.path().length();
         Set<BlockPos> checked = new HashSet<>();
@@ -173,7 +171,7 @@ public final class TrackPlacement {
             Vec3d p = curve.path().positionAt(s);
             BlockPos pos = BlockPos.containing(p.x(), p.y(), p.z());
             for (BlockPos q : new BlockPos[] {pos, pos.above()}) {
-                if (checked.add(q) && !nodes.contains(q) && !level.getBlockState(q).canBeReplaced()) {
+                if (checked.add(q) && !nodes.contains(q) && !isPassable(level.getBlockState(q))) {
                     return q;
                 }
             }
@@ -183,16 +181,13 @@ public final class TrackPlacement {
         }
     }
 
+    private static boolean isPassable(BlockState state) {
+        return state.canBeReplaced() || state.is(ModBlocks.TRACK.get());
+    }
+
     // Whether a new track block could go at pos: the block there is replaceable and the one below is sturdy.
     public static boolean canPlace(LevelReader level, BlockPos pos) {
         return level.getBlockState(pos).canBeReplaced() && ModBlocks.TRACK.get().defaultBlockState().canSurvive(level, pos);
-    }
-
-    // Whether pos is a node that will be free for a connection leaving along dir: a track node whose end facing dir
-    // has no connection, or no track yet (it's placed with the build).
-    private static boolean isFree(LevelReader level, BlockPos pos, Dir8 dir) {
-        TrackBlockEntity node = TrackNodes.nodeAt(level, pos);
-        return node == null ? TrackNodes.shapeAt(level, pos) == null : node.isFree(dir);
     }
 
     private static boolean containsPos(List<NewBlock> blocks, BlockPos pos) {
@@ -239,8 +234,8 @@ public final class TrackPlacement {
         }
         TrackConnection connection = build.connection();
         if (connection != null) {
-            connect(level, connection.a(), connection.aDir(), connection);
-            connect(level, connection.b(), connection.bDir().opposite(), connection);
+            connect(level, connection.a(), connection);
+            connect(level, connection.b(), connection);
         }
         if (pays) {
             takeTrack(payer.getInventory(), build.items());
@@ -249,11 +244,10 @@ public final class TrackPlacement {
         return build;
     }
 
-    private static void connect(ServerLevel level, BlockPos pos, Dir8 leaving, TrackConnection connection) {
+    private static void connect(ServerLevel level, BlockPos pos, TrackConnection connection) {
         TrackBlockEntity node = TrackNodes.nodeAt(level, pos);
-        NodeEnd end = node == null ? null : node.endFacing(leaving);
-        if (end != null) {
-            node.setConnection(end, connection);
+        if (node != null && node.endOf(connection) != null) {
+            node.addConnection(connection);
         }
     }
 

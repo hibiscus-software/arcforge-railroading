@@ -63,7 +63,7 @@ final class TrackSelectionGameTests {
         helper.succeed();
     }
 
-    // An end that already has a curve can't be selected.
+    // An end that already has a curve can be selected again: another curve from it makes a junction.
     static void selectConnectedEnd(GameTestHelper helper) {
         for (int x = 0; x <= 10; x++) {
             for (int z = 0; z <= 10; z++) {
@@ -79,7 +79,8 @@ final class TrackSelectionGameTests {
         ServerPlayer player = player(helper);
         player.setYRot(0);
         use(helper, player, node);
-        helper.assertTrue(TrackItem.selection(player.getMainHandItem()) == null, Component.literal("the connected end isn't selected"));
+        TrackSelection selection = TrackItem.selection(player.getMainHandItem());
+        helper.assertTrue(selection != null && selection.dir() == Dir8.SOUTH, Component.literal("the connected end is selected, for a junction"));
         helper.succeed();
     }
 

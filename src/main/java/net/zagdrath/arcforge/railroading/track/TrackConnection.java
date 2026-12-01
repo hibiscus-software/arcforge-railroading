@@ -186,14 +186,23 @@ public final class TrackConnection implements TrackPath {
         return new Vec3d(input.getDoubleOr("x", 0), input.getDoubleOr("y", 0), input.getDoubleOr("z", 0));
     }
 
+    // Whether this curve joins the end of node p leaving along pDir to the end of node q leaving along qDir (each
+    // direction out of its own node), either way round.
+    public boolean joins(BlockPos p, Dir8 pDir, BlockPos q, Dir8 qDir) {
+        return p.equals(a) && pDir == aDir && q.equals(b) && qDir == bDir.opposite()
+                || p.equals(b) && pDir == bDir.opposite() && q.equals(a) && qDir == aDir;
+    }
+
+    // Equal when they join the same two node ends, whichever way round they were built.
     @Override
     public boolean equals(Object o) {
-        return o instanceof TrackConnection c && a.equals(c.a) && b.equals(c.b) && aDir == c.aDir && bDir == c.bDir;
+        return o instanceof TrackConnection c && (a.equals(c.a) && aDir == c.aDir && b.equals(c.b) && bDir == c.bDir
+                || a.equals(c.b) && aDir == c.bDir.opposite() && b.equals(c.a) && bDir == c.aDir.opposite());
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(a, b, aDir, bDir);
+        return Objects.hash(a, aDir) + Objects.hash(b, bDir.opposite());
     }
 
     @Override

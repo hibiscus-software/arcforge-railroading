@@ -37,6 +37,9 @@ When the start and end line up, the build is a straight run of track blocks. Oth
 leaves and joins the track at both ends in a straight line. When one side of a turn is longer than the other, the extra
 length is laid as straight track before or after the arc. Curves can climb, levelling out at both ends.
 
+A track end can take more than one curve, which makes a junction: pick an end that already has a curve, or carries on
+as straight track, and build another from it. A curve may pass over other track, so it can branch off a line.
+
 A curve can't be built when:
 
 | Reason | Limit (default) |
@@ -46,8 +49,8 @@ A curve can't be built when:
 | It's too steep at its steepest point | 1 in 4 |
 | It climbs or falls too far | 8 blocks |
 | It turns more than 90°, or the ends point away from each other | — |
-| Something solid is in its path, or in the block above it | — |
-| A track end already has a curve (junctions come later) | — |
+| Something solid is in its path, or in the block above it (track doesn't count) | — |
+| The same curve is already built | — |
 | You don't have enough Track | — |
 
 ### Cost and breaking
@@ -80,8 +83,9 @@ disagree with what the server allows.
 
 ## For mod developers
 
-`TrackPaths.at(level, pos, dir)` returns the path that leaves a track block's end in a direction. It's either the curve
-on that end or the straight run of track blocks. Each `TrackPath` gives its `length()`, and its `positionAt(s)` and
+`TrackPaths.routes(level, pos, dir)` returns every path that leaves a track block's end in a direction: each curve on
+that end, in the order they were built, then the straight run of track blocks if there is one. `TrackPaths.at` returns
+just one: the first curve, or the straight run. Each `TrackPath` gives its `length()`, and its `positionAt(s)` and
 `tangentAt(s)` at any distance `s` along it.
 
 ## Building

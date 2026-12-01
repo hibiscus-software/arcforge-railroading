@@ -37,7 +37,6 @@ import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import net.zagdrath.arcforge.railroading.network.BreakConnectionPayload;
 import net.zagdrath.arcforge.railroading.registry.ModItems;
-import net.zagdrath.arcforge.railroading.track.NodeEnd;
 import net.zagdrath.arcforge.railroading.track.TrackBlockEntity;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
 import net.zagdrath.arcforge.railroading.track.TrackNodes;
@@ -56,10 +55,10 @@ public final class CurveTargeting {
     // The outline's step along the curve, in blocks.
     private static final double OUTLINE_STEP = 0.25;
 
-    // A curve within range, and the node end that holds it (the one a break request names).
-    private record Candidate(TrackConnection connection, BlockPos node, NodeEnd end) {}
+    // A curve within range, and the node that holds it (the one a break request names).
+    private record Candidate(TrackConnection connection, BlockPos node) {}
 
-    public record Target(TrackConnection connection, BlockPos node, NodeEnd end, double distance) {}
+    public record Target(TrackConnection connection, BlockPos node, double distance) {}
 
     private static final List<Candidate> candidates = new ArrayList<>();
     private static long gatheredAt = Long.MIN_VALUE;
@@ -101,10 +100,9 @@ public final class CurveTargeting {
                 for (BlockEntity entity : chunk.getBlockEntities().values()) {
                     if (entity instanceof TrackBlockEntity node && node.hasConnections()
                             && node.getBlockPos().distSqr(player.blockPosition()) <= NODE_RANGE * NODE_RANGE) {
-                        for (NodeEnd end : NodeEnd.values()) {
-                            TrackConnection connection = node.connection(end);
-                            if (connection != null && seen.add(connection)) {
-                                candidates.add(new Candidate(connection, node.getBlockPos(), end));
+                        for (TrackConnection connection : node.connections()) {
+                            if (seen.add(connection)) {
+                                candidates.add(new Candidate(connection, node.getBlockPos()));
                             }
                         }
                     }
@@ -161,7 +159,7 @@ public final class CurveTargeting {
             }
             double distance = CurveHit.raycast(candidate.connection(), eye, look, reach, CurveHit.RADIUS);
             if (!Double.isNaN(distance) && (best == null || distance < best.distance())) {
-                best = new Target(candidate.connection(), candidate.node(), candidate.end(), distance);
+                best = new Target(candidate.connection(), candidate.node(), distance);
             }
         }
         return best;
@@ -181,7 +179,10 @@ public final class CurveTargeting {
             return;
         }
         if (event.isAttack()) {
-            ClientPacketDistributor.sendToServer(new BreakConnectionPayload(current.node(), current.end()));
+            TrackConnection connection = current.connection();
+            BlockPos other = connection.other(current.node());
+            ClientPacketDistributor.sendToServer(new BreakConnectionPayload(current.node(), connection.leavingDir(current.node()), other,
+                    connection.leavingDir(other)));
             target = null;
             event.setSwingHand(true);
             event.setCanceled(true);

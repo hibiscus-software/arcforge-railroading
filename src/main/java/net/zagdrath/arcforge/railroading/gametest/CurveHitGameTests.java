@@ -5,6 +5,8 @@
 
 package net.zagdrath.arcforge.railroading.gametest;
 
+import java.util.List;
+
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -48,7 +50,7 @@ final class CurveHitGameTests {
         ServerPlayer player = TrackPlacementGameTests.curveLayout(helper, GameType.SURVIVAL);
         TrackConnection connection = TrackPlacementGameTests.placeCurve(helper, player);
         lookDownAt(player, connection.midpoint());
-        boolean broken = TrackBreaking.breakByPlayer(player, helper.absolutePos(TrackPlacementGameTests.START), NodeEnd.FRONT);
+        boolean broken = breakCurve(helper, player);
         helper.assertTrue(broken, Component.literal("broken"));
         helper.assertFalse(helper.getBlockEntity(TrackPlacementGameTests.START, TrackBlockEntity.class).hasConnections(), Component.literal("start node"));
         helper.assertFalse(helper.getBlockEntity(TrackPlacementGameTests.CURVE_END, TrackBlockEntity.class).hasConnections(), Component.literal("end node"));
@@ -62,16 +64,22 @@ final class CurveHitGameTests {
         TrackConnection connection = TrackPlacementGameTests.placeCurve(helper, player);
         lookDownAt(player, connection.midpoint());
         player.setXRot(-90);
-        boolean broken = TrackBreaking.breakByPlayer(player, helper.absolutePos(TrackPlacementGameTests.START), NodeEnd.FRONT);
+        boolean broken = breakCurve(helper, player);
         helper.assertFalse(broken, Component.literal("not broken while looking up"));
-        helper.assertValueEqual(helper.getBlockEntity(TrackPlacementGameTests.START, TrackBlockEntity.class).connection(NodeEnd.FRONT), connection,
+        helper.assertValueEqual(helper.getBlockEntity(TrackPlacementGameTests.START, TrackBlockEntity.class).connections(NodeEnd.FRONT), List.of(connection),
                 Component.literal("the curve stays"));
         helper.assertValueEqual(TrackPlacementGameTests.droppedTrack(helper), 0, Component.literal("nothing dropped"));
         helper.succeed();
     }
 
+    // Asks to break the layout's curve: from the start's end facing south to the curve end's facing west.
+    private static boolean breakCurve(GameTestHelper helper, ServerPlayer player) {
+        return TrackBreaking.breakByPlayer(player, helper.absolutePos(TrackPlacementGameTests.START), Dir8.SOUTH,
+                helper.absolutePos(TrackPlacementGameTests.CURVE_END), Dir8.WEST);
+    }
+
     // Stands the player with their eyes two blocks above a point, looking straight down at it.
-    private static void lookDownAt(ServerPlayer player, Vec3d point) {
+    static void lookDownAt(ServerPlayer player, Vec3d point) {
         player.setPos(point.x(), point.y() + 2 - player.getEyeHeight(), point.z());
         player.setYRot(0);
         player.setXRot(90);

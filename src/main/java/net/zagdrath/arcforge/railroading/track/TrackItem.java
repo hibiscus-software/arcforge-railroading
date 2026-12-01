@@ -75,10 +75,6 @@ public class TrackItem extends BlockItem {
         Dir8 positive = node.shape().positive();
         var look = player.getLookAngle();
         Dir8 dir = positive.unit().x() * look.x + positive.unit().z() * look.z >= 0 ? positive : positive.opposite();
-        if (!node.isFree(dir)) {
-            player.sendOverlayMessage(TrackMessages.message("connected"));
-            return InteractionResult.FAIL;
-        }
         stack.set(ModDataComponents.TRACK_SELECTION.get(), new TrackSelection(pos, dir, level.dimension()));
         level.playSound(null, pos, SoundEvents.STONE_BUTTON_CLICK_ON, SoundSource.BLOCKS, 0.6F, 1.4F);
         player.sendOverlayMessage(TrackMessages.message("start"));
