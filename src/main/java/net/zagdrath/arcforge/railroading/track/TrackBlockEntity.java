@@ -7,7 +7,9 @@ package net.zagdrath.arcforge.railroading.track;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
 
@@ -36,6 +38,8 @@ import net.zagdrath.arcforge.railroading.track.graph.TrackGraphs;
 public class TrackBlockEntity extends BlockEntity {
     private final List<TrackConnection> connections = new ArrayList<>();
     private @Nullable AABB renderBox;
+    // The client renderer's meshes of the turnouts at this node's ends.
+    private final Map<Dir8, Object> turnoutCache = new EnumMap<>(Dir8.class);
 
     public TrackBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlockEntityTypes.TRACK.get(), pos, state);
@@ -56,6 +60,10 @@ public class TrackBlockEntity extends BlockEntity {
 
     public boolean has(TrackConnection connection) {
         return connections.contains(connection);
+    }
+
+    public Map<Dir8, Object> turnoutCache() {
+        return turnoutCache;
     }
 
     public TrackShape shape() {
@@ -194,6 +202,7 @@ public class TrackBlockEntity extends BlockEntity {
         if (level != null && !level.isClientSide()) {
             level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
             TrackGraphs.changed(level, worldPosition);
+            TrackTurnouts.refresh(level, worldPosition, shape());
         }
     }
 

@@ -155,8 +155,11 @@ final class TrackMesherGameTests {
         TrackMesher.Spec spec = TrackRenderGeometry.connection(east);
         TrackRenderGeometry.Surroundings around = TrackRenderGeometry.surroundings(helper.getLevel(), east, spec);
         helper.assertFalse(around.others().isEmpty(), Component.literal("the straight line's rails are there to give way to"));
-        TrackMesher.Mesh mesh = TrackMesher.mesh(spec, Vec3d.ZERO, k -> !around.hiddenTies()[k], around.others());
         BlockPos node = helper.absolutePos(JunctionGameTests.NODE);
+        // Meshed from the node's corner, as the renderer does: the game test is far from the world's origin, and the
+        // mesh's floats couldn't hold positions there.
+        Vec3d origin = TrackRenderGeometry.origin(node);
+        TrackMesher.Mesh mesh = TrackMesher.mesh(spec, origin, k -> !around.hiddenTies()[k], around.others());
         double centre = node.getX() + 0.5, zFrom = node.getZ() + 1, zTo = node.getZ() + 9;
         float[] v = mesh.vertices();
         boolean blades = false;
@@ -166,13 +169,14 @@ final class TrackMesherGameTests {
                 continue;
             }
             for (int corner = 0; corner < 4; corner++) {
-                Vec3d p = vertex(v, (q * 4 + corner) * TrackMesher.STRIDE);
+                Vec3d p = vertex(v, (q * 4 + corner) * TrackMesher.STRIDE).add(origin);
                 if (p.z() < zFrom || p.z() > zTo) {
                     continue;
                 }
                 for (int side : new int[] {-1, 1}) {
                     double gap = Math.abs(p.x() - (centre + side * TrackMesher.GAUGE)) * 16;
-                    helper.assertTrue(gap >= 2 - 1e-3, Component.literal("running surface " + gap + " px from a straight rail's middle at " + p));
+                    // 2 px less the chords' tolerances: 0.2 px off the curve and 0.1 px off an even taper.
+                    helper.assertTrue(gap >= 2 - 0.35, Component.literal("running surface " + gap + " px from a straight rail's middle at " + p));
                 }
             }
         }
@@ -199,7 +203,8 @@ final class TrackMesherGameTests {
         TrackMesher.Spec laterSpec = TrackRenderGeometry.connection(later);
         TrackRenderGeometry.Surroundings laterAround = TrackRenderGeometry.surroundings(helper.getLevel(), later, laterSpec);
         helper.assertTrue(laterAround.hiddenTies()[0], Component.literal("the later curve's first tie is left out"));
-        TrackMesher.Mesh laterMesh = TrackMesher.mesh(laterSpec, Vec3d.ZERO, k -> !laterAround.hiddenTies()[k], laterAround.others());
+        TrackMesher.Mesh laterMesh = TrackMesher.mesh(laterSpec, TrackRenderGeometry.origin(helper.absolutePos(node)), k -> !laterAround.hiddenTies()[k],
+                laterAround.others());
         boolean blades = false;
         for (boolean blade : laterMesh.blades()) {
             blades |= blade;
@@ -224,7 +229,7 @@ final class TrackMesherGameTests {
     }
 
     // Every quad winds counter-clockwise seen from the side its normal points to (its first three corners show it).
-    private static void assertWinding(GameTestHelper helper, TrackMesher.Mesh mesh) {
+    static void assertWinding(GameTestHelper helper, TrackMesher.Mesh mesh) {
         float[] v = mesh.vertices();
         for (int q = 0; q < mesh.quadCount(); q++) {
             int base = q * 4 * TrackMesher.STRIDE;

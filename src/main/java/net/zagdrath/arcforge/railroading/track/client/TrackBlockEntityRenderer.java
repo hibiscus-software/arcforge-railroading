@@ -39,6 +39,8 @@ import net.zagdrath.arcforge.railroading.track.TrackBlock;
 import net.zagdrath.arcforge.railroading.track.TrackBlockEntity;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
 import net.zagdrath.arcforge.railroading.track.TrackShape;
+import net.zagdrath.arcforge.railroading.track.TrackTurnouts;
+import net.zagdrath.arcforge.railroading.track.geom.Dir8;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // Draws what a track block's model can't: the curves whose primary node it is, and a diagonal block's own straight
@@ -72,22 +74,54 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
     // A curve's mesh, from its primary node's block corner, its tie lights, and the surroundings it was meshed for: the
     // ties it leaves out and the rails it gives way to (rechecked with the light, so the mesh follows track built or
     // broken around the curve).
+    // A curve's part trimmed by turnouts at its ends (null when they take all of it) is keyed by where it starts and ends.
     private static final class Cached {
-        final TrackMesher.Mesh mesh;
+        final TrackMesher.@Nullable Mesh mesh;
         final int[] lights;
-        final TrackRenderGeometry.Surroundings surroundings;
+        final TrackRenderGeometry.@Nullable Surroundings surroundings;
+        final double start, end;
         long litAt = Long.MIN_VALUE;
 
-        Cached(TrackMesher.Mesh mesh, TrackRenderGeometry.Surroundings surroundings) {
+        Cached(TrackMesher.@Nullable Mesh mesh, TrackRenderGeometry.@Nullable Surroundings surroundings, double start, double end) {
             this.mesh = mesh;
-            this.lights = new int[mesh.lightPoints().length];
+            this.lights = new int[mesh == null ? 0 : mesh.lightPoints().length];
             this.surroundings = surroundings;
+            this.start = start;
+            this.end = end;
         }
 
-        static Cached of(TrackConnection connection, TrackMesher.Spec spec, TrackRenderGeometry.Surroundings surroundings) {
+        static Cached of(TrackConnection connection, TrackMesher.@Nullable Spec spec, TrackRenderGeometry.@Nullable Surroundings surroundings) {
+            if (spec == null || surroundings == null) {
+                return new Cached(null, null, 0, 0);
+            }
             boolean[] hidden = surroundings.hiddenTies();
             return new Cached(TrackMesher.mesh(spec, TrackRenderGeometry.origin(connection.primary()), k -> !hidden[k], surroundings.others()),
-                    surroundings);
+                    surroundings, spec.start(), spec.end());
+        }
+
+        boolean same(TrackMesher.@Nullable Spec spec, TrackRenderGeometry.@Nullable Surroundings surroundings) {
+            return spec == null ? mesh == null
+                    : mesh != null && start == spec.start() && end == spec.end() && this.surroundings.equals(surroundings);
+        }
+    }
+
+    // A turnout's mesh, from its node's block corner, keyed by its routes and length.
+    private record TurnoutKey(@Nullable TrackConnection left, @Nullable TrackConnection right, double length) {
+        static TurnoutKey of(TrackTurnouts.Turnout turnout) {
+            return new TurnoutKey(turnout.left().curve(), turnout.right().curve(), turnout.length());
+        }
+    }
+
+    private static final class CachedTurnout {
+        final TurnoutKey key;
+        final TrackMesher.Mesh mesh;
+        final int[] lights;
+        long litAt = Long.MIN_VALUE;
+
+        CachedTurnout(TurnoutKey key, TrackMesher.Mesh mesh) {
+            this.key = key;
+            this.mesh = mesh;
+            this.lights = new int[mesh.lightPoints().length];
         }
     }
 
@@ -129,24 +163,43 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
             }
             Cached cached = connection.renderCache() instanceof Cached c ? c : null;
             if (cached == null || Math.abs(time - cached.litAt) >= LIGHT_INTERVAL) {
-                TrackMesher.Spec spec = TrackRenderGeometry.connection(connection);
-                TrackRenderGeometry.Surroundings surroundings = TrackRenderGeometry.surroundings(level, connection, spec);
-                if (cached == null || !cached.surroundings.equals(surroundings)) {
+                TrackMesher.Spec spec = TrackRenderGeometry.connection(level, connection);
+                TrackRenderGeometry.Surroundings surroundings = spec == null ? null : TrackRenderGeometry.surroundings(level, connection, spec);
+                if (cached == null || !cached.same(spec, surroundings)) {
                     cached = Cached.of(connection, spec, surroundings);
                     connection.setRenderCache(cached);
                 }
             }
             if (Math.abs(time - cached.litAt) >= LIGHT_INTERVAL) {
                 cached.litAt = time;
-                Vec3d[] points = cached.mesh.lightPoints();
-                for (int i = 0; i < points.length; i++) {
-                    cached.lights[i] = LightCoordsUtil.getLightCoords(level, BlockPos.containing(points[i].x(), points[i].y(), points[i].z()));
-                }
+                light(level, cached.mesh, cached.lights);
             }
-            state.parts.add(new Part(cached.mesh, cached.lights, primary.getX() - pos.getX(), primary.getY() - pos.getY(), primary.getZ() - pos.getZ()));
+            if (cached.mesh != null) {
+                state.parts.add(new Part(cached.mesh, cached.lights, primary.getX() - pos.getX(), primary.getY() - pos.getY(),
+                        primary.getZ() - pos.getZ()));
+            }
+        }
+        // The turnouts at this node's ends.
+        for (Dir8 dir : new Dir8[] {track.shape().positive(), track.shape().positive().opposite()}) {
+            CachedTurnout cached = track.turnoutCache().get(dir) instanceof CachedTurnout c ? c : null;
+            if (cached == null || Math.abs(time - cached.litAt) >= LIGHT_INTERVAL) {
+                TrackTurnouts.Turnout turnout = track.hasConnections() ? TrackTurnouts.at(level, pos, dir) : null;
+                if (turnout == null) {
+                    track.turnoutCache().remove(dir);
+                    continue;
+                }
+                TurnoutKey key = TurnoutKey.of(turnout);
+                if (cached == null || !cached.key.equals(key)) {
+                    cached = new CachedTurnout(key, TurnoutMesher.mesh(TrackRenderGeometry.turnout(turnout), TrackRenderGeometry.origin(pos)));
+                    track.turnoutCache().put(dir, cached);
+                }
+                cached.litAt = time;
+                light(level, cached.mesh, cached.lights);
+            }
+            state.parts.add(new Part(cached.mesh, cached.lights, 0, 0, 0));
         }
         TrackShape shape = track.shape();
-        if (shape.isDiagonal()) {
+        if (shape.isDiagonal() && !track.getBlockState().getValue(TrackBlock.TURNOUT)) {
             boolean ties = !TrackBlock.besideCrossing(level, pos, shape);
             TrackMesher.Mesh mesh = (ties ? DIAGONALS : DIAGONAL_RAILS).computeIfAbsent(shape,
                     s -> TrackMesher.mesh(TrackRenderGeometry.diagonal(BlockPos.ZERO, s), TrackRenderGeometry.origin(BlockPos.ZERO), k -> ties));
@@ -167,6 +220,17 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
             for (TrackMesher.Texture texture : TrackMesher.Texture.values()) {
                 state.sprites[texture.ordinal()] = atlas.getSprite(TEXTURES.get(texture));
             }
+        }
+    }
+
+    // Samples a mesh's tie lights.
+    private static void light(Level level, TrackMesher.@Nullable Mesh mesh, int[] lights) {
+        if (mesh == null) {
+            return;
+        }
+        Vec3d[] points = mesh.lightPoints();
+        for (int i = 0; i < points.length; i++) {
+            lights[i] = LightCoordsUtil.getLightCoords(level, BlockPos.containing(points[i].x(), points[i].y(), points[i].z()));
         }
     }
 

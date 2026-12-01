@@ -44,10 +44,13 @@ straight track before and after it, so curves of the same turn look alike. Hold 
 instead; then only the longer side of a turn gets straight track. The ghost changes as you press it.
 
 A track end can take more than one curve, which makes a junction: pick an end that already has a curve, or carries on
-as straight track, and build another from it. A curve may pass over other track, so it can branch off a line. Where it does, it's laid as a turnout: it leaves its
-ties out and rests on the line's own, its rails grow out of the line's as tapered switch blades, and where its rails
-cross the line's they meet in a clean frog. Two curves from the same end work the same way, the one built second giving
-way to the first. Curves only join at track blocks: aiming the ghost at a curve says so.
+as straight track, and build another from it. A curve may pass over other track, so it can branch off a line. Where a track end splits exactly two ways (the line
+carrying on and one curve leaving it, or two curves: a wye) it's built as a turnout, from the end of the block it leaves
+to where the two routes are 3 blocks apart: stock rails along the outside, switch blades that start as thin tips against
+them and widen as the routes part, closure rails, a frog with a flangeway gap, wing rails and the vee's nose, guard rails
+across from it, and long timbers under both routes. The straight blocks it covers leave their own drawing to it. An end
+with three or more routes isn't a turnout yet; its curves just give way to the track they run over. Curves only join at
+track blocks: aiming the ghost at a curve says so.
 
 A straight run laid across track running another way makes a crossing, which carries straight track both ways (the second line's rails on the first's ties) and
 breaks for both lines' Track. Curves can't start or end on a crossing, and track with curves can't be crossed.

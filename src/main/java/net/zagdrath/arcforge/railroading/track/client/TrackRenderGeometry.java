@@ -12,15 +12,19 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.BlockGetter;
 import net.zagdrath.arcforge.railroading.track.TrackBlockEntity;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
 import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.TrackShape;
+import net.zagdrath.arcforge.railroading.track.TrackTurnouts;
 import net.zagdrath.arcforge.railroading.track.geom.Bezier;
 import net.zagdrath.arcforge.railroading.track.geom.BezierPath;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
+import net.zagdrath.arcforge.railroading.track.geom.TrackPath;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // What the track renderer meshes, so curves join the track blocks at their ends seamlessly.
@@ -38,16 +42,42 @@ public final class TrackRenderGeometry {
 
     // A connection, meshed from its primary node's block corner.
     public static TrackMesher.Spec connection(TrackConnection connection) {
+        return trimmed(connection, 0, 0);
+    }
+
+    // A connection in the world, less the stretches turnouts at its ends draw (TrackTurnouts): it starts and ends where
+    // they do, its ties carrying on from theirs. Null when turnouts take all of it.
+    public static TrackMesher.@Nullable Spec connection(BlockGetter level, TrackConnection connection) {
+        double fromA = TrackTurnouts.trim(level, connection, connection.a()), fromB = TrackTurnouts.trim(level, connection, connection.b());
+        if (fromA + fromB >= connection.path().length() - 1e-3) {
+            return null;
+        }
+        return trimmed(connection, fromA, fromB);
+    }
+
+    private static TrackMesher.Spec trimmed(TrackConnection connection, double fromA, double fromB) {
         BezierPath path = connection.path();
-        double length = path.length();
+        double length = path.length(), start = fromA, end = length - fromB;
         TrackShape aShape = TrackShape.of(connection.aDir()), bShape = TrackShape.of(connection.bDir());
-        double first = pitch(aShape) - tieGap(aShape, connection.a(), connection.aDir());
-        double last = length - pitch(bShape) + tieGap(bShape, connection.b(), connection.bDir().opposite());
+        double first = fromA > 0 ? start + TrackMesher.TIE_PITCH / 2 : pitch(aShape) - tieGap(aShape, connection.a(), connection.aDir());
+        double last = fromB > 0 ? end - TrackMesher.TIE_PITCH / 2
+                : length - pitch(bShape) + tieGap(bShape, connection.b(), connection.bDir().opposite());
         TrackMesher.Ties ties = last <= first
-                ? new TrackMesher.Ties(1, length / 2, length / 2)
+                ? new TrackMesher.Ties(1, (start + end) / 2, (start + end) / 2)
                 : new TrackMesher.Ties((int) Math.round((last - first) / TrackMesher.TIE_PITCH) + 1, first, last);
-        Vec3d aDir = connection.aDir().unit(), bDir = connection.bDir().unit();
-        return new TrackMesher.Spec(path, 0, length, ties, path.positionAt(0), aDir, path.positionAt(length), bDir);
+        Vec3d startDir = fromA > 0 ? path.tangentAt(start) : connection.aDir().unit();
+        Vec3d endDir = fromB > 0 ? path.tangentAt(end) : connection.bDir().unit();
+        return new TrackMesher.Spec(path, start, end, ties, path.positionAt(start), startDir, path.positionAt(end), endDir);
+    }
+
+    // A turnout's piece: its routes, timbers carrying on the node's tie spacing, square to the straight route if it has
+    // one (otherwise to the line between its two curves).
+    public static TurnoutMesher.Spec turnout(TrackTurnouts.Turnout turnout) {
+        TrackShape shape = TrackShape.of(turnout.dir());
+        TrackPath left = turnout.left().path(), right = turnout.right().path();
+        TrackPath reference = turnout.left().straight() ? left : turnout.right().straight() ? right : TurnoutMesher.between(left, right);
+        double first = pitch(shape) - tieGap(shape, turnout.node(), turnout.dir());
+        return new TurnoutMesher.Spec(left, right, turnout.length(), first, pitch(shape), reference);
     }
 
     // Which of a piece's ties sit over track blocks: where a curve runs over a line (at a junction), that line's own ties

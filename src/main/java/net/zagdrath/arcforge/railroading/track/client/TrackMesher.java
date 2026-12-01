@@ -53,6 +53,10 @@ public final class TrackMesher {
     private static final int RUNNING_PART = 3;
     // How closely another rail has to follow a rail to cut it back: the cosine of 35 degrees.
     private static final double ALONGSIDE = Math.cos(Math.toRadians(35));
+    // Half the rail head's width, px.
+    static final double HEAD = 2;
+    // How far a chord's width may stray from changing steadily, px.
+    private static final double MAX_WIDTH_DEVIATION = 0.1;
 
     public enum Texture {
         RAIL,
@@ -137,13 +141,13 @@ public final class TrackMesher {
         return builder.build(lightPoints, chords.stream().mapToDouble(Double::doubleValue).toArray());
     }
 
-    // One rail: the centre line offset across by the gauge, cut into chords, and the rail's profile swept along them.
+    // One rail: the centre line offset across by the gauge, each point giving way to any other rail alongside.
     private static void rail(Builder builder, Spec spec, int side, List<Double> chords, List<RailLine> others) {
         int steps = Math.max(2, (int) Math.ceil((spec.end() - spec.start()) * 16));
-        double[] s = new double[steps + 1];
-        Vec3d[] points = new Vec3d[steps + 1];
+        List<RailPoint> points = new ArrayList<>();
+        int[] lights = new int[steps + 1];
         for (int i = 0; i <= steps; i++) {
-            s[i] = spec.start() + (spec.end() - spec.start()) * i / steps;
+            double s = spec.start() + (spec.end() - spec.start()) * i / steps;
             Vec3d centre, dir;
             if (i == 0) {
                 centre = spec.railStart();
@@ -152,57 +156,148 @@ public final class TrackMesher {
                 centre = spec.railEnd();
                 dir = spec.endDir();
             } else {
-                centre = spec.path().positionAt(s[i]);
-                dir = spec.path().tangentAt(s[i]);
+                centre = spec.path().positionAt(s);
+                dir = spec.path().tangentAt(s);
             }
-            points[i] = centre.add(across(dir).scale(side * GAUGE));
+            Vec3d at = centre.add(across(dir).scale(side * GAUGE));
+            double offset = lateral(at, dir, others, 4);
+            double[] head = giveWay(offset);
+            points.add(new RailPoint(at, dir, head[0], head[1]));
+            lights[i] = spec.ties().nearest(s);
         }
-        // The chords' ends.
+        sweep(builder, points, lights, chords, i -> !Double.isNaN(lateral(points.get(i).centre(), points.get(i).dir(), others, 4)));
+    }
+
+    // A rail's head across at a point (px from its centre), giving way to another rail whose centre is offset across
+    // (NaN for none): the head less what's inside that rail. Cut away entirely, it's an empty extent at the side it
+    // would grow from.
+    static double[] giveWay(double offset) {
+        if (Double.isNaN(offset)) {
+            return new double[] {-HEAD, HEAD};
+        }
+        if (offset < 0) {
+            double a = Math.min(Math.max(-HEAD, offset + HEAD), HEAD);
+            return new double[] {a, HEAD};
+        }
+        double b = Math.max(Math.min(HEAD, offset - HEAD), -HEAD);
+        return new double[] {-HEAD, b};
+    }
+
+    // How far across (px, along the right of dir) the nearest of some rails runs alongside a point: within 35 degrees
+    // of dir, level with it, and reaching past it. NaN when none is within range px.
+    static double lateral(Vec3d point, Vec3d dir, List<RailLine> rails, double range) {
+        Vec3d f = dir.normalize(), side = across(f);
+        double best = Double.NaN;
+        for (RailLine line : rails) {
+            Vec3d along = line.to().subtract(line.from());
+            double length = along.length();
+            if (length < 1e-9) {
+                continue;
+            }
+            along = along.scale(1 / length);
+            if (Math.abs(along.dot(f)) < ALONGSIDE) {
+                continue;
+            }
+            // Only a line the point lies beside (its square from the point lands on it, give or take half a pixel).
+            double t = point.subtract(line.from()).dot(along);
+            if (t < -0.5 * PX || t > length + 0.5 * PX) {
+                continue;
+            }
+            Vec3d d = line.from().add(along.scale(Math.clamp(t, 0, length))).subtract(point);
+            if (Math.abs(d.y()) > 2 * PX) {
+                continue;
+            }
+            double offset = d.dot(side) / PX;
+            if (Math.abs(offset) < range && (Double.isNaN(best) || Math.abs(offset) < Math.abs(best))) {
+                best = offset;
+            }
+        }
+        return best;
+    }
+
+    // A point along a rail: its centre line at the rail bottom, its direction, and how far its head reaches across from
+    // that line to each side (px, lo..hi; the full rail is -2..2, and lo >= hi is no rail there).
+    record RailPoint(Vec3d centre, Vec3d dir, double lo, double hi) {
+        boolean present() {
+            return hi - lo > 1e-6;
+        }
+    }
+
+    // Sweeps the rail's profile along points: cut into straight chords where it bends less than 0.2 px (and its width
+    // changes evenly), each a run of present points with its ends capped. The base and head span the head's extent; the
+    // web and the running surface are its middle half. lights gives each point's light; blade, which points are a switch
+    // blade's.
+    static void sweep(Builder builder, List<RailPoint> points, int[] lights, List<Double> chords, IntPredicate blade) {
+        int n = points.size();
+        int i = 0;
+        while (i < n) {
+            if (!points.get(i).present()) {
+                i++;
+                continue;
+            }
+            int end = i;
+            while (end + 1 < n && points.get(end + 1).present()) {
+                end++;
+            }
+            if (end > i) {
+                sweepRun(builder, points.subList(i, end + 1), i, lights, chords, blade);
+            }
+            i = end + 1;
+        }
+    }
+
+    private static void sweepRun(Builder builder, List<RailPoint> run, int first, int[] lights, List<Double> chords, IntPredicate blade) {
+        int n = run.size();
+        Vec3d[] centres = new Vec3d[n];
+        for (int k = 0; k < n; k++) {
+            centres[k] = run.get(k).centre();
+        }
         List<Integer> joints = new ArrayList<>();
         joints.add(0);
         int i = 0;
-        while (i < steps) {
+        while (i < n - 1) {
             int j = i + 1;
-            while (j < steps && points[i].distanceTo(points[j + 1]) <= MAX_CHORD && deviation(points, i, j + 1) <= MAX_CHORD_DEVIATION) {
+            while (j < n - 1 && centres[i].distanceTo(centres[j + 1]) <= MAX_CHORD && deviation(centres, i, j + 1) <= MAX_CHORD_DEVIATION
+                    && widthDeviation(run, i, j + 1) <= MAX_WIDTH_DEVIATION) {
                 j++;
             }
             joints.add(j);
             i = j;
         }
-        // The cross-section at each joint: square to the track at the two ends, and on the angle between the chords in
-        // between, widened so the rail keeps its width through the bend.
-        int n = joints.size();
-        Section[] sections = new Section[n];
-        for (int k = 0; k < n; k++) {
-            Vec3d p = points[joints.get(k)];
-            if (k == 0) {
-                sections[k] = Section.at(p, spec.startDir(), 1);
-            } else if (k == n - 1) {
-                sections[k] = Section.at(p, spec.endDir(), 1);
+        int m = joints.size();
+        Section[] sections = new Section[m];
+        for (int k = 0; k < m; k++) {
+            RailPoint point = run.get(joints.get(k));
+            if (k == 0 || k == m - 1) {
+                sections[k] = Section.at(point.centre(), point.dir(), 1);
             } else {
-                Vec3d in = p.subtract(points[joints.get(k - 1)]).normalize(), out = points[joints.get(k + 1)].subtract(p).normalize();
+                Vec3d p = point.centre();
+                Vec3d in = p.subtract(centres[joints.get(k - 1)]).normalize(), out = centres[joints.get(k + 1)].subtract(p).normalize();
                 Vec3d bisector = in.add(out).normalize();
                 sections[k] = Section.at(p, bisector, 1 / Math.max(0.5, bisector.dot(in)));
             }
         }
-        // How far across another rail is at each joint (px, NaN when none is within a rail's width).
-        double[] offsets = new double[n];
-        for (int k = 0; k < n; k++) {
-            offsets[k] = offsetOf(sections[k], others);
-        }
-        for (int k = 0; k + 1 < n; k++) {
+        for (int k = 0; k + 1 < m; k++) {
             Section from = sections[k], to = sections[k + 1];
+            RailPoint fromPoint = run.get(joints.get(k)), toPoint = run.get(joints.get(k + 1));
             double length = from.centre().distanceTo(to.centre()) / PX;
-            chords.add(length);
+            if (length < 1e-6) {
+                continue;
+            }
             Vec3d forward = to.centre().subtract(from.centre()).normalize();
+            // A chord turning more than 60 degrees off the rail is a step back in its points (where a rail is pinned
+            // beside another): it would twist its faces inside out, so it's left as a gap.
+            if (forward.dot(fromPoint.dir().normalize()) < 0.5 || forward.dot(toPoint.dir().normalize()) < 0.5) {
+                continue;
+            }
+            chords.add(length);
             Vec3d acrossChord = across(forward);
             Vec3d upChord = cross(forward, acrossChord).normalize();
-            int light = spec.ties().nearest((s[joints.get(k)] + s[joints.get(k + 1)]) / 2);
-            builder.blade = !Double.isNaN(offsets[k]) || !Double.isNaN(offsets[k + 1]);
+            int light = lights[first + joints.get(k)];
+            builder.blade = blade.test(first + joints.get(k)) || blade.test(first + joints.get(k + 1));
             for (int part = 0; part < RAIL_PROFILE.length; part++) {
-                double[] box = RAIL_PROFILE[part];
-                double y0 = box[2], y1 = box[3];
-                double[] f = clip(part, offsets[k]), t = clip(part, offsets[k + 1]);
+                double y0 = RAIL_PROFILE[part][2], y1 = RAIL_PROFILE[part][3];
+                double[] f = extent(part, fromPoint), t = extent(part, toPoint);
                 if (f[1] - f[0] < 1e-6 && t[1] - t[0] < 1e-6) {
                     continue;
                 }
@@ -217,68 +312,48 @@ public final class TrackMesher {
                 builder.face(new Vec3d[] {from.point(f[1], y1), from.point(f[1], y0), to.point(t[1], y0), to.point(t[1], y1)},
                         new double[][] {{0, 16 - y1}, {0, 16 - y0}, {length, 16 - y0}, {length, 16 - y1}}, acrossChord, Texture.RAIL, light);
                 if (k == 0 && f[1] - f[0] > 1e-6) {
-                    builder.cap(from, f[0], f[1], y0, y1, spec.startDir().normalize().scale(-1), light);
+                    builder.cap(from, f[0], f[1], y0, y1, fromPoint.dir().normalize().scale(-1), light);
                 }
-                if (k + 1 == n - 1 && t[1] - t[0] > 1e-6) {
-                    builder.cap(to, t[0], t[1], y0, y1, spec.endDir().normalize(), light);
+                if (k + 1 == m - 1 && t[1] - t[0] > 1e-6) {
+                    builder.cap(to, t[0], t[1], y0, y1, toPoint.dir().normalize(), light);
                 }
             }
         }
         builder.blade = false;
     }
 
-    // A profile part's extent across (px) at a joint where another rail's centre is offset across (NaN for none): the
-    // part less what's inside that rail, which is as wide there as this one (the web 2 px, the base and head 4). Cut
-    // away entirely, it's an empty extent at the side it would grow from.
-    private static double[] clip(int part, double offset) {
-        double x0 = RAIL_PROFILE[part][0], x1 = RAIL_PROFILE[part][1];
-        if (Double.isNaN(offset)) {
-            return new double[] {x0, x1};
-        }
-        double half = part == 1 ? 1 : 2;
-        if (offset < 0) {
-            double a = Math.min(Math.max(x0, offset + half), x1);
-            return new double[] {a, x1};
-        }
-        double b = Math.max(Math.min(x1, offset - half), x0);
-        return new double[] {x0, b};
+    // A profile part's extent across at a point: the base and the head's two sides span the head's extent, the web and
+    // the running surface its middle half.
+    private static double[] extent(int part, RailPoint point) {
+        double lo = point.lo(), hi = point.hi(), quarter = (hi - lo) / 4, mid = (lo + hi) / 2;
+        return switch (part) {
+            case 0 -> new double[] {lo, hi};
+            case 1, RUNNING_PART -> new double[] {mid - quarter, mid + quarter};
+            case 2 -> new double[] {lo, mid - quarter};
+            default -> new double[] {mid + quarter, hi};
+        };
     }
 
-    // How far across (px) the nearest other rail running alongside is at a joint, or NaN when none is within a rail's
-    // width (4 px). Alongside: within 35 degrees of the rail, level with it, and reaching past the joint.
-    private static double offsetOf(Section section, List<RailLine> others) {
-        double best = Double.NaN;
-        for (RailLine line : others) {
-            Vec3d dir = line.to().subtract(line.from());
-            double length = dir.length();
-            if (length < 1e-9) {
-                continue;
-            }
-            dir = dir.scale(1 / length);
-            if (Math.abs(dir.dot(section.f())) < ALONGSIDE) {
-                continue;
-            }
-            double along = Math.clamp(section.centre().subtract(line.from()).dot(dir), 0, length);
-            Vec3d d = line.from().add(dir.scale(along)).subtract(section.centre());
-            if (Math.abs(d.y()) > 2 * PX || Math.abs(d.dot(section.f())) > 0.5 * PX) {
-                continue;
-            }
-            double offset = d.dot(section.side()) / PX;
-            if (Math.abs(offset) < 4 && (Double.isNaN(best) || Math.abs(offset) < Math.abs(best))) {
-                best = offset;
-            }
+    // How far the points from i to j stray from a steady change of width between i and j, in px.
+    private static double widthDeviation(List<RailPoint> run, int i, int j) {
+        RailPoint a = run.get(i), b = run.get(j);
+        double worst = 0;
+        for (int k = i + 1; k < j; k++) {
+            double f = (double) (k - i) / (j - i);
+            RailPoint p = run.get(k);
+            worst = Math.max(worst, Math.max(Math.abs(p.lo() - (a.lo() + (b.lo() - a.lo()) * f)), Math.abs(p.hi() - (a.hi() + (b.hi() - a.hi()) * f))));
         }
-        return best;
+        return worst;
     }
 
-    // The rail's cross-section where two chords meet: its centre on the rail, the across and up directions its profile
-    // is laid out in (across stretched by the miter's widening), and its unstretched forward and across (side).
-    private record Section(Vec3d centre, Vec3d a, Vec3d u, Vec3d f, Vec3d side) {
+    // The rail's cross-section where two chords meet: its centre on the rail, and the across and up directions its
+    // profile is laid out in (across stretched by the miter's widening).
+    record Section(Vec3d centre, Vec3d a, Vec3d u) {
         static Section at(Vec3d centre, Vec3d dir, double widen) {
             Vec3d f = dir.normalize();
             Vec3d a = across(f);
             Vec3d u = cross(f, a).normalize();
-            return new Section(centre, a.scale(widen), u, f, a);
+            return new Section(centre, a.scale(widen), u);
         }
 
         // A profile point, px across and up from the block floor (the rail bottom is RAIL_BOTTOM_PX up).
@@ -287,7 +362,7 @@ public final class TrackMesher {
         }
     }
 
-    private static Vec3d cross(Vec3d p, Vec3d q) {
+    static Vec3d cross(Vec3d p, Vec3d q) {
         return new Vec3d(p.y() * q.z() - p.z() * q.y(), p.z() * q.x() - p.x() * q.z(), p.x() * q.y() - p.y() * q.x());
     }
 
@@ -314,7 +389,7 @@ public final class TrackMesher {
 
     // A part's frame: across (A), up (U, tilted with the path) and forward (F) unit vectors, and the point on the
     // block-floor level the part sizes are measured from, RAIL_BOTTOM_PX below the path. A x U = F, U x F = A, F x A = U.
-    private record Frame(Vec3d origin, Vec3d a, Vec3d u, Vec3d f) {
+    record Frame(Vec3d origin, Vec3d a, Vec3d u, Vec3d f) {
         static Frame at(Vec3d onPath, Vec3d forward) {
             Vec3d f = forward.normalize();
             Vec3d a = across(f);
@@ -332,7 +407,7 @@ public final class TrackMesher {
 
     }
 
-    private static final class Builder {
+    static final class Builder {
         // Each face: the axis it faces along (0 across, 1 up, 2 forward), which way, and its two in-plane axes in the
         // order whose cross product is the outward normal, so its quads wind counter-clockwise seen from outside.
         private static final int[][] FACES = {{0, 1, 1, 2}, {0, -1, 2, 1}, {1, 1, 2, 0}, {1, -1, 0, 2}, {2, 1, 0, 1}, {2, -1, 1, 0}};

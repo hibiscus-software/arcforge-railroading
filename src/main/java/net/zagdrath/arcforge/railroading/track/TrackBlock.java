@@ -54,18 +54,20 @@ public class TrackBlock extends BaseEntityBlock implements SimpleWaterloggedBloc
     // False for a block of a crossing's second line next to the crossing: the track is three blocks wide, so this block
     // lies in the square where the two lines overlap, and only the first line's ties belong there. It draws its rails.
     public static final BooleanProperty TIES = BooleanProperty.create("ties");
+    // True for a straight block inside a turnout (TrackTurnouts): the turnout's node draws it, so it draws nothing.
+    public static final BooleanProperty TURNOUT = BooleanProperty.create("turnout");
 
     private static final VoxelShape OUTLINE = Block.box(0, 0, 0, 16, 2, 16);
 
     public TrackBlock(BlockBehaviour.Properties properties) {
         super(properties);
         registerDefaultState(stateDefinition.any().setValue(SHAPE, TrackShape.NORTH_SOUTH).setValue(PHASE, 0).setValue(WATERLOGGED, false)
-                .setValue(CROSS, TrackCross.NONE).setValue(TIES, true));
+                .setValue(CROSS, TrackCross.NONE).setValue(TIES, true).setValue(TURNOUT, false));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(SHAPE, PHASE, WATERLOGGED, CROSS, TIES);
+        builder.add(SHAPE, PHASE, WATERLOGGED, CROSS, TIES, TURNOUT);
     }
 
     // The state for a track of this shape at pos, with its phase, its ties, and whether the water there waterlogs it.
@@ -119,6 +121,7 @@ public class TrackBlock extends BaseEntityBlock implements SimpleWaterloggedBloc
         if (!oldState.is(this)) {
             level.scheduleTick(pos, this, 1);
             TrackGraphs.changed(level, pos);
+            TrackTurnouts.refresh(level, pos, state.getValue(SHAPE));
         } else if (oldState.getValue(SHAPE) != state.getValue(SHAPE) || oldState.getValue(CROSS) != state.getValue(CROSS)) {
             TrackGraphs.changed(level, pos);
         }
@@ -129,6 +132,13 @@ public class TrackBlock extends BaseEntityBlock implements SimpleWaterloggedBloc
         if (TrackNodes.nodeAt(level, pos) instanceof TrackBlockEntity node) {
             node.validateConnections(level);
         }
+    }
+
+    // Track gone from a line can shorten a turnout on it, or end one.
+    @Override
+    protected void affectNeighborsAfterRemoval(BlockState state, ServerLevel level, BlockPos pos, boolean movedByPiston) {
+        super.affectNeighborsAfterRemoval(state, level, pos, movedByPiston);
+        TrackTurnouts.refresh(level, pos, state.getValue(SHAPE));
     }
 
     // Rail to mobs, as vanilla rails are: one that isn't on track already won't step onto it, so animals keep off the line.
