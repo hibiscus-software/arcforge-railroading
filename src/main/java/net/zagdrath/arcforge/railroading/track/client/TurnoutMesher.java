@@ -300,6 +300,9 @@ public final class TurnoutMesher {
         // Laid in order, each cut back from those before.
         pieces.sort(Comparator.comparingInt(Piece::order));
         List<Laid> laid = new ArrayList<>();
+        // What the plates go under: the rails as laid, except the blades, which slide over plates fixed to the timbers
+        // (slide chairs) that reach from closed to open, wherever the switch is.
+        List<Laid> fixed = new ArrayList<>();
         List<Double> chords = new ArrayList<>();
         for (Piece piece : pieces) {
             List<TrackMesher.RailPoint> points = new ArrayList<>();
@@ -314,7 +317,27 @@ public final class TurnoutMesher {
             for (int i = 0; i + 1 < points.size(); i++) {
                 TrackMesher.RailPoint a = points.get(i), b = points.get(i + 1);
                 if (a.present() && b.present()) {
-                    laid.add(new Laid(middle(a), middle(b), (a.hi() - a.lo() + b.hi() - b.lo()) / 4));
+                    Laid segment = new Laid(middle(a), middle(b), (a.hi() - a.lo() + b.hi() - b.lo()) / 4);
+                    laid.add(segment);
+                    // Placed from the rail as drawn before it was cut back, which doesn't change with the switch.
+                    TrackMesher.RailPoint c = piece.points().get(i), d = piece.points().get(i + 1);
+                    if (!(blades && isBlade(rail, i) && isBlade(rail, i + 1)) && c.present() && d.present()) {
+                        fixed.add(new Laid(middle(c), middle(d), (c.hi() - c.lo() + d.hi() - d.lo()) / 4));
+                    }
+                }
+            }
+        }
+        for (Rail rail : rails) {
+            for (int end = 0; end < 2; end++) {
+                Blade blade = rail.blades[end];
+                int heel = heel(rail, end), n = rail.last();
+                for (double closure : new double[] {0, 1}) {
+                    Blade at = blade == null ? null : new Blade(blade.stock(), blade.stockSide(), closure);
+                    for (int k = 0; at != null && k + 1 < heel; k++) {
+                        int i = end == 0 ? k : n - k, j = end == 0 ? k + 1 : n - k - 1;
+                        TrackMesher.RailPoint a = blade(rail, i, at, (double) k / heel), b = blade(rail, j, at, (double) (k + 1) / heel);
+                        fixed.add(new Laid(middle(a), middle(b), HEAD));
+                    }
                 }
             }
         }
@@ -327,7 +350,7 @@ public final class TurnoutMesher {
             Timber timber = spec.timbers().get(k);
             Vec3d f = new Vec3d(timber.dir().x(), 0, timber.dir().z()).normalize(), side = TrackMesher.across(f);
             List<Double> under = new ArrayList<>();
-            for (Laid piece : laid) {
+            for (Laid piece : fixed) {
                 double a = piece.from().subtract(timber.at()).dot(f), b = piece.to().subtract(timber.at()).dot(f);
                 if (a <= 0 && b > 0 || a >= 0 && b < 0) {
                     double lateral = piece.from().lerp(piece.to(), a / (a - b)).subtract(timber.at()).dot(side) / PX;
