@@ -154,6 +154,38 @@ final class TurnoutGameTests {
         helper.succeed();
     }
 
+    // A scissors crossover: lines at x 2 and x 6 running south from z 2, and curves from each one's node at z 2 to the
+    // other line at z 16, crossing in the middle. Its four turnouts are one piece, drawn by the first of them, and the
+    // curves draw nothing themselves.
+    static void scissors(GameTestHelper helper) {
+        for (int x = 0; x <= 8; x++) {
+            for (int z = 0; z <= 18; z++) {
+                helper.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+            }
+        }
+        for (int x : new int[] {2, 6}) {
+            BlockPos node = new BlockPos(x, 2, 2);
+            helper.setBlock(node, ModBlocks.TRACK.get().stateFor(helper.getLevel(), helper.absolutePos(node), TrackShape.NORTH_SOUTH));
+            build(helper, node, new BlockPos(x, 2, 18), Dir8.SOUTH);
+        }
+        TrackConnection first = build(helper, new BlockPos(2, 2, 2), new BlockPos(6, 2, 16), Dir8.SOUTH);
+        TrackConnection second = build(helper, new BlockPos(6, 2, 2), new BlockPos(2, 2, 16), Dir8.SOUTH);
+        ServerLevel level = helper.getLevel();
+        TrackTurnouts.Turnout turnout = TrackTurnouts.at(level, helper.absolutePos(new BlockPos(2, 2, 2)), Dir8.SOUTH);
+        helper.assertTrue(turnout != null, Component.literal("a turnout"));
+        TrackRenderGeometry.Complex complex = TrackRenderGeometry.complex(level, turnout);
+        helper.assertValueEqual(complex.turnouts().size(), 4, Component.literal("the scissors' turnouts as one piece"));
+        for (TrackTurnouts.Turnout other : complex.turnouts()) {
+            helper.assertValueEqual(TrackRenderGeometry.complex(level, other).owner(), complex.owner(), Component.literal("one owner"));
+        }
+        helper.assertTrue(TrackRenderGeometry.connection(level, first) == null && TrackRenderGeometry.connection(level, second) == null,
+                Component.literal("the piece draws the curves"));
+        TrackMesher.Mesh mesh = TurnoutMesher.mesh(complex.spec(), TrackRenderGeometry.origin(complex.owner().node()));
+        helper.assertTrue(mesh.quadCount() > 0, Component.literal("meshed"));
+        TrackMesherGameTests.assertWinding(helper, mesh);
+        helper.succeed();
+    }
+
     // Lays the layout (with or without the straight line) and returns the curve.
     private static TrackConnection layout(GameTestHelper helper, boolean straight) {
         for (int x = 0; x <= 16; x++) {

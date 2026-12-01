@@ -104,22 +104,23 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
         }
     }
 
-    // A turnout's mesh, from its node's block corner, keyed by its routes and length.
-    private record TurnoutKey(List<@Nullable TrackConnection> routes, double length, int set) {
+    // A turnout's mesh (or that of the turnouts joined with it, TrackRenderGeometry.Complex), from its node's block
+    // corner, keyed by each one's place, routes, length and setting.
+    private record TurnoutKey(BlockPos node, Dir8 dir, List<@Nullable TrackConnection> routes, double length, int set) {
         static TurnoutKey of(TrackTurnouts.Turnout turnout) {
             List<@Nullable TrackConnection> curves = new ArrayList<>();
             turnout.routes().forEach(route -> curves.add(route.curve()));
-            return new TurnoutKey(curves, turnout.length(), turnout.setIndex());
+            return new TurnoutKey(turnout.node(), turnout.dir(), curves, turnout.length(), turnout.setIndex());
         }
     }
 
     private static final class CachedTurnout {
-        final TurnoutKey key;
+        final List<TurnoutKey> key;
         final TrackMesher.Mesh mesh;
         final int[] lights;
         long litAt = Long.MIN_VALUE;
 
-        CachedTurnout(TurnoutKey key, TrackMesher.Mesh mesh) {
+        CachedTurnout(List<TurnoutKey> key, TrackMesher.Mesh mesh) {
             this.key = key;
             this.mesh = mesh;
             this.lights = new int[mesh.lightPoints().length];
@@ -185,13 +186,15 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
             CachedTurnout cached = track.turnoutCache().get(dir) instanceof CachedTurnout c ? c : null;
             if (cached == null || Math.abs(time - cached.litAt) >= LIGHT_INTERVAL) {
                 TrackTurnouts.Turnout turnout = track.hasConnections() ? TrackTurnouts.at(level, pos, dir) : null;
-                if (turnout == null) {
+                // Joined with others (a crossover, a scissors), the first of them draws the lot.
+                TrackRenderGeometry.Complex complex = turnout == null ? null : TrackRenderGeometry.complex(level, turnout);
+                if (complex == null || !complex.owner().node().equals(pos) || complex.owner().dir() != dir) {
                     track.turnoutCache().remove(dir);
                     continue;
                 }
-                TurnoutKey key = TurnoutKey.of(turnout);
+                List<TurnoutKey> key = complex.turnouts().stream().map(TurnoutKey::of).toList();
                 if (cached == null || !cached.key.equals(key)) {
-                    cached = new CachedTurnout(key, TurnoutMesher.mesh(TrackRenderGeometry.turnout(turnout), TrackRenderGeometry.origin(pos)));
+                    cached = new CachedTurnout(key, TurnoutMesher.mesh(complex.spec(), TrackRenderGeometry.origin(pos)));
                     track.turnoutCache().put(dir, cached);
                 }
                 cached.litAt = time;

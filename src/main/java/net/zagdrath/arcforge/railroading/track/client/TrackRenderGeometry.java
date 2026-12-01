@@ -7,6 +7,7 @@ package net.zagdrath.arcforge.railroading.track.client;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -29,6 +30,7 @@ import net.zagdrath.arcforge.railroading.track.TrackTurnouts;
 import net.zagdrath.arcforge.railroading.track.geom.Bezier;
 import net.zagdrath.arcforge.railroading.track.geom.BezierPath;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
+import net.zagdrath.arcforge.railroading.track.geom.StraightPath;
 import net.zagdrath.arcforge.railroading.track.geom.TrackPath;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
@@ -89,7 +91,198 @@ public final class TrackRenderGeometry {
         TrackPath reference = turnout.routes().stream().filter(TrackTurnouts.Route::straight).map(TrackTurnouts.Route::path).findFirst()
                 .orElse(TurnoutMesher.between(paths.getFirst(), paths.getLast()));
         double first = pitch(shape) - tieGap(shape, turnout.node(), turnout.dir());
-        return new TurnoutMesher.Spec(paths, turnout.length(), first, pitch(shape), reference, turnout.setIndex());
+        return TurnoutMesher.turnout(paths, turnout.length(), first, pitch(shape), reference, turnout.setIndex());
+    }
+
+    // Turnouts that run into each other, built as one piece: a crossover's two (the curve between them shared, each taking
+    // half), and a scissors' four (two crossovers whose curves cross). The first turnout (by node, then end) draws it.
+    public record Complex(List<TrackTurnouts.Turnout> turnouts) {
+        public TrackTurnouts.Turnout owner() {
+            return turnouts.getFirst();
+        }
+
+        public TurnoutMesher.Spec spec() {
+            return turnouts.size() == 1 ? turnout(turnouts.getFirst()) : complexSpec(turnouts);
+        }
+    }
+
+    // How many turnouts a piece takes in at most, so a long run of them can't make one huge piece.
+    private static final int MAX_COMPLEX = 8;
+
+    // The piece the turnout is part of: it and every turnout joined to it, by a curve the two of them take all of between
+    // them, or by such a curve crossing another.
+    public static Complex complex(BlockGetter level, TrackTurnouts.Turnout start) {
+        List<TrackTurnouts.Turnout> turnouts = new ArrayList<>(List.of(start));
+        List<TrackConnection> shared = new ArrayList<>();
+        for (int next = 0; next < turnouts.size() && turnouts.size() < MAX_COMPLEX; next++) {
+            TrackTurnouts.Turnout turnout = turnouts.get(next);
+            for (TrackTurnouts.Route route : turnout.routes()) {
+                TrackConnection curve = route.curve();
+                if (curve == null || shared.contains(curve)) {
+                    continue;
+                }
+                TrackTurnouts.Turnout far = sharing(level, curve, turnout);
+                if (far == null) {
+                    continue;
+                }
+                shared.add(curve);
+                add(turnouts, far);
+                // Shared curves crossing it, and their turnouts.
+                List<Vec3d> centre = sample(curve.path());
+                for (TrackConnection other : crossingCurves(level, curve)) {
+                    if (shared.contains(other) || !crosses(centre, other)) {
+                        continue;
+                    }
+                    TrackTurnouts.Turnout atA = TrackTurnouts.at(level, other.a(), other.aDir());
+                    TrackTurnouts.Turnout atB = atA == null ? null : sharing(level, other, atA);
+                    if (atB != null) {
+                        add(turnouts, atA);
+                        add(turnouts, atB);
+                    }
+                }
+            }
+        }
+        turnouts.sort(Comparator.comparingLong((TrackTurnouts.Turnout t) -> t.node().asLong()).thenComparingInt(t -> t.dir().ordinal()));
+        return new Complex(List.copyOf(turnouts));
+    }
+
+    // The turnout at curve's other end from turnout, when the two take all of it between them; otherwise null.
+    private static TrackTurnouts.@Nullable Turnout sharing(BlockGetter level, TrackConnection curve, TrackTurnouts.Turnout turnout) {
+        BlockPos far = curve.other(turnout.node());
+        TrackTurnouts.Turnout other = TrackTurnouts.at(level, far, curve.leavingDir(far));
+        return other != null && turnout.length() + other.length() >= curve.path().length() - 1e-3 ? other : null;
+    }
+
+    private static void add(List<TrackTurnouts.Turnout> turnouts, TrackTurnouts.Turnout turnout) {
+        if (turnouts.stream().noneMatch(t -> t.node().equals(turnout.node()) && t.dir() == turnout.dir())) {
+            turnouts.add(turnout);
+        }
+    }
+
+    // Whether a curve's centre line comes within a gauge of another's anywhere: their rails meet.
+    private static boolean crosses(List<Vec3d> centre, TrackConnection other) {
+        for (Vec3d p : sample(other.path())) {
+            if (distanceTo(centre, p) < 2 * TrackMesher.GAUGE) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The tracks, toes and timbers of joined turnouts: each shared curve whole; each turnout's other curves as far as it
+    // reaches; each straight route as far as its turnout reaches, or whole between two turnouts facing each other on a
+    // line whose reaches meet. Timbers as each turnout's own, once each.
+    private static TurnoutMesher.Spec complexSpec(List<TrackTurnouts.Turnout> turnouts) {
+        List<TurnoutMesher.Track> tracks = new ArrayList<>();
+        // Each turnout's routes' tracks, and whether each leaves from its track's start.
+        int[][] trackOf = new int[turnouts.size()][];
+        boolean[][] fromStart = new boolean[turnouts.size()][];
+        List<TrackConnection> curves = new ArrayList<>();
+        List<Integer> curveTracks = new ArrayList<>();
+        for (int t = 0; t < turnouts.size(); t++) {
+            TrackTurnouts.Turnout turnout = turnouts.get(t);
+            trackOf[t] = new int[turnout.routes().size()];
+            fromStart[t] = new boolean[turnout.routes().size()];
+            for (int k = 0; k < turnout.routes().size(); k++) {
+                TrackTurnouts.Route route = turnout.routes().get(k);
+                TrackConnection curve = route.curve();
+                trackOf[t][k] = -1;
+                fromStart[t][k] = true;
+                if (curve != null && shares(turnouts, curve, turnout)) {
+                    int index = curves.indexOf(curve);
+                    if (index < 0) {
+                        curves.add(curve);
+                        tracks.add(new TurnoutMesher.Track(curve.path(), 0, curve.path().length()));
+                        curveTracks.add(tracks.size() - 1);
+                        index = curves.size() - 1;
+                    }
+                    trackOf[t][k] = curveTracks.get(index);
+                    fromStart[t][k] = curve.a().equals(turnout.node());
+                } else if (curve != null) {
+                    tracks.add(new TurnoutMesher.Track(route.path(), 0, Math.min(turnout.length(), route.path().length())));
+                    trackOf[t][k] = tracks.size() - 1;
+                }
+            }
+        }
+        // Straight routes: merged with a turnout facing back along the same line whose reach meets this one's.
+        for (int t = 0; t < turnouts.size(); t++) {
+            TrackTurnouts.Turnout turnout = turnouts.get(t);
+            int k = straightRoute(turnout);
+            if (k < 0 || trackOf[t][k] >= 0) {
+                continue;
+            }
+            Vec3d along = turnout.dir().unit();
+            int partner = -1;
+            double between = 0;
+            for (int u = 0; u < turnouts.size(); u++) {
+                TrackTurnouts.Turnout other = turnouts.get(u);
+                int j = straightRoute(other);
+                if (u == t || j < 0 || trackOf[u][j] >= 0 || other.dir() != turnout.dir().opposite()) {
+                    continue;
+                }
+                Vec3d gap = other.toe().subtract(turnout.toe());
+                double ahead = gap.dot(along);
+                if (ahead > 0 && gap.subtract(along.scale(ahead)).horizontalLength() < 1e-3 && turnout.length() + other.length() >= ahead - 1e-3) {
+                    partner = u;
+                    between = ahead;
+                }
+            }
+            if (partner >= 0) {
+                tracks.add(new TurnoutMesher.Track(new StraightPath(turnout.toe(), along, between), 0, between));
+                trackOf[t][k] = tracks.size() - 1;
+                int j = straightRoute(turnouts.get(partner));
+                trackOf[partner][j] = tracks.size() - 1;
+                fromStart[partner][j] = false;
+            } else {
+                TrackPath path = turnout.routes().get(k).path();
+                tracks.add(new TurnoutMesher.Track(path, 0, Math.min(turnout.length(), path.length())));
+                trackOf[t][k] = tracks.size() - 1;
+            }
+        }
+        List<TurnoutMesher.Toe> toes = new ArrayList<>();
+        List<TurnoutMesher.Timber> timbers = new ArrayList<>();
+        for (int t = 0; t < turnouts.size(); t++) {
+            List<Integer> indices = new ArrayList<>();
+            List<Boolean> starts = new ArrayList<>();
+            for (int k = 0; k < trackOf[t].length; k++) {
+                indices.add(trackOf[t][k]);
+                starts.add(fromStart[t][k]);
+            }
+            toes.add(new TurnoutMesher.Toe(indices, starts, turnouts.get(t).setIndex()));
+            for (TurnoutMesher.Timber timber : turnout(turnouts.get(t)).timbers()) {
+                boolean seen = false;
+                for (TurnoutMesher.Timber other : timbers) {
+                    Vec3d d = timber.at().subtract(other.at());
+                    seen |= Math.abs(d.dot(other.dir())) < 0.05 && Math.abs(timber.dir().dot(other.dir())) > 0.999;
+                }
+                if (!seen) {
+                    timbers.add(timber);
+                }
+            }
+        }
+        return new TurnoutMesher.Spec(tracks, toes, timbers);
+    }
+
+    // Whether turnout takes curve to its other end together with another of turnouts there.
+    private static boolean shares(List<TrackTurnouts.Turnout> turnouts, TrackConnection curve, TrackTurnouts.Turnout turnout) {
+        BlockPos far = curve.other(turnout.node());
+        Dir8 dir = curve.leavingDir(far);
+        for (TrackTurnouts.Turnout other : turnouts) {
+            if (other.node().equals(far) && other.dir() == dir) {
+                return turnout.length() + other.length() >= curve.path().length() - 1e-3;
+            }
+        }
+        return false;
+    }
+
+    // The index of a turnout's straight route, or -1.
+    private static int straightRoute(TrackTurnouts.Turnout turnout) {
+        for (int k = 0; k < turnout.routes().size(); k++) {
+            if (turnout.routes().get(k).straight()) {
+                return k;
+            }
+        }
+        return -1;
     }
 
     // Which of a piece's ties sit over track blocks: where a curve runs over a line (at a junction), that line's own ties
