@@ -96,6 +96,25 @@ final class TurnoutGameTests {
         helper.succeed();
     }
 
+    // The ghost's view: before the curve is built, counting it in gives the turnout it will make.
+    static void planned(GameTestHelper helper) {
+        for (int x = 0; x <= 16; x++) {
+            for (int z = 0; z <= 10; z++) {
+                helper.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+            }
+        }
+        helper.setBlock(NODE, ModBlocks.TRACK.get().stateFor(helper.getLevel(), helper.absolutePos(NODE), TrackShape.NORTH_SOUTH));
+        build(helper, NODE, new BlockPos(8, 2, 10), Dir8.SOUTH);
+        TrackPlacement.Plan plan = TrackPlacement.plan(helper.getLevel(), helper.absolutePos(NODE), Dir8.SOUTH, helper.absolutePos(new BlockPos(16, 2, 8)),
+                Dir8.EAST, CurveFit.Size.WIDE, CurveFit.Limits.DEFAULT, 1.0);
+        TrackConnection curve = ((TrackPlacement.Build) plan).connection();
+        helper.assertTrue(TrackTurnouts.at(helper.getLevel(), helper.absolutePos(NODE), Dir8.SOUTH) == null, Component.literal("no turnout yet"));
+        TrackTurnouts.Turnout turnout = TrackTurnouts.at(helper.getLevel(), helper.absolutePos(NODE), Dir8.SOUTH, curve);
+        helper.assertTrue(turnout != null && (curve.equals(turnout.left().curve()) || curve.equals(turnout.right().curve())),
+                Component.literal("the planned curve makes a turnout"));
+        helper.succeed();
+    }
+
     // Two curves leaving an end with no straight line on: a wye, with no straight blocks to cover.
     static void wye(GameTestHelper helper) {
         layout(helper, false);

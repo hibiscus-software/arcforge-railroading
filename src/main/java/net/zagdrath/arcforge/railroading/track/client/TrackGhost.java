@@ -43,6 +43,7 @@ import net.zagdrath.arcforge.railroading.track.TrackPaving;
 import net.zagdrath.arcforge.railroading.track.TrackPlacement;
 import net.zagdrath.arcforge.railroading.track.TrackSelection;
 import net.zagdrath.arcforge.railroading.track.TrackSettings;
+import net.zagdrath.arcforge.railroading.track.TrackTurnouts;
 import net.zagdrath.arcforge.railroading.track.TrackTargeting;
 import net.zagdrath.arcforge.railroading.track.geom.CurveFit;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
@@ -202,10 +203,20 @@ public final class TrackGhost {
             case TrackPlacement.Build build -> {
                 TrackConnection connection = build.connection();
                 if (connection != null) {
-                    TrackMesher.Spec spec = TrackRenderGeometry.connection(connection);
-                    TrackRenderGeometry.Surroundings surroundings = TrackRenderGeometry.surroundings(level, connection, spec);
-                    boolean[] hidden = surroundings.hiddenTies();
-                    meshes.add(TrackMesher.mesh(spec, origin, k -> !hidden[k], surroundings.others()));
+                    // The turnouts it would make at its ends, and the curve beyond them.
+                    TrackTurnouts.Turnout atA = TrackTurnouts.at(level, connection.a(), connection.aDir(), connection);
+                    TrackTurnouts.Turnout atB = TrackTurnouts.at(level, connection.b(), connection.bDir().opposite(), connection);
+                    for (TrackTurnouts.Turnout turnout : new TrackTurnouts.Turnout[] {atA, atB}) {
+                        if (turnout != null) {
+                            meshes.add(TurnoutMesher.mesh(TrackRenderGeometry.turnout(turnout), origin));
+                        }
+                    }
+                    TrackMesher.Spec spec = TrackRenderGeometry.connection(connection, atA == null ? 0 : atA.length(), atB == null ? 0 : atB.length());
+                    if (spec != null) {
+                        TrackRenderGeometry.Surroundings surroundings = TrackRenderGeometry.surroundings(level, connection, spec);
+                        boolean[] hidden = surroundings.hiddenTies();
+                        meshes.add(TrackMesher.mesh(spec, origin, k -> !hidden[k], surroundings.others()));
+                    }
                 }
                 build.blocks().forEach(block -> meshes.add(TrackMesher.mesh(TrackRenderGeometry.block(block.pos(), block.shape()), origin)));
                 List<BlockPos> paving = build.paving() == null ? List.of() : build.paving().positions();

@@ -55,6 +55,12 @@ public final class TrackRenderGeometry {
         return trimmed(connection, fromA, fromB);
     }
 
+    // A connection less fromA blocks at its a end and fromB at its b end (where turnouts draw it), or null when that
+    // leaves nothing.
+    public static TrackMesher.@Nullable Spec connection(TrackConnection connection, double fromA, double fromB) {
+        return fromA + fromB >= connection.path().length() - 1e-3 ? null : trimmed(connection, fromA, fromB);
+    }
+
     private static TrackMesher.Spec trimmed(TrackConnection connection, double fromA, double fromB) {
         BezierPath path = connection.path();
         double length = path.length(), start = fromA, end = length - fromB;

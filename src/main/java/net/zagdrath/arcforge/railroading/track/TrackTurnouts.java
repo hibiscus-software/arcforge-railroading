@@ -62,13 +62,23 @@ public final class TrackTurnouts {
 
     // The turnout at the end of the node at pos facing dir, or null when that end doesn't split exactly two ways.
     public static @Nullable Turnout at(BlockGetter level, BlockPos pos, Dir8 dir) {
+        return at(level, pos, dir, null);
+    }
+
+    // The same with a curve not built yet counted in too (when it leaves that end), for the ghost of a build: the
+    // turnout it would make. The node may not be built yet either.
+    public static @Nullable Turnout at(BlockGetter level, BlockPos pos, Dir8 dir, @Nullable TrackConnection planned) {
         TrackShape shape = TrackNodes.shapeAt(level, pos);
-        if (shape == null || TrackShape.of(dir) != shape || TrackNodes.isCrossing(level, pos)
-                || !(TrackNodes.nodeAt(level, pos) instanceof TrackBlockEntity node)) {
+        TrackBlockEntity node = TrackNodes.nodeAt(level, pos);
+        if (TrackNodes.isCrossing(level, pos) || shape != null && TrackShape.of(dir) != shape || node == null && planned == null) {
             return null;
         }
+        List<TrackConnection> curves = new ArrayList<>(node == null ? List.of() : node.connections(node.endFacing(dir)));
+        if (planned != null && (planned.a().equals(pos) || planned.b().equals(pos)) && planned.leavingDir(pos) == dir && !curves.contains(planned)) {
+            curves.add(planned);
+        }
         List<Route> routes = new ArrayList<>();
-        for (TrackConnection curve : node.connections(node.endFacing(dir))) {
+        for (TrackConnection curve : curves) {
             routes.add(new Route(curve.a().equals(pos) ? curve.path() : new ReversedPath(curve.path()), curve));
         }
         if (routes.isEmpty()) {
@@ -105,7 +115,7 @@ public final class TrackTurnouts {
             blocks = Math.min(available, (int) Math.ceil(length / step - 1e-9));
             length = Math.min(blocks * step, limit);
         }
-        TrackBlockEntity.SwitchSet set = node.switchAt(node.endFacing(dir));
+        TrackBlockEntity.SwitchSet set = node == null ? null : node.switchAt(node.endFacing(dir));
         boolean leftSet = set != null && takes(set, leftRoute, pos) ? true : set != null && takes(set, rightRoute, pos) ? false : !rightRoute.straight();
         return new Turnout(pos.immutable(), dir, toe, leftRoute, rightRoute, length, blocks, leftSet);
     }
