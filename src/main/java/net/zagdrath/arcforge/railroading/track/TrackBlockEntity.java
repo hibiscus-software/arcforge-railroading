@@ -88,9 +88,13 @@ public class TrackBlockEntity extends BlockEntity {
         return switches.get(end);
     }
 
+    // Only the setting changes, so only the clients need telling (the track graph is set by whoever throws it).
     public void setSwitch(NodeEnd end, SwitchSet set) {
         switches.put(end, set);
-        sync();
+        setChanged();
+        if (level != null && !level.isClientSide()) {
+            level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        }
     }
 
     public @Nullable BlockPos standAt(@Nullable NodeEnd end) {

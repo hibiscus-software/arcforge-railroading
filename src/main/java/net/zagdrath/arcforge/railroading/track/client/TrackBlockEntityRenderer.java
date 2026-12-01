@@ -103,6 +103,9 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
             for (TrackCrossings.Crossing crossing : parts.crossings) {
                 meshes.add(TurnoutMesher.mesh(TrackRenderGeometry.crossing(crossing), origin));
             }
+            for (TrackRenderGeometry.CurveCross cross : parts.curveCrossings) {
+                meshes.add(TurnoutMesher.mesh(TrackRenderGeometry.curveCrossing(cross), origin));
+            }
             return new Cached(meshes.isEmpty() ? null : TrackMesher.Mesh.concat(meshes), parts);
         }
     }
@@ -119,6 +122,8 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
 
     // How long a switch takes to throw, in ticks.
     private static final double THROW_TICKS = 10;
+    // How many in-between positions a throw shows.
+    private static final int THROW_STEPS = 5;
 
     private static final class CachedTurnout {
         final List<TurnoutKey> key;
@@ -139,18 +144,27 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
             this.mesh = mesh;
             this.lights = new int[mesh.lightPoints().length];
             this.switches = switches;
+            // The steps have the same ties (only blades move), so the same lights.
             this.from = from;
             this.start = start;
         }
 
-        // The mesh to draw now: while the switches are being thrown, their blades part way, eased in and out.
+        // The throw's steps, meshed as they're first shown.
+        final TrackMesher.Mesh[] steps = new TrackMesher.Mesh[THROW_STEPS];
+
+        // The mesh to draw now: while the switches are being thrown, their blades part way, eased in and out, in
+        // THROW_STEPS steps.
         TrackMesher.Mesh meshAt(double now, Vec3d origin) {
             double t = from == null ? 1 : (now - start) / THROW_TICKS;
             if (t >= 1 || t < 0) {
                 return mesh;
             }
-            double eased = t * t * (3 - 2 * t);
-            return TurnoutMesher.mesh(spec.moving(from, eased), origin);
+            int step = Math.min(THROW_STEPS - 1, (int) (t * THROW_STEPS));
+            if (steps[step] == null) {
+                double at = (step + 1.0) / (THROW_STEPS + 1);
+                steps[step] = TurnoutMesher.mesh(spec.moving(from, at * at * (3 - 2 * at)), origin);
+            }
+            return steps[step];
         }
     }
 

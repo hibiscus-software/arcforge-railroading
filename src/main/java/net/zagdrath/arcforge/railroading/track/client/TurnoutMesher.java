@@ -38,9 +38,9 @@ public final class TurnoutMesher {
     // The gap a wheel's flange runs in, between a rail and the wing or guard rail beside it, px.
     private static final double FLANGEWAY = 1.5;
     // A blade's tip, px: a knife edge against the stock rail, thickening evenly to a whole head at its heel.
-    private static final double TIP = 0.15;
+    private static final double TIP = 0.8;
     // How far an open blade's tip stands off its stock rail, px; it closes up towards the heel, where it pivots.
-    static final double OPEN = 3.0;
+    static final double OPEN = 5.0;
     // How sharply wing rails bend in towards the vee: the width of their knee, px.
     private static final double KNEE = 2.0;
     // Wing rails run this far past the crossing, guard rails this long, both flaring by FLARE px over their last
@@ -61,8 +61,12 @@ public final class TurnoutMesher {
     private static final double STAND_TIE_PAST = 7;
     private static final double STAND_CRANK = SwitchStandMesher.CRANK;
     private static final double ROD_BOTTOM = 0.5, ROD_TOP = 1.9, ROD_HALF = 0.7;
-    // How far a diamond's guard rails run past the crossings at either end, blocks.
-    private static final double DIAMOND_GUARD = 0.3;
+    // How far in from the crossings at either end a diamond's guard rails stop, blocks: they run between them, inside the
+    // other track, with no stubs outside it.
+    private static final double DIAMOND_GUARD = 0.2;
+    // A crossing casting's floor round each steep crossing: how far it reaches either side of each rail, and its top
+    // (below the rail heads, so the flangeways read as grooves in it), px.
+    private static final double CASTING = HEAD + FLANGEWAY + 0.5, CASTING_TOP = 3.4;
 
     private TurnoutMesher() {}
 
@@ -118,16 +122,24 @@ public final class TurnoutMesher {
     // The same with a stand beside it.
     public static Spec turnout(List<TrackPath> routes, double length, double first, double pitch, TrackPath reference, int set,
             @Nullable Vec3d stand) {
+        return turnout(routes, length, length, first, pitch, reference, set, stand);
+    }
+
+    // The same with its reference route (the straight one, when it has one) running on to reach, past where the others
+    // stop.
+    public static Spec turnout(List<TrackPath> routes, double length, double reach, double first, double pitch, TrackPath reference, int set,
+            @Nullable Vec3d stand) {
         List<Track> tracks = new ArrayList<>();
         List<Integer> indices = new ArrayList<>();
         List<Boolean> starts = new ArrayList<>();
         for (int k = 0; k < routes.size(); k++) {
-            tracks.add(new Track(routes.get(k), 0, Math.min(length, routes.get(k).length())));
+            double to = routes.get(k) == reference ? reach : length;
+            tracks.add(new Track(routes.get(k), 0, Math.min(to, routes.get(k).length())));
             indices.add(k);
             starts.add(true);
         }
         List<Timber> timbers = new ArrayList<>();
-        for (double at = first; at <= length - 2 * PX; at += pitch) {
+        for (double at = first; at <= Math.max(length, reach) - 2 * PX; at += pitch) {
             timbers.add(new Timber(reference.positionAt(at), reference.tangentAt(at)));
         }
         return new Spec(tracks, List.of(new Toe(indices, starts, set, stand)), timbers);
@@ -162,6 +174,10 @@ public final class TurnoutMesher {
         // The blade at each end (0 its from end, 1 its to end), or null, and the toe (by index) it's at.
         final Blade[] blades = new Blade[2];
         final int[] bladeToe = {-1, -1};
+        // Where each blade's heel is (heel), once worked out; it doesn't move with the switch.
+        final int[] heels = {-1, -1};
+        // Its lines by where they are (cells half a block square), so offsets only look at those nearby.
+        private java.util.HashMap<Long, List<TrackMesher.RailLine>> cells;
         final List<Frog> frogs = new ArrayList<>();
         // Its diamond guard rails (see diamondGuards), and their lines.
         final List<List<TrackMesher.RailPoint>> guards = new ArrayList<>();
@@ -191,9 +207,35 @@ public final class TurnoutMesher {
             return centres.length - 1;
         }
 
-        // How far across point i the other rail runs (px, to the right), or NaN when it's not alongside within range.
+        // How far across point i the other rail runs (px, to the right), or NaN when it's not alongside within range (at
+        // most 24 px, which the nearby cells cover).
         double offset(int i, Rail other, double range) {
-            return TrackMesher.lateral(centres[i], dirs[i], other.lines, range);
+            return TrackMesher.lateral(centres[i], dirs[i], other.near(centres[i]), range);
+        }
+
+        List<TrackMesher.RailLine> near(Vec3d p) {
+            if (cells == null) {
+                cells = new java.util.HashMap<>();
+                for (TrackMesher.RailLine line : lines) {
+                    Vec3d m = line.from().lerp(line.to(), 0.5);
+                    cells.computeIfAbsent(cell((int) Math.floor(m.x() * 2), (int) Math.floor(m.z() * 2)), k -> new ArrayList<>()).add(line);
+                }
+            }
+            List<TrackMesher.RailLine> found = new ArrayList<>();
+            int cx = (int) Math.floor(p.x() * 2), cz = (int) Math.floor(p.z() * 2);
+            for (int dx = -2; dx <= 2; dx++) {
+                for (int dz = -2; dz <= 2; dz++) {
+                    List<TrackMesher.RailLine> list = cells.get(cell(cx + dx, cz + dz));
+                    if (list != null) {
+                        found.addAll(list);
+                    }
+                }
+            }
+            return found;
+        }
+
+        private static long cell(int x, int z) {
+            return (long) x << 32 ^ (z & 0xFFFFFFFFL);
         }
     }
 
@@ -222,6 +264,39 @@ public final class TurnoutMesher {
 
     // A laid piece's head, for cutting back later ones: a straight bit of its middle, and half its width (px).
     private record Laid(Vec3d from, Vec3d to, double half) {}
+
+    // The laid pieces' segments by where they are (cells half a block square), so a point is only checked against those
+    // near it.
+    private static final class LaidIndex {
+        private final java.util.HashMap<Long, List<Laid>> cells = new java.util.HashMap<>();
+
+        private static long key(int x, int z) {
+            return (long) x << 32 ^ (z & 0xFFFFFFFFL);
+        }
+
+        void add(Laid laid) {
+            Vec3d m = laid.from().lerp(laid.to(), 0.5);
+            cells.computeIfAbsent(key((int) Math.floor(m.x() * 2), (int) Math.floor(m.z() * 2)), k -> new ArrayList<>()).add(laid);
+        }
+
+        boolean isEmpty() {
+            return cells.isEmpty();
+        }
+
+        List<Laid> near(Vec3d p) {
+            List<Laid> found = new ArrayList<>();
+            int cx = (int) Math.floor(p.x() * 2), cz = (int) Math.floor(p.z() * 2);
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    List<Laid> list = cells.get(key(cx + dx, cz + dz));
+                    if (list != null) {
+                        found.addAll(list);
+                    }
+                }
+            }
+            return found;
+        }
+    }
 
     public static TrackMesher.Mesh mesh(Spec spec, Vec3d origin) {
         TrackMesher.Builder builder = new TrackMesher.Builder(origin);
@@ -331,7 +406,7 @@ public final class TurnoutMesher {
 
         // Laid in order, each cut back from those before.
         pieces.sort(Comparator.comparingInt(Piece::order));
-        List<Laid> laid = new ArrayList<>();
+        LaidIndex laid = new LaidIndex();
         // What the plates go under: the rails as laid, except the blades, which slide over plates fixed to the timbers
         // (slide chairs) that reach from closed to open, wherever the switch is.
         List<Laid> fixed = new ArrayList<>();
@@ -370,6 +445,29 @@ public final class TurnoutMesher {
                         TrackMesher.RailPoint a = blade(rail, i, at, (double) k / heel), b = blade(rail, j, at, (double) (k + 1) / heel);
                         fixed.add(new Laid(middle(a), middle(b), HEAD));
                     }
+                }
+            }
+        }
+        // A casting's floor round each steep crossing of two tracks' rails, so the flangeways are grooves, not holes.
+        for (int i = 0; i < rails.size(); i++) {
+            Rail rail = rails.get(i);
+            for (int j = i + 1; j < rails.size(); j++) {
+                Rail other = rails.get(j);
+                if (other.track == rail.track) {
+                    continue;
+                }
+                for (int k = 0; k < rail.last(); k++) {
+                    double at = steepCrossing(rail, k, other);
+                    if (Double.isNaN(at)) {
+                        continue;
+                    }
+                    double u = (at - rail.s[k]) / (rail.s[k + 1] - rail.s[k]);
+                    Vec3d p = rail.centres[k].lerp(rail.centres[k + 1], u), dir = rail.dirs[k];
+                    Vec3d otherDir = other.dirs[nearestIndex(other, p)];
+                    Vec3d f = new Vec3d(dir.x(), 0, dir.z()).normalize(), g = new Vec3d(otherDir.x(), 0, otherDir.z()).normalize();
+                    double sin = Math.max(0.5, Math.abs(f.x() * g.z() - f.z() * g.x()));
+                    builder.box(TrackMesher.Frame.at(p, dir), -CASTING, CASTING, 1, CASTING_TOP, -CASTING / sin, CASTING / sin, TrackMesher.Texture.RAIL,
+                            TrackMesher.Texture.RAIL, rail.lights[k]);
                 }
             }
         }
@@ -652,7 +750,10 @@ public final class TurnoutMesher {
             if (!both) {
                 continue;
             }
-            double from = Math.max(rail.s[0], first - DIAMOND_GUARD), to = Math.min(rail.s[rail.last()], last + DIAMOND_GUARD);
+            double from = Math.max(rail.s[0], first + DIAMOND_GUARD), to = Math.min(rail.s[rail.last()], last - DIAMOND_GUARD);
+            if (to - from < GUARD / 2) {
+                continue;
+            }
             int inward = -rail.side;
             List<TrackMesher.RailPoint> points = new ArrayList<>();
             Vec3d previous = null;
@@ -790,6 +891,13 @@ public final class TurnoutMesher {
     // Where a rail's blade at one end (0 its from end, 1 its to end) has its heel: how many points from that end it is
     // clear of its stock rail. 0 when there's no blade there.
     private static int heel(Rail rail, int end) {
+        if (rail.heels[end] < 0) {
+            rail.heels[end] = findHeel(rail, end);
+        }
+        return rail.heels[end];
+    }
+
+    private static int findHeel(Rail rail, int end) {
         Blade blade = rail.blades[end];
         int n = rail.last();
         if (blade == null) {
@@ -815,7 +923,7 @@ public final class TurnoutMesher {
     private static TrackMesher.RailPoint blade(Rail rail, int i, Blade blade, double fraction) {
         double toStock = rail.offset(i, blade.stock(), 24);
         int stockSide = blade.stockSide();
-        double width = TIP + (2 * HEAD - TIP) * fraction, gap = OPEN * (1 - blade.closure()) * (1 - fraction);
+        double width = TIP + (2 * HEAD - TIP) * Math.sqrt(fraction), gap = OPEN * (1 - blade.closure()) * (1 - fraction);
         double face = Double.isNaN(toStock) ? stockSide * -HEAD : toStock - stockSide * HEAD;
         double lo, hi;
         if (stockSide < 0) {
@@ -893,14 +1001,14 @@ public final class TurnoutMesher {
 
     // A point cut back from the pieces laid before it where they'd overlap: by each one alongside it, on the side that
     // leaves more of it. Gone when nothing's left.
-    private static TrackMesher.RailPoint clip(TrackMesher.RailPoint point, List<Laid> laid) {
+    private static TrackMesher.RailPoint clip(TrackMesher.RailPoint point, LaidIndex laid) {
         if (!point.present() || laid.isEmpty()) {
             return point;
         }
         Vec3d f = point.dir().normalize(), side = TrackMesher.across(f);
         Vec3d middle = middle(point);
         double lo = point.lo(), hi = point.hi();
-        for (Laid other : laid) {
+        for (Laid other : laid.near(middle)) {
             Vec3d along = other.to().subtract(other.from());
             double length = along.length();
             if (length < 1e-9) {

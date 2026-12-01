@@ -46,5 +46,6 @@
   "message.arcforge_railroading.track.stand.has_stand": "That switch already has a stand",
   "message.arcforge_railroading.track.stand.first": "Click a switch's track first",
   "message.arcforge_railroading.track.stand.line": "A stand goes beside the switch's points, in line with them, 2 to 4 blocks out from the track",
-  "message.arcforge_railroading.track.stand.gone": "The switch is gone"
+  "message.arcforge_railroading.track.stand.gone": "The switch is gone",
+  "message.arcforge_railroading.track.stand.use": "This switch has a stand: throw it there"
 }

@@ -34,15 +34,20 @@ public final class TrackCrossings {
     // within reach of each other.
     private static final double REACH = 2 * GAUGE + 10 / 16.0;
     // How finely a curve is sampled, blocks.
-    private static final double STEP = 1 / 16.0;
+    private static final double STEP = 1 / 8.0;
     // A curve crossing a line nearer its own ends than this isn't a crossing: it's joining or leaving the line there.
     private static final double END_MARGIN = 1.0;
+    // Crossings whose stretches of the curve come closer than this (blocks) are built as one piece.
+    private static final double MERGE = 0.5;
 
     private TrackCrossings() {}
 
-    // A crossing: the curve, the line it crosses and that line's blocks in the piece (in order along its positive
-    // direction), and the stretch of the curve in it.
-    public record Crossing(TrackConnection curve, TrackShape line, List<BlockPos> blocks, double from, double to) {}
+    // A line a curve crosses, and that line's blocks in the piece (in order along its positive direction).
+    public record Stretch(TrackShape line, List<BlockPos> blocks) {}
+
+    // A crossing: the curve, the lines it crosses there (more than one where it crosses lines close together, which are
+    // built as one piece), and the stretch of the curve in it.
+    public record Crossing(TrackConnection curve, List<Stretch> lines, double from, double to) {}
 
     private record LineKey(TrackShape shape, int across, int y) {}
 
@@ -98,7 +103,20 @@ public final class TrackCrossings {
                 }
             }
         }
-        return crossings;
+        // Crossings whose stretches of the curve meet are one piece.
+        crossings.sort(Comparator.comparingDouble(Crossing::from));
+        List<Crossing> merged = new ArrayList<>();
+        for (Crossing crossing : crossings) {
+            Crossing last = merged.isEmpty() ? null : merged.getLast();
+            if (last != null && crossing.from() <= last.to() + MERGE) {
+                List<Stretch> joined = new ArrayList<>(last.lines());
+                joined.addAll(crossing.lines());
+                merged.set(merged.size() - 1, new Crossing(curve, List.copyOf(joined), last.from(), Math.max(last.to(), crossing.to())));
+            } else {
+                merged.add(crossing);
+            }
+        }
+        return merged;
     }
 
     private static Crossing crossing(BlockGetter level, TrackConnection curve, TrackShape line, List<Hit> hits, double length, double fromA,
@@ -138,7 +156,7 @@ public final class TrackCrossings {
             }
             blocks.add(pos);
             if (pos.equals(last)) {
-                return new Crossing(curve, line, List.copyOf(blocks), from, to);
+                return new Crossing(curve, List.of(new Stretch(line, List.copyOf(blocks))), from, to);
             }
             pos = TrackNodes.step(pos, dir, 1);
         }
@@ -156,10 +174,12 @@ public final class TrackCrossings {
         Set<BlockPos> onLine = new HashSet<>(blocks);
         for (TrackConnection curve : curvesNear(level, box)) {
             for (Crossing crossing : of(level, curve)) {
-                if (crossing.line() == line) {
-                    for (BlockPos pos : crossing.blocks()) {
-                        if (onLine.contains(pos)) {
-                            covered.add(pos);
+                for (Stretch stretch : crossing.lines()) {
+                    if (stretch.line() == line) {
+                        for (BlockPos pos : stretch.blocks()) {
+                            if (onLine.contains(pos)) {
+                                covered.add(pos);
+                            }
                         }
                     }
                 }

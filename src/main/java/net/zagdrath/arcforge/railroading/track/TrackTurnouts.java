@@ -58,6 +58,12 @@ public final class TrackTurnouts {
     // index). Unset, it's set for the straight route, or if there's none the leftmost.
     // Its stand, if it has one, is at stand.
     public record Turnout(BlockPos node, Dir8 dir, Vec3d toe, List<Route> routes, double length, int blocks, int setIndex, @Nullable BlockPos stand) {
+        // How far its straight route runs in it: to the end of the last block it covers, which may be past where its
+        // curves stop (when they're shared with a turnout at their far end), so no block it covers goes undrawn.
+        public double reach() {
+            return Math.max(length, blocks * dir.stepLength());
+        }
+
         public Route left() {
             return routes.getFirst();
         }
@@ -120,7 +126,8 @@ public final class TrackTurnouts {
         routes.sort(Comparator.comparingDouble(route -> route.path().positionAt(route.path().length()).subtract(toe).dot(right)));
         // A turnout takes at most half of each curve: the other half may be a turnout's at its far end (a crossover
         // between two lines close together, where the routes never get 3 blocks apart before the next line).
-        double limit = routes.stream().mapToDouble(route -> route.straight() ? route.path().length() : route.path().length() / 2).min().orElse(0);
+        double limit = routes.stream().mapToDouble(route -> route.straight() || !splitsAtFarEnd(level, route.curve()
+                , pos) ? route.path().length() : route.path().length() / 2).min().orElse(0);
         double length = limit;
         for (double s = 0; s <= limit; s += STEP) {
             boolean apart = true;
@@ -138,6 +145,7 @@ public final class TrackTurnouts {
             double step = dir.stepLength();
             int available = (int) Math.round(straightLength / step);
             blocks = Math.min(available, (int) Math.ceil(length / step - 1e-9));
+            // The curves stop at the limit; the straight route carries on to the end of its last block (Turnout.reach).
             length = Math.min(blocks * step, limit);
         }
         TrackBlockEntity.SwitchSet set = node == null ? null : node.switchAt(node.endFacing(dir));
@@ -152,6 +160,18 @@ public final class TrackTurnouts {
         }
         BlockPos stand = node == null ? null : node.standAt(node.endFacing(dir));
         return new Turnout(pos.immutable(), dir, toe, List.copyOf(routes), length, blocks, setIndex, stand);
+    }
+
+    // Whether a curve's other end from node is a junction too (more curves leave it that way, or the straight line
+    // carries on there), so a turnout there may take the other half of it.
+    private static boolean splitsAtFarEnd(BlockGetter level, TrackConnection curve, BlockPos node) {
+        BlockPos far = curve.other(node);
+        Dir8 dir = curve.leavingDir(far);
+        TrackBlockEntity entity = TrackNodes.nodeAt(level, far);
+        if (entity != null && entity.endFacing(dir) != null && entity.connections(entity.endFacing(dir)).size() > 1) {
+            return true;
+        }
+        return TrackPaths.straight(level, far, dir).length() > 1e-6;
     }
 
     // Whether a switch setting names this route.

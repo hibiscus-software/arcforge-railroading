@@ -14,8 +14,8 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 //   where they cross;
 // - standing on them, a round cast pedestal (the gearbox), flared at its foot, with a stepped cap and the collar the
 //   spindle comes out of;
-// - on its outer side the lever's round hub; the yellow hand lever, one bent frame (a straight bar with a hand hold loop
-//   off it), swings over through a half circle in the plane along the track to throw the switch, and rests on a keeper
+// - on its outer side the lever's round hub; the yellow hand lever, one bent frame (a triangle: the bar, a crossbar at
+//   its end to hold, and a brace back to the hub), swings over through a half circle in the plane along the track to throw the switch, and rests on a keeper
 //   post on a flange at either end of its swing;
 // - on its inner side the crank, with the clevis pin the throw rod hangs on;
 // - up the spindle, the target: two discs crossed at right angles (a + seen from above), green one and red the other, so
@@ -112,11 +112,12 @@ public final class SwitchStandMesher {
         Vec3d along = z.scale(-Math.cos(angle)).add(y.scale(Math.sin(angle)));
         Vec3d up = z.scale(Math.sin(angle)).add(y.scale(Math.cos(angle)));
         Vec3d pivot = frame.point(PIVOT_X + 1.2, PIVOT_Y, 0);
-        // Its eye round the pin, then the frame: the bar out from the eye, and the hand hold off its far half, out from the
-        // stand, closing back to the bar near the eye.
+        // Its eye round the pin, then the frame, a triangle: the bar out from the eye, a short crossbar across its end (the
+        // hand hold), and a straight brace back to the eye.
         cylinder(builder, frame.point(PIVOT_X, PIVOT_Y, 0), x, y, z.scale(-1), 1.3, 1.6, 12, TrackMesher.Texture.PAINT_YELLOW);
         Vec3d outward = x;
-        double[][] path = {{0, 0.4}, {0, LEVER}, {5.2, LEVER - 2.4}, {5.2, 6.0}};
+        // (Its corner at the eye is cut short, a flat inside the eye, so it doesn't come to a needle there.)
+        double[][] path = {{0, 0.4}, {0, LEVER}, {4.8, LEVER}, {1.2, 0.4}};
         Vec3d[] points = new Vec3d[path.length];
         for (int k = 0; k < path.length; k++) {
             points[k] = pivot.add(outward.scale(path[k][0] * PX)).add(along.scale(path[k][1] * PX));

@@ -156,6 +156,11 @@ public class TrackBlock extends BaseEntityBlock implements SimpleWaterloggedBloc
         if (!player.mayBuild() || !level.mayInteract(player, pos)) {
             return InteractionResult.PASS;
         }
+        TrackTurnouts.Turnout clicked = TrackTurnouts.clicked(level, pos, TrackNodes.toVec3d(hit.getLocation()));
+        if (clicked != null && clicked.stand() != null && level.getBlockEntity(clicked.stand()) instanceof SwitchStandBlockEntity) {
+            player.sendOverlayMessage(TrackMessages.message("stand.use"));
+            return InteractionResult.FAIL;
+        }
         String set = TrackTurnouts.flip(serverLevel, pos, TrackNodes.toVec3d(hit.getLocation()));
         if (set == null) {
             return InteractionResult.PASS;

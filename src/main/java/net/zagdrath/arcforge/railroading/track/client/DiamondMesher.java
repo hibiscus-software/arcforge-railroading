@@ -20,9 +20,6 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // whole square; where the rails meet, solid, the first line running through and each slotted a flangeway wide for the
 // other's flanges; and guard rails a flangeway inside each running rail through the square.
 public final class DiamondMesher {
-    // How far across a diamond's ties look for rails to carry: their own line's, and its guard rails.
-    private static final double TIE_REACH = 1.5;
-
     private DiamondMesher() {}
 
     // The crossing at pos: its first line (the one it was laid as) and second, and how many blocks of each line it
@@ -36,14 +33,20 @@ public final class DiamondMesher {
     // The diamond as a piece: the two lines' stretches (the first ranked first, so it runs through), and the first line's
     // ties block by block as its straight models lay them.
     static TurnoutMesher.Spec pieceSpec(Spec spec) {
-        List<TurnoutMesher.Track> tracks = List.of(track(spec.pos(), spec.first(), spec.firstBack(), spec.firstAhead()),
-                track(spec.pos(), spec.second(), spec.secondBack(), spec.secondAhead()));
-        List<TurnoutMesher.Timber> timbers = new ArrayList<>();
-        Dir8 first = spec.first().positive();
-        for (int k = -spec.firstBack(); k <= spec.firstAhead(); k++) {
-            timbers.addAll(ties(TrackNodes.step(spec.pos(), first, k), spec.first(), TIE_REACH));
+        Dir8 first = spec.first().positive(), second = spec.second().positive();
+        TrackRenderGeometry.Through through = new TrackRenderGeometry.Through(track(spec.pos(), spec.first(), spec.firstBack(), spec.firstAhead()), reach -> {
+            List<TurnoutMesher.Timber> ties = new ArrayList<>();
+            for (int k = -spec.firstBack(); k <= spec.firstAhead(); k++) {
+                ties.addAll(ties(TrackNodes.step(spec.pos(), first, k), spec.first(), reach));
+            }
+            return ties;
+        });
+        // The second line keeps its own ties where they clear the first's: out past the square.
+        List<TurnoutMesher.Timber> secondTies = new ArrayList<>();
+        for (int k = -spec.secondBack(); k <= spec.secondAhead(); k++) {
+            secondTies.addAll(ties(TrackNodes.step(spec.pos(), second, k), spec.second(), 1.2));
         }
-        return new TurnoutMesher.Spec(tracks, List.of(), timbers);
+        return TrackRenderGeometry.crossPiece(List.of(through), track(spec.pos(), spec.second(), spec.secondBack(), spec.secondAhead()), secondTies);
     }
 
     // A line's stretch over the blocks drawn, from back's far edge to ahead's.

@@ -212,8 +212,8 @@ final class TurnoutGameTests {
         List<TrackCrossings.Crossing> crossings = TrackCrossings.of(level, curve);
         helper.assertValueEqual(crossings.size(), 1, Component.literal("one crossing"));
         TrackCrossings.Crossing crossing = crossings.getFirst();
-        helper.assertValueEqual(crossing.line(), TrackShape.NORTH_SOUTH, Component.literal("of the line"));
-        for (BlockPos pos : crossing.blocks()) {
+        helper.assertValueEqual(crossing.lines().getFirst().line(), TrackShape.NORTH_SOUTH, Component.literal("of the line"));
+        for (BlockPos pos : crossing.lines().getFirst().blocks()) {
             helper.assertTrue(level.getBlockState(pos).getValue(TrackBlock.TURNOUT), Component.literal("given to the crossing: " + pos));
         }
         TrackRenderGeometry.CurveParts parts = TrackRenderGeometry.parts(level, curve);
@@ -223,7 +223,7 @@ final class TurnoutGameTests {
         helper.assertTrue(mesh.quadCount() > 0, Component.literal("meshed"));
         TrackMesherGameTests.assertWinding(helper, mesh);
         TrackBreaking.remove(level, curve, false);
-        for (BlockPos pos : crossing.blocks()) {
+        for (BlockPos pos : crossing.lines().getFirst().blocks()) {
             helper.assertFalse(level.getBlockState(pos).getValue(TrackBlock.TURNOUT), Component.literal("the line's own again: " + pos));
         }
         helper.succeed();
