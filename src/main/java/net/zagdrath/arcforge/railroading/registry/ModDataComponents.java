@@ -21,6 +21,10 @@ public final class ModDataComponents {
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<TrackSelection>> TRACK_SELECTION =
             DATA_COMPONENTS.registerComponentType("track_selection", b -> b.persistent(TrackSelection.CODEC).networkSynchronized(TrackSelection.STREAM_CODEC));
 
+    // The switch a switch stand item will be placed for.
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<TrackSelection>> SWITCH_SELECTION =
+            DATA_COMPONENTS.registerComponentType("switch_selection", b -> b.persistent(TrackSelection.CODEC).networkSynchronized(TrackSelection.STREAM_CODEC));
+
     private ModDataComponents() {}
 
     public static void register(IEventBus modEventBus) {

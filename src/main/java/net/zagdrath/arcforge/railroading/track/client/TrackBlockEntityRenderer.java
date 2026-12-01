@@ -55,7 +55,12 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
             TrackMesher.Texture.RAIL, ArcforgeRailroading.id("block/track/brown_concrete"),
             TrackMesher.Texture.RUNNING, ArcforgeRailroading.id("block/track/light_gray_concrete"),
             TrackMesher.Texture.PLATE, ArcforgeRailroading.id("block/track/gray_concrete"),
-            TrackMesher.Texture.TIE, ArcforgeRailroading.id("block/track/dark_oak_planks")));
+            TrackMesher.Texture.TIE, ArcforgeRailroading.id("block/track/dark_oak_planks"),
+            TrackMesher.Texture.IRON, ArcforgeRailroading.id("block/track/cast_iron"),
+            TrackMesher.Texture.STEEL, ArcforgeRailroading.id("block/track/steel"),
+            TrackMesher.Texture.PAINT_YELLOW, ArcforgeRailroading.id("block/track/yellow_paint"),
+            TrackMesher.Texture.PAINT_RED, ArcforgeRailroading.id("block/track/red_paint"),
+            TrackMesher.Texture.PAINT_GREEN, ArcforgeRailroading.id("block/track/green_paint")));
     // How often (ticks) a curve's light is sampled again.
     private static final int LIGHT_INTERVAL = 10;
     // Curves are up to 64 blocks long, and drawn from one end.
@@ -104,11 +109,11 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
 
     // A turnout's mesh (or that of the turnouts joined with it, TrackRenderGeometry.Complex), from its node's block
     // corner, keyed by each one's place, routes, length and setting.
-    private record TurnoutKey(BlockPos node, Dir8 dir, List<@Nullable TrackConnection> routes, double length, int set) {
+    private record TurnoutKey(BlockPos node, Dir8 dir, List<@Nullable TrackConnection> routes, double length, int set, @Nullable BlockPos stand) {
         static TurnoutKey of(TrackTurnouts.Turnout turnout) {
             List<@Nullable TrackConnection> curves = new ArrayList<>();
             turnout.routes().forEach(route -> curves.add(route.curve()));
-            return new TurnoutKey(turnout.node(), turnout.dir(), curves, turnout.length(), turnout.setIndex());
+            return new TurnoutKey(turnout.node(), turnout.dir(), curves, turnout.length(), turnout.setIndex(), turnout.stand());
         }
     }
 
@@ -166,7 +171,8 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
         }
         for (int k = 0; k < a.size(); k++) {
             TurnoutKey p = a.get(k), q = b.get(k);
-            if (!p.node().equals(q.node()) || p.dir() != q.dir() || !p.routes().equals(q.routes()) || p.length() != q.length()) {
+            if (!p.node().equals(q.node()) || p.dir() != q.dir() || !p.routes().equals(q.routes()) || p.length() != q.length()
+                    || !java.util.Objects.equals(p.stand(), q.stand())) {
                 return false;
             }
         }
@@ -322,7 +328,7 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
         });
     }
 
-    private static void emit(PoseStack.Pose pose, VertexConsumer buffer, Part part, TextureAtlasSprite[] sprites) {
+    static void emit(PoseStack.Pose pose, VertexConsumer buffer, Part part, TextureAtlasSprite[] sprites) {
         TrackMesher.Mesh mesh = part.mesh();
         float[] v = mesh.vertices();
         int quads = mesh.quadCount();

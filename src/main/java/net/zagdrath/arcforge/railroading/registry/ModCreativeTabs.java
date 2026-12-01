@@ -21,7 +21,10 @@ public final class ModCreativeTabs {
             () -> CreativeModeTab.builder()
                     .title(Component.translatable("itemGroup.arcforge_railroading"))
                     .icon(() -> ModItems.TRACK.get().getDefaultInstance())
-                    .displayItems((parameters, output) -> output.accept(ModItems.TRACK.get()))
+                    .displayItems((parameters, output) -> {
+                        output.accept(ModItems.TRACK.get());
+                        output.accept(ModItems.SWITCH_STAND.get());
+                    })
                     .build());
 
     private ModCreativeTabs() {}

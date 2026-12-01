@@ -1,5 +1,6 @@
 {
-  "values": [
-    "arcforge_railroading:track"
-  ]
+ "values": [
+  "arcforge_railroading:track",
+  "arcforge_railroading:switch_stand"
+ ]
 }

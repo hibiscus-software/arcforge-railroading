@@ -40,6 +40,8 @@ public class TrackBlockEntity extends BlockEntity {
     private @Nullable AABB renderBox;
     // What each end's switch is set for, where the end is a turnout (TrackTurnouts); an end not set takes the default.
     private final Map<NodeEnd, SwitchSet> switches = new EnumMap<>(NodeEnd.class);
+    // The switch stand (SwitchStandBlock) beside each end's points, if it has one.
+    private final Map<NodeEnd, BlockPos> stands = new EnumMap<>(NodeEnd.class);
     // The client renderer's meshes of the turnouts at this node's ends.
     private final Map<Dir8, Object> turnoutCache = new EnumMap<>(Dir8.class);
 
@@ -88,6 +90,19 @@ public class TrackBlockEntity extends BlockEntity {
 
     public void setSwitch(NodeEnd end, SwitchSet set) {
         switches.put(end, set);
+        sync();
+    }
+
+    public @Nullable BlockPos standAt(@Nullable NodeEnd end) {
+        return end == null ? null : stands.get(end);
+    }
+
+    public void setStand(NodeEnd end, @Nullable BlockPos stand) {
+        if (stand == null) {
+            stands.remove(end);
+        } else {
+            stands.put(end, stand.immutable());
+        }
         sync();
     }
 
@@ -174,6 +189,14 @@ public class TrackBlockEntity extends BlockEntity {
             ValueOutput.ValueOutputList list = output.childrenList("connections");
             connections.forEach(connection -> connection.save(list.addChild(), worldPosition));
         }
+        if (!stands.isEmpty()) {
+            ValueOutput.ValueOutputList list = output.childrenList("stands");
+            stands.forEach((end, stand) -> {
+                ValueOutput child = list.addChild();
+                child.putString("end", end.getSerializedName());
+                child.putLong("at", stand.subtract(worldPosition).asLong());
+            });
+        }
         if (!switches.isEmpty()) {
             ValueOutput.ValueOutputList list = output.childrenList("switches");
             switches.forEach((end, set) -> {
@@ -198,6 +221,11 @@ public class TrackBlockEntity extends BlockEntity {
         for (NodeEnd end : NodeEnd.values()) {
             input.child(end.getSerializedName()).ifPresent(child -> connections.add(TrackConnection.load(child, worldPosition)));
         }
+        stands.clear();
+        for (ValueInput child : input.childrenListOrEmpty("stands")) {
+            NodeEnd end = child.getStringOr("end", "").equals(NodeEnd.BACK.getSerializedName()) ? NodeEnd.BACK : NodeEnd.FRONT;
+            stands.put(end, BlockPos.of(child.getLongOr("at", 0)).offset(worldPosition));
+        }
         switches.clear();
         for (ValueInput child : input.childrenListOrEmpty("switches")) {
             NodeEnd end = child.getStringOr("end", "").equals(NodeEnd.BACK.getSerializedName()) ? NodeEnd.BACK : NodeEnd.FRONT;
@@ -217,8 +245,10 @@ public class TrackBlockEntity extends BlockEntity {
             return;
         }
         connections.replaceAll(connection -> connection.transformed(transform, worldPosition));
-        // Switch settings name nodes and ends that have moved; the copy starts with them at their defaults.
+        // Switch settings name nodes and ends that have moved; the copy starts with them at their defaults. Stands are
+        // their own blocks, and say which switch they throw themselves.
         switches.clear();
+        stands.clear();
         renderBox = null;
     }
 

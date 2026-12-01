@@ -65,7 +65,13 @@ public final class TrackMesher {
         RAIL,
         RUNNING,
         PLATE,
-        TIE
+        TIE,
+        // A switch stand's (SwitchStandMesher) and its throw rod.
+        IRON,
+        STEEL,
+        PAINT_YELLOW,
+        PAINT_RED,
+        PAINT_GREEN
     }
 
     // count ties, the first and last at these distances along the path, the rest evenly between.

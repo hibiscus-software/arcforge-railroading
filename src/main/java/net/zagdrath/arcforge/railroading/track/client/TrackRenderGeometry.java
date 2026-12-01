@@ -205,7 +205,22 @@ public final class TrackRenderGeometry {
         TrackPath reference = turnout.routes().stream().filter(TrackTurnouts.Route::straight).map(TrackTurnouts.Route::path).findFirst()
                 .orElse(TurnoutMesher.between(paths.getFirst(), paths.getLast()));
         double first = pitch(shape) - tieGap(shape, turnout.node(), turnout.dir());
-        return TurnoutMesher.turnout(paths, turnout.length(), first, pitch(shape), reference, turnout.setIndex());
+        return TurnoutMesher.turnout(paths, turnout.length(), first, pitch(shape), reference, turnout.setIndex(), standPoint(turnout));
+    }
+
+    // Where a turnout's stand is, as a point at its track's height (only how far across matters), or null.
+    private static @Nullable Vec3d standPoint(TrackTurnouts.Turnout turnout) {
+        BlockPos stand = turnout.stand();
+        if (stand == null) {
+            return null;
+        }
+        Vec3d anchor = TrackNodes.anchor(stand);
+        return new Vec3d(anchor.x(), turnout.toe().y(), anchor.z());
+    }
+
+    // Where a turnout's stand goes (TurnoutMesher.standPlace): the line square to its points through its head ties.
+    public static TurnoutMesher.@Nullable StandPlace standPlace(TrackTurnouts.Turnout turnout) {
+        return TurnoutMesher.standPlace(turnout(turnout), 0);
     }
 
     // Turnouts that run into each other, built as one piece: a crossover's two (the curve between them shared, each taking
@@ -362,7 +377,7 @@ public final class TrackRenderGeometry {
                 indices.add(trackOf[t][k]);
                 starts.add(fromStart[t][k]);
             }
-            toes.add(new TurnoutMesher.Toe(indices, starts, turnouts.get(t).setIndex()));
+            toes.add(new TurnoutMesher.Toe(indices, starts, turnouts.get(t).setIndex(), standPoint(turnouts.get(t))));
             for (TurnoutMesher.Timber timber : turnout(turnouts.get(t)).timbers()) {
                 boolean seen = false;
                 for (TurnoutMesher.Timber other : timbers) {

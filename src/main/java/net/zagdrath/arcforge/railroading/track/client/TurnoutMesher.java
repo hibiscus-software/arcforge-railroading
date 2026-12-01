@@ -11,6 +11,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
+
 import net.zagdrath.arcforge.railroading.track.geom.TrackPath;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
@@ -54,6 +56,11 @@ public final class TurnoutMesher {
     private static final double SCRAP = 3 * PX;
     // Frogs closer together than this along a rail (blocks) are laid as plain crossings.
     private static final double CROWD = 1.25;
+    // How far a stand's head ties reach past its middle, px; where the stand's crank is from its middle, towards the track;
+    // and the rods' height (from the ground) and half width, px.
+    private static final double STAND_TIE_PAST = 7;
+    private static final double STAND_CRANK = 4.5;
+    private static final double ROD_BOTTOM = 0.6, ROD_TOP = 2.2, ROD_HALF = 0.8;
     // How far a diamond's guard rails run past the crossings at either end, blocks.
     private static final double DIAMOND_GUARD = 0.3;
 
@@ -65,9 +72,15 @@ public final class TurnoutMesher {
     // A toe: the tracks that leave it together (by index), each from its from end (atStart) or its to end, and which of
     // them the switch is set for (by index into tracks). While the switch is being thrown, the route it's leaving (from)
     // and how far it's got (progress, 0 to 1): its blades move together, the closed ones opening as the others close.
-    public record Toe(List<Integer> tracks, List<Boolean> atStart, int set, int from, double progress) {
+    // A stand (SwitchStandMesher) that throws it is where stand is, beside it (or null): its two head ties reach out to
+    // carry it, and a throw rod runs from it to the blades between them.
+    public record Toe(List<Integer> tracks, List<Boolean> atStart, int set, int from, double progress, @Nullable Vec3d stand) {
         public Toe(List<Integer> tracks, List<Boolean> atStart, int set) {
-            this(tracks, atStart, set, set, 1);
+            this(tracks, atStart, set, set, 1, null);
+        }
+
+        public Toe(List<Integer> tracks, List<Boolean> atStart, int set, @Nullable Vec3d stand) {
+            this(tracks, atStart, set, set, 1, stand);
         }
 
         // How far route k's blades are closed against their stock rails, 0 to 1.
@@ -90,7 +103,7 @@ public final class TurnoutMesher {
             List<Toe> moving = new ArrayList<>();
             for (int k = 0; k < toes.size(); k++) {
                 Toe toe = toes.get(k);
-                moving.add(new Toe(toe.tracks(), toe.atStart(), toe.set(), k < from.length ? from[k] : toe.set(), progress));
+                moving.add(new Toe(toe.tracks(), toe.atStart(), toe.set(), k < from.length ? from[k] : toe.set(), progress, toe.stand()));
             }
             return new Spec(tracks, moving, timbers);
         }
@@ -99,6 +112,12 @@ public final class TurnoutMesher {
     // A single turnout: routes from its toe, left to right; how far along them it reaches; its timbers every pitch from
     // first along the reference route; and the route the switch is set for.
     public static Spec turnout(List<TrackPath> routes, double length, double first, double pitch, TrackPath reference, int set) {
+        return turnout(routes, length, first, pitch, reference, set, null);
+    }
+
+    // The same with a stand beside it.
+    public static Spec turnout(List<TrackPath> routes, double length, double first, double pitch, TrackPath reference, int set,
+            @Nullable Vec3d stand) {
         List<Track> tracks = new ArrayList<>();
         List<Integer> indices = new ArrayList<>();
         List<Boolean> starts = new ArrayList<>();
@@ -111,7 +130,7 @@ public final class TurnoutMesher {
         for (double at = first; at <= length - 2 * PX; at += pitch) {
             timbers.add(new Timber(reference.positionAt(at), reference.tangentAt(at)));
         }
-        return new Spec(tracks, List.of(new Toe(indices, starts, set)), timbers);
+        return new Spec(tracks, List.of(new Toe(indices, starts, set, stand)), timbers);
     }
 
     // The line halfway between two routes from the same toe, for a wye's timbers.
@@ -140,8 +159,9 @@ public final class TurnoutMesher {
         final Vec3d[] centres, dirs;
         final double[] s;
         final List<TrackMesher.RailLine> lines = new ArrayList<>();
-        // The blade at each end (0 its from end, 1 its to end), or null.
+        // The blade at each end (0 its from end, 1 its to end), or null, and the toe (by index) it's at.
         final Blade[] blades = new Blade[2];
+        final int[] bladeToe = {-1, -1};
         final List<Frog> frogs = new ArrayList<>();
         // Its diamond guard rails (see diamondGuards), and their lines.
         final List<List<TrackMesher.RailPoint>> guards = new ArrayList<>();
@@ -215,6 +235,10 @@ public final class TurnoutMesher {
         // rails are laid, under what's there.
         List<Vec3d> lightPoints = new ArrayList<>();
         double[][] timberSpans = new double[spec.timbers().size()][];
+        StandPlace[] places = new StandPlace[spec.toes().size()];
+        for (int t = 0; t < places.length; t++) {
+            places[t] = spec.toes().get(t).stand() == null ? null : standPlace(spec, t);
+        }
         for (int k = 0; k < spec.timbers().size(); k++) {
             Timber timber = spec.timbers().get(k);
             lightPoints.add(timber.at());
@@ -230,8 +254,16 @@ public final class TurnoutMesher {
                 continue;
             }
             timberSpans[k] = new double[] {lo, hi};
-            builder.box(TrackMesher.Frame.at(timber.at(), timber.dir()), lo - TIMBER_OVERHANG, hi + TIMBER_OVERHANG, 0, 1.9, -2, 2,
-                    TrackMesher.Texture.TIE, TrackMesher.Texture.TIE, k);
+            double from = lo - TIMBER_OVERHANG, to = hi + TIMBER_OVERHANG;
+            for (int t = 0; t < places.length; t++) {
+                if (places[t] != null && (places[t].ties()[0] == k || places[t].ties()[1] == k)) {
+                    Vec3d stand = spec.toes().get(t).stand();
+                    double out = stand.subtract(timber.at()).dot(TrackMesher.across(timber.dir())) / PX;
+                    from = Math.min(from, out - STAND_TIE_PAST);
+                    to = Math.max(to, out + STAND_TIE_PAST);
+                }
+            }
+            builder.box(TrackMesher.Frame.at(timber.at(), timber.dir()), from, to, 0, 1.9, -2, 2, TrackMesher.Texture.TIE, TrackMesher.Texture.TIE, k);
         }
         if (lightPoints.isEmpty()) {
             lightPoints.add(rails.getFirst().centres[0]);
@@ -244,8 +276,8 @@ public final class TurnoutMesher {
         }
 
         // The toes: stock rails outside, blades inside.
-        for (Toe toe : spec.toes()) {
-            assignBlades(spec, rails, toe);
+        for (int t = 0; t < spec.toes().size(); t++) {
+            assignBlades(spec, rails, spec.toes().get(t), t);
         }
         // The frogs: every shallow crossing between rails of different tracks.
         for (Rail rail : rails) {
@@ -341,6 +373,13 @@ public final class TurnoutMesher {
                 }
             }
         }
+        // The rods of each toe with a stand: a head rod across its blades, and the throw rod from it out to the stand, both
+        // moving with the blades.
+        for (int t = 0; t < places.length; t++) {
+            if (places[t] != null) {
+                rods(builder, rails, places[t], spec.toes().get(t).stand(), t);
+            }
+        }
         // Plates on each timber under the rails laid across it; side by side (a wing rail by its vee, a guard rail by its
         // running rail), one plate under both.
         for (int k = 0; k < spec.timbers().size(); k++) {
@@ -375,7 +414,7 @@ public final class TurnoutMesher {
 
     // The toe's routes left to right as seen leaving it; the outermost two's outer rails are its stock rails, and every
     // other rail leaving it lies against the stock rail on its side, as a blade.
-    private static void assignBlades(Spec spec, List<Rail> rails, Toe toe) {
+    private static void assignBlades(Spec spec, List<Rail> rails, Toe toe, int toeIndex) {
         int count = toe.tracks().size();
         List<Integer> order = new ArrayList<>();
         double[] side = new double[count];
@@ -399,10 +438,12 @@ public final class TurnoutMesher {
             if (k != leftmost) {
                 Rail blade = leavingRail(rails, toe, k, -1);
                 blade.blades[end] = new Blade(leftStock, start ? -1 : 1, closed);
+                blade.bladeToe[end] = toeIndex;
             }
             if (k != rightmost) {
                 Rail blade = leavingRail(rails, toe, k, 1);
                 blade.blades[end] = new Blade(rightStock, start ? 1 : -1, closed);
+                blade.bladeToe[end] = toeIndex;
             }
         }
     }
@@ -657,6 +698,93 @@ public final class TurnoutMesher {
             }
         }
         return Double.NaN;
+    }
+
+    // Where a toe's stand goes: between its first two timbers past the toe (the head ties: by index), on the line square
+    // to it through the point halfway between them (rod), forward the way the toe's tracks leave it and across to its
+    // right. Null when it hasn't two timbers there.
+    public record StandPlace(int[] ties, Vec3d rod, Vec3d forward, Vec3d across) {}
+
+    public static @Nullable StandPlace standPlace(Spec spec, int toeIndex) {
+        Toe toe = spec.toes().get(toeIndex);
+        Track track = spec.tracks().get(toe.tracks().getFirst());
+        boolean start = toe.atStart().getFirst();
+        double end = start ? track.from() : track.to();
+        Vec3d at = track.path().positionAt(end), forward = track.path().tangentAt(end).scale(start ? 1 : -1);
+        forward = new Vec3d(forward.x(), 0, forward.z()).normalize();
+        Vec3d across = TrackMesher.across(forward);
+        int first = -1, second = -1;
+        double firstAlong = Double.MAX_VALUE, secondAlong = Double.MAX_VALUE;
+        for (int k = 0; k < spec.timbers().size(); k++) {
+            Vec3d rel = spec.timbers().get(k).at().subtract(at);
+            double along = rel.dot(forward);
+            if (along <= 0 || along > 3 || Math.abs(rel.dot(across)) > 2.5) {
+                continue;
+            }
+            if (along < firstAlong) {
+                second = first;
+                secondAlong = firstAlong;
+                first = k;
+                firstAlong = along;
+            } else if (along < secondAlong) {
+                second = k;
+                secondAlong = along;
+            }
+        }
+        if (second < 0) {
+            return null;
+        }
+        Vec3d rod = spec.timbers().get(first).at().lerp(spec.timbers().get(second).at(), 0.5);
+        return new StandPlace(new int[] {first, second}, rod, forward, across);
+    }
+
+    // A toe's head rod and throw rod (see mesh), from where its blades are drawn at the rod's line.
+    private static void rods(TrackMesher.Builder builder, List<Rail> rails, StandPlace place, Vec3d stand, int toeIndex) {
+        double out = stand.subtract(place.rod()).dot(place.across()) / PX;
+        int side = out >= 0 ? 1 : -1;
+        double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE, near = Double.NaN, shift = 0;
+        for (Rail rail : rails) {
+            for (int end = 0; end < 2; end++) {
+                Blade blade = rail.blades[end];
+                if (blade == null || rail.bladeToe[end] != toeIndex) {
+                    continue;
+                }
+                int heel = heel(rail, end), n = rail.last();
+                int best = -1;
+                double bestAlong = Double.MAX_VALUE;
+                for (int k = 0; k < heel; k++) {
+                    int i = end == 0 ? k : n - k;
+                    double along = Math.abs(rail.centres[i].subtract(place.rod()).dot(place.forward()));
+                    if (along < bestAlong) {
+                        bestAlong = along;
+                        best = k;
+                    }
+                }
+                if (best < 0 || bestAlong > 0.1) {
+                    continue;
+                }
+                int i = end == 0 ? best : n - best;
+                double fraction = (double) best / heel;
+                double now = middle(blade(rail, i, blade, fraction)).subtract(place.rod()).dot(place.across()) / PX;
+                double rest = middle(blade(rail, i, new Blade(blade.stock(), blade.stockSide(), 0), fraction)).subtract(place.rod())
+                        .dot(place.across()) / PX;
+                lo = Math.min(lo, now);
+                hi = Math.max(hi, now);
+                if (Double.isNaN(near) || side * now > side * near) {
+                    near = now;
+                    shift = now - rest;
+                }
+            }
+        }
+        if (Double.isNaN(near)) {
+            return;
+        }
+        TrackMesher.Frame frame = TrackMesher.Frame.at(place.rod(), place.forward());
+        int light = place.ties()[0];
+        builder.box(frame, lo - 1, hi + 1, ROD_BOTTOM, ROD_TOP, -ROD_HALF, ROD_HALF, TrackMesher.Texture.STEEL, TrackMesher.Texture.STEEL, light);
+        double crank = out - side * STAND_CRANK + shift;
+        builder.box(frame, Math.min(near, crank), Math.max(near, crank), ROD_BOTTOM + 0.1, ROD_TOP - 0.1, -ROD_HALF + 0.1, ROD_HALF - 0.1,
+                TrackMesher.Texture.STEEL, TrackMesher.Texture.STEEL, light);
     }
 
     // Where a rail's blade at one end (0 its from end, 1 its to end) has its heel: how many points from that end it is

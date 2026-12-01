@@ -12,6 +12,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
+import net.zagdrath.arcforge.railroading.track.SwitchStandBlock;
 import net.zagdrath.arcforge.railroading.track.TrackBlock;
 
 public final class ModBlocks {
@@ -20,6 +21,10 @@ public final class ModBlocks {
     // As easy to break as a vanilla rail. Pistons can't move it: a curve's nodes would lose their connection.
     public static final DeferredBlock<TrackBlock> TRACK = BLOCKS.registerBlock("track", TrackBlock::new,
             p -> p.mapColor(MapColor.WOOD).strength(0.7F).sound(SoundType.METAL).noOcclusion().pushReaction(PushReaction.IMMOVEABLE));
+
+    // Iron, like an anvil to break; it throws a switch, so pistons can't move it either.
+    public static final DeferredBlock<SwitchStandBlock> SWITCH_STAND = BLOCKS.registerBlock("switch_stand", SwitchStandBlock::new,
+            p -> p.mapColor(MapColor.METAL).strength(1.5F).sound(SoundType.METAL).noOcclusion().pushReaction(PushReaction.IMMOVEABLE));
 
     private ModBlocks() {}
 

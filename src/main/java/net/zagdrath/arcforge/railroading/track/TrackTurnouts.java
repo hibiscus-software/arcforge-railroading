@@ -56,7 +56,8 @@ public final class TrackTurnouts {
     // A turnout at the end of node facing dir: its toe, its routes from left to right (as seen leaving the toe), its
     // length along them, how many straight blocks past the node it covers, and which route its switch is set for (by
     // index). Unset, it's set for the straight route, or if there's none the leftmost.
-    public record Turnout(BlockPos node, Dir8 dir, Vec3d toe, List<Route> routes, double length, int blocks, int setIndex) {
+    // Its stand, if it has one, is at stand.
+    public record Turnout(BlockPos node, Dir8 dir, Vec3d toe, List<Route> routes, double length, int blocks, int setIndex, @Nullable BlockPos stand) {
         public Route left() {
             return routes.getFirst();
         }
@@ -149,7 +150,8 @@ public final class TrackTurnouts {
         if (setIndex < 0) {
             setIndex = Math.max(0, routes.indexOf(routes.stream().filter(Route::straight).findFirst().orElse(routes.getFirst())));
         }
-        return new Turnout(pos.immutable(), dir, toe, List.copyOf(routes), length, blocks, setIndex);
+        BlockPos stand = node == null ? null : node.standAt(node.endFacing(dir));
+        return new Turnout(pos.immutable(), dir, toe, List.copyOf(routes), length, blocks, setIndex, stand);
     }
 
     // Whether a switch setting names this route.
@@ -162,7 +164,12 @@ public final class TrackTurnouts {
     // which way it's set now ("straight", "left", "middle" or "right"), or null when there's no turnout there.
     public static @Nullable String flip(ServerLevel level, BlockPos pos, Vec3d hit) {
         Turnout turnout = clicked(level, pos, hit);
-        if (turnout == null || !(TrackNodes.nodeAt(level, turnout.node()) instanceof TrackBlockEntity node)) {
+        return turnout == null ? null : flip(level, turnout);
+    }
+
+    // Throws a turnout's switch to its next route; returns which way it's set now, or null when its node's gone.
+    public static @Nullable String flip(ServerLevel level, Turnout turnout) {
+        if (!(TrackNodes.nodeAt(level, turnout.node()) instanceof TrackBlockEntity node)) {
             return null;
         }
         Route to = turnout.next();

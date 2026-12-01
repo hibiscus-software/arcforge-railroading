@@ -78,6 +78,7 @@ public final class RailroadingGameTests {
         TESTS.put("turnout_three_way", TurnoutGameTests::threeWay);
         TESTS.put("turnout_scissors", TurnoutGameTests::scissors);
         TESTS.put("curve_crossing", TurnoutGameTests::curveCrossing);
+        TESTS.put("switch_stand", TurnoutGameTests::switchStand);
         TESTS.put("select_and_clear", TrackSelectionGameTests::selectAndClear);
         TESTS.put("select_connected_end", TrackSelectionGameTests::selectConnectedEnd);
         TESTS.put("selection_cleared_when_broken", TrackSelectionGameTests::clearedWhenBroken);

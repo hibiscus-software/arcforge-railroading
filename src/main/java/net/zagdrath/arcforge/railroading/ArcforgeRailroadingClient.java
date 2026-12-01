@@ -17,6 +17,7 @@ import net.zagdrath.arcforge.railroading.registry.ModBlockEntityTypes;
 import net.zagdrath.arcforge.railroading.track.client.CurveBreaking;
 import net.zagdrath.arcforge.railroading.track.client.CurveTargeting;
 import net.zagdrath.arcforge.railroading.track.client.RailroadingKeys;
+import net.zagdrath.arcforge.railroading.track.client.SwitchStandRenderer;
 import net.zagdrath.arcforge.railroading.track.client.TrackBlockEntityRenderer;
 import net.zagdrath.arcforge.railroading.track.client.TrackGhost;
 
@@ -39,5 +40,6 @@ public class ArcforgeRailroadingClient {
 
     private static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerBlockEntityRenderer(ModBlockEntityTypes.TRACK.get(), TrackBlockEntityRenderer::new);
+        event.registerBlockEntityRenderer(ModBlockEntityTypes.SWITCH_STAND.get(), SwitchStandRenderer::new);
     }
 }

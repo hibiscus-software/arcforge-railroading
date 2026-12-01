@@ -20,6 +20,8 @@ import net.zagdrath.arcforge.railroading.track.NodeEnd;
 import net.zagdrath.arcforge.railroading.track.TrackBlock;
 import net.zagdrath.arcforge.railroading.track.TrackBlockEntity;
 import net.zagdrath.arcforge.railroading.track.TrackBreaking;
+import net.zagdrath.arcforge.railroading.track.SwitchStandBlockEntity;
+import net.zagdrath.arcforge.railroading.track.SwitchStands;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
 import net.zagdrath.arcforge.railroading.track.TrackCrossings;
 import net.zagdrath.arcforge.railroading.track.TrackNodes;
@@ -28,6 +30,7 @@ import net.zagdrath.arcforge.railroading.track.TrackShape;
 import net.zagdrath.arcforge.railroading.track.TrackTurnouts;
 import net.zagdrath.arcforge.railroading.track.client.TrackMesher;
 import net.zagdrath.arcforge.railroading.track.client.TrackRenderGeometry;
+import net.zagdrath.arcforge.railroading.track.client.SwitchStandMesher;
 import net.zagdrath.arcforge.railroading.track.client.TurnoutMesher;
 import net.zagdrath.arcforge.railroading.track.geom.CurveFit;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
@@ -223,6 +226,47 @@ final class TurnoutGameTests {
         for (BlockPos pos : crossing.blocks()) {
             helper.assertFalse(level.getBlockState(pos).getValue(TrackBlock.TURNOUT), Component.literal("the line's own again: " + pos));
         }
+        helper.succeed();
+    }
+
+    // A switch stand: it goes beside the points, in line with them and 2 to 4 blocks out, and nowhere else; placed, the
+    // turnout knows it, its piece gains the rods out to it, it throws the switch, and broken the turnout forgets it.
+    static void switchStand(GameTestHelper helper) {
+        layout(helper, true);
+        ServerLevel level = helper.getLevel();
+        BlockPos node = helper.absolutePos(NODE);
+        TrackTurnouts.Turnout turnout = TrackTurnouts.at(level, node, Dir8.SOUTH);
+        TurnoutMesher.StandPlace place = TrackRenderGeometry.standPlace(turnout);
+        helper.assertTrue(place != null, Component.literal("a place for a stand"));
+        // On the left of the points as they leave (the curve goes off to the right), 3 blocks out.
+        BlockPos stand = BlockPos.containing(place.rod().x() - 3 * place.across().x(), node.getY(), place.rod().z() - 3 * place.across().z());
+        helper.assertFalse(Double.isNaN(SwitchStands.out(level, turnout, stand)), Component.literal("in line, 3 out: allowed"));
+        BlockPos near = BlockPos.containing(place.rod().x() - 1 * place.across().x(), node.getY(), place.rod().z() - 1 * place.across().z());
+        helper.assertTrue(Double.isNaN(SwitchStands.out(level, turnout, near)), Component.literal("1 out: on the ties"));
+        helper.assertTrue(Double.isNaN(SwitchStands.out(level, turnout, stand.offset(0, 0, 3))), Component.literal("3 along: not in line"));
+
+        level.setBlockAndUpdate(stand, ModBlocks.SWITCH_STAND.get().defaultBlockState());
+        ((SwitchStandBlockEntity) level.getBlockEntity(stand)).throwing(node, Dir8.SOUTH, -1);
+        TrackBlockEntity entity = helper.getBlockEntity(NODE, TrackBlockEntity.class);
+        entity.setStand(NodeEnd.FRONT.equals(entity.endFacing(Dir8.SOUTH)) ? NodeEnd.FRONT : NodeEnd.BACK, stand);
+        turnout = TrackTurnouts.at(level, node, Dir8.SOUTH);
+        helper.assertValueEqual(turnout.stand(), stand, Component.literal("the turnout knows its stand"));
+        TrackMesher.Mesh mesh = TurnoutMesher.mesh(TrackRenderGeometry.turnout(turnout), TrackRenderGeometry.origin(node));
+        boolean rods = false;
+        for (TrackMesher.Texture texture : mesh.textures()) {
+            rods |= texture == TrackMesher.Texture.STEEL;
+        }
+        helper.assertTrue(rods, Component.literal("rods out to the stand"));
+        TrackMesherGameTests.assertWinding(helper, mesh);
+        TrackMesher.Mesh standMesh = SwitchStandMesher.mesh(place.rod().add(place.across().scale(-3)), place.forward(), place.across().scale(-1), 0.5,
+                TrackRenderGeometry.origin(stand));
+        TrackMesherGameTests.assertWinding(helper, standMesh);
+
+        int before = turnout.setIndex();
+        helper.assertTrue(TrackTurnouts.flip(level, turnout) != null, Component.literal("thrown"));
+        helper.assertTrue(TrackTurnouts.at(level, node, Dir8.SOUTH).setIndex() != before, Component.literal("set the other way"));
+        level.removeBlock(stand, false);
+        helper.assertTrue(TrackTurnouts.at(level, node, Dir8.SOUTH).stand() == null, Component.literal("broken, forgotten"));
         helper.succeed();
     }
 

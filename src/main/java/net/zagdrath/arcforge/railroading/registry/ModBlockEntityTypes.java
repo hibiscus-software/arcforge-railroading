@@ -12,6 +12,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
+import net.zagdrath.arcforge.railroading.track.SwitchStandBlockEntity;
 import net.zagdrath.arcforge.railroading.track.TrackBlockEntity;
 
 public final class ModBlockEntityTypes {
@@ -20,6 +21,9 @@ public final class ModBlockEntityTypes {
 
     public static final Supplier<BlockEntityType<TrackBlockEntity>> TRACK = BLOCK_ENTITY_TYPES.register("track",
             () -> new BlockEntityType<>(TrackBlockEntity::new, ModBlocks.TRACK.get()));
+
+    public static final Supplier<BlockEntityType<SwitchStandBlockEntity>> SWITCH_STAND = BLOCK_ENTITY_TYPES.register("switch_stand",
+            () -> new BlockEntityType<>(SwitchStandBlockEntity::new, ModBlocks.SWITCH_STAND.get()));
 
     private ModBlockEntityTypes() {}
 
