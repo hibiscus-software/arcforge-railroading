@@ -77,7 +77,8 @@ public final class TrackRenderGeometry {
         TrackPath left = turnout.left().path(), right = turnout.right().path();
         TrackPath reference = turnout.left().straight() ? left : turnout.right().straight() ? right : TurnoutMesher.between(left, right);
         double first = pitch(shape) - tieGap(shape, turnout.node(), turnout.dir());
-        return new TurnoutMesher.Spec(left, right, turnout.length(), first, pitch(shape), reference);
+        // Until switches can be set, set for the straight route (on a wye, the left).
+        return new TurnoutMesher.Spec(left, right, turnout.length(), first, pitch(shape), reference, !turnout.right().straight());
     }
 
     // Which of a piece's ties sit over track blocks: where a curve runs over a line (at a junction), that line's own ties

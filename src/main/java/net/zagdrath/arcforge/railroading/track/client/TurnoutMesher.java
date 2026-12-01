@@ -28,9 +28,12 @@ public final class TurnoutMesher {
     private static final double STEP = 1 / 16.0;
     // The gap a wheel's flange runs in, between a rail and the wing or guard rail beside it, px.
     private static final double FLANGEWAY = 1.5;
-    // A blade's tip is this wide, px, widening to a whole head over BLADE blocks.
-    private static final double TIP = 0.75;
-    private static final double BLADE = 2.0;
+    // A blade's tip, px: a knife edge against the stock rail, thickening evenly to a whole head at its heel.
+    private static final double TIP = 0.15;
+    // How far the open blade's tip stands off its stock rail, px; it closes up towards the heel, where it pivots.
+    static final double OPEN = 3.0;
+    // How sharply wing rails bend in towards the vee: the width of their knee, px.
+    private static final double KNEE = 2.0;
     // Wing rails run this far past the crossing, guard rails this long, both flaring by FLARE px over their last
     // FLARE_LENGTH blocks.
     private static final double WING = 0.75;
@@ -38,7 +41,7 @@ public final class TurnoutMesher {
     private static final double FLARE = 1.5;
     private static final double FLARE_LENGTH = 0.25;
     // Where the vee's nose starts: this far (px) apart past the crossing.
-    private static final double NOSE = 1.0;
+    private static final double NOSE = 0.3;
     // How far timbers reach past the outermost rails' centres, px.
     private static final double TIMBER_OVERHANG = 7;
 
@@ -47,7 +50,7 @@ public final class TurnoutMesher {
     // The turnout's routes from its toe (left as seen leaving it, then right), how far along them it reaches, where the
     // timbers are (first at first along the reference route, then every pitch), and the reference route the timbers lie
     // square to: the straight one if there is one, otherwise the line between the two (between()).
-    public record Spec(TrackPath left, TrackPath right, double length, double first, double pitch, TrackPath reference) {}
+    public record Spec(TrackPath left, TrackPath right, double length, double first, double pitch, TrackPath reference, boolean leftSet) {}
 
     // The line halfway between two routes from the same toe, for a wye's timbers.
     public static TrackPath between(TrackPath a, TrackPath b) {
@@ -133,22 +136,31 @@ public final class TurnoutMesher {
         int crossAt = crossing(rightInner, leftInner);
         List<TrackMesher.RailPoint> rightApproach = new ArrayList<>(), rightAfter = new ArrayList<>();
         List<TrackMesher.RailPoint> leftApproach = new ArrayList<>(), leftAfter = new ArrayList<>();
-        int bladeEnd = 0;
+        // How far across each inner rail its stock rail is (px), and where it's clear of it: its blade's heel.
+        double[] toStockR = new double[n + 1], toStockL = new double[n + 1];
+        int heelR = n, heelL = n;
         for (int i = 0; i <= n; i++) {
-            // How far across each inner rail its stock rail and the other inner rail are (px).
-            double toStockR = offset(rightInner, i, leftStock), toStockL = offset(leftInner, i, rightStock);
-            double toOtherR = offset(rightInner, i, leftInner), toOtherL = offset(leftInner, i, rightInner);
-            double tip = TIP + (2 * TrackMesher.HEAD - TIP) * Math.min(1, s[i] / BLADE);
-            double[] r = blade(toStockR, tip), l = blade(toStockL, tip);
-            if (r[0] > -TrackMesher.HEAD + 1e-6 || r[1] < TrackMesher.HEAD - 1e-6 || l[0] > -TrackMesher.HEAD + 1e-6 || l[1] < TrackMesher.HEAD - 1e-6) {
-                bladeEnd = i;
+            toStockR[i] = offset(rightInner, i, leftStock);
+            toStockL[i] = offset(leftInner, i, rightStock);
+            if (heelR == n && (Double.isNaN(toStockR[i]) || toStockR[i] <= -2 * TrackMesher.HEAD)) {
+                heelR = i;
             }
+            if (heelL == n && (Double.isNaN(toStockL[i]) || toStockL[i] >= 2 * TrackMesher.HEAD)) {
+                heelL = i;
+            }
+        }
+        // The blade of the route the switch is set for lies closed against its stock rail; the other stands open. The
+        // left route runs on the right-hand blade (its own inner rail, against the right stock rail), and the other way.
+        double openR = spec.leftSet() ? OPEN : 0, openL = spec.leftSet() ? 0 : OPEN;
+        for (int i = 0; i <= n; i++) {
+            double toOtherR = offset(rightInner, i, leftInner), toOtherL = offset(leftInner, i, rightInner);
             boolean before = crossAt < 0 || i <= crossAt;
             if (before) {
-                // Up to the throat: a flangeway short of the other rail's head.
-                boolean clear = Double.isNaN(toOtherR) || toOtherR >= 2 * TrackMesher.HEAD + FLANGEWAY;
-                rightApproach.add(clear ? point(rightInner, i, r) : wing(rightInner, leftInner, i, -1));
-                leftApproach.add(Double.isNaN(toOtherL) || -toOtherL >= 2 * TrackMesher.HEAD + FLANGEWAY ? point(leftInner, i, l)
+                // Blades from the toe to their heels; then the closure rails, which bend in a flangeway outside the other
+                // rail as they near the frog, and carry on past it as wing rails.
+                rightApproach.add(i < heelR ? bladePoint(rightInner, i, toStockR[i], (double) i / heelR, -1, openR)
+                        : wing(rightInner, leftInner, i, -1));
+                leftApproach.add(i < heelL ? bladePoint(leftInner, i, toStockL[i], (double) i / heelL, 1, openL)
                         : wing(leftInner, rightInner, i, 1));
                 rightAfter.add(absent(rightInner, i));
                 leftAfter.add(absent(leftInner, i));
@@ -164,9 +176,9 @@ public final class TurnoutMesher {
                 leftAfter.add(Double.isNaN(toOtherL) || toOtherL >= NOSE ? point(leftInner, i, nose(toOtherL)) : absent(leftInner, i));
             }
         }
-        int blades = bladeEnd;
-        TrackMesher.sweep(builder, rightApproach, lights, chords, i -> i <= blades);
-        TrackMesher.sweep(builder, leftApproach, lights, chords, i -> i <= blades);
+        int bladesR = heelR, bladesL = heelL;
+        TrackMesher.sweep(builder, rightApproach, lights, chords, i -> i <= bladesR);
+        TrackMesher.sweep(builder, leftApproach, lights, chords, i -> i <= bladesL);
         TrackMesher.sweep(builder, rightAfter, lights, chords, i -> false);
         TrackMesher.sweep(builder, leftAfter, lights, chords, i -> false);
 
@@ -217,19 +229,21 @@ public final class TurnoutMesher {
         return TrackMesher.lateral(rail.centres()[i], rail.dirs()[i], lines, 24);
     }
 
-    // A blade's head across (px) with its stock rail's centre offset across (NaN when far): beside the stock rail's
-    // inside face, and at least tip wide; a whole rail once it's clear.
-    private static double[] blade(double toStock, double tip) {
-        double head = TrackMesher.HEAD;
-        if (Double.isNaN(toStock) || Math.abs(toStock) >= 2 * head) {
-            return new double[] {-head, head};
+    // A blade's point at i: a wedge from the stock rail's inside face (its stock rail's centre is toStock px across; the
+    // stock rail is on side stockSide), toStockFrac of the way from its tip to its heel, thickening evenly from TIP to a
+    // whole head; moved off the stock rail by open px at the tip, closing up to nothing at the heel.
+    private static TrackMesher.RailPoint bladePoint(Rail rail, int i, double toStock, double fraction, int stockSide, double open) {
+        double head = TrackMesher.HEAD, width = TIP + (2 * head - TIP) * fraction, gap = open * (1 - fraction);
+        double face = Double.isNaN(toStock) ? stockSide * -head : toStock - stockSide * head;
+        double lo, hi;
+        if (stockSide < 0) {
+            lo = face + gap;
+            hi = lo + width;
+        } else {
+            hi = face - gap;
+            lo = hi - width;
         }
-        if (toStock < 0) {
-            double lo = Math.max(-head, toStock + head);
-            return new double[] {lo, Math.max(head, lo + tip)};
-        }
-        double hi = Math.min(head, toStock - head);
-        return new double[] {Math.min(-head, hi - tip), hi};
+        return new TrackMesher.RailPoint(rail.centres()[i], rail.dirs()[i], lo, hi);
     }
 
     // A vee rail's head (px) with the other vee rail's centre offset across: its own side of the line halfway between.
@@ -249,9 +263,15 @@ public final class TurnoutMesher {
         Vec3d across = TrackMesher.across(dir);
         double toOther = other.centres()[i].subtract(own).dot(across) / PX;
         double gap = 2 * TrackMesher.HEAD + FLANGEWAY;
-        // Where the rail would sit, a flangeway outside the other's head (to its left for side -1, its right for 1).
-        double shift = side < 0 ? Math.min(0, toOther - gap) : Math.max(0, toOther + gap);
+        // Its own place until it would come within a flangeway of the other's head (to its left for side -1, its right
+        // for 1), then kept there; the change smoothed over KNEE px, so it bends in rather than kinks.
+        double shift = side < 0 ? softMin(0, toOther - gap) : -softMin(0, -(toOther + gap));
         return new TrackMesher.RailPoint(own.add(across.scale(shift * PX)), dir, -TrackMesher.HEAD, TrackMesher.HEAD);
+    }
+
+    // The smaller of a and b, rounded off where they're within KNEE of each other.
+    private static double softMin(double a, double b) {
+        return (a + b - Math.sqrt((a - b) * (a - b) + KNEE * KNEE)) / 2;
     }
 
     // A wing or guard rail point moved out (side, across dir) as it nears its end: by up to FLARE px over FLARE_LENGTH.
