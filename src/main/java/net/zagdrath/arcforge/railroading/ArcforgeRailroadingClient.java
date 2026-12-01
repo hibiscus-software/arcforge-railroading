@@ -17,6 +17,7 @@ import net.zagdrath.arcforge.railroading.registry.ModBlockEntityTypes;
 import net.zagdrath.arcforge.railroading.track.client.CurveBreaking;
 import net.zagdrath.arcforge.railroading.track.client.CurveTargeting;
 import net.zagdrath.arcforge.railroading.track.client.RailroadingKeys;
+import net.zagdrath.arcforge.railroading.track.client.StandGhost;
 import net.zagdrath.arcforge.railroading.track.client.SwitchStandRenderer;
 import net.zagdrath.arcforge.railroading.track.client.TrackBlockEntityRenderer;
 import net.zagdrath.arcforge.railroading.track.client.TrackGhost;
@@ -30,6 +31,7 @@ public class ArcforgeRailroadingClient {
         modEventBus.addListener(ArcforgeRailroadingClient::registerRenderers);
         modEventBus.addListener(RailroadingKeys::register);
         NeoForge.EVENT_BUS.addListener(TrackGhost::onSubmitGeometry);
+        NeoForge.EVENT_BUS.addListener(StandGhost::onSubmitGeometry);
         NeoForge.EVENT_BUS.addListener(TrackGhost::onClientTick);
         NeoForge.EVENT_BUS.addListener(CurveTargeting::onClientTick);
         NeoForge.EVENT_BUS.addListener(CurveBreaking::onClientTick);

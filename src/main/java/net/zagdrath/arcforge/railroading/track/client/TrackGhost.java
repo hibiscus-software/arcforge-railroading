@@ -319,7 +319,7 @@ public final class TrackGhost {
         }
     }
 
-    private static void tile(PoseStack.Pose pose, VertexConsumer buffer, BlockPos offset, int color) {
+    static void tile(PoseStack.Pose pose, VertexConsumer buffer, BlockPos offset, int color) {
         float x0 = offset.getX() + HINT_INSET, x1 = offset.getX() + 1 - HINT_INSET;
         float z0 = offset.getZ() + HINT_INSET, z1 = offset.getZ() + 1 - HINT_INSET;
         float y = offset.getY() + 1 / 128F;
@@ -329,7 +329,7 @@ public final class TrackGhost {
         buffer.addVertex(pose, x1, y, z0).setColor(color);
     }
 
-    private static void emit(PoseStack.Pose pose, VertexConsumer buffer, TrackMesher.Mesh mesh, TextureAtlasSprite[] sprites, int color) {
+    static void emit(PoseStack.Pose pose, VertexConsumer buffer, TrackMesher.Mesh mesh, TextureAtlasSprite[] sprites, int color) {
         float[] v = mesh.vertices();
         for (int q = 0; q < mesh.quadCount(); q++) {
             TextureAtlasSprite sprite = sprites[mesh.textures()[q].ordinal()];

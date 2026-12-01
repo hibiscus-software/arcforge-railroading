@@ -59,8 +59,8 @@ public final class TurnoutMesher {
     // How far a stand's head ties reach past its middle, px; where the stand's crank is from its middle, towards the track;
     // and the rods' height (from the ground) and half width, px.
     private static final double STAND_TIE_PAST = 7;
-    private static final double STAND_CRANK = 4.5;
-    private static final double ROD_BOTTOM = 0.6, ROD_TOP = 2.2, ROD_HALF = 0.8;
+    private static final double STAND_CRANK = SwitchStandMesher.CRANK;
+    private static final double ROD_BOTTOM = 0.5, ROD_TOP = 1.9, ROD_HALF = 0.7;
     // How far a diamond's guard rails run past the crossings at either end, blocks.
     private static final double DIAMOND_GUARD = 0.3;
 
