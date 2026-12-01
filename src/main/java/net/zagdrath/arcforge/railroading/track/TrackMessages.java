@@ -38,10 +38,11 @@ public final class TrackMessages {
     }
 
     // What a valid placement would build and cost.
-    public static Component build(TrackPlacement.Build build) {
+    // What a valid placement builds; for a curve, which size it is.
+    public static Component build(TrackPlacement.Build build, CurveFit.Size size) {
         if (build.fit() instanceof CurveFit.Curve curve) {
             String radius = Double.isInfinite(curve.radius()) ? "-" : number(curve.radius());
-            return message("curve", radius, number(curve.path().length()), build.items());
+            return message(size == CurveFit.Size.WIDE ? "curve_wide" : "curve", radius, number(curve.path().length()), build.items());
         }
         return message("straight", build.blocks().size(), build.items());
     }

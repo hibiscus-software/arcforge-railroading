@@ -73,6 +73,27 @@ final class TrackPlacementGameTests {
         helper.succeed();
     }
 
+    // Tight, the layout's legs of 8 and 12 make a radius 6 curve from (1, 2, 3) to (7, 2, 9), with 2 straight blocks
+    // out of the start and 6 into the target.
+    static void placeTightCurve(GameTestHelper helper) {
+        ServerPlayer player = curveLayout(helper, GameType.SURVIVAL);
+        TrackPlacement.Plan plan = TrackPlacement.place(player, helper.absolutePos(START), Dir8.SOUTH, helper.absolutePos(TARGET), Dir8.EAST,
+                CurveFit.Size.TIGHT);
+        helper.assertTrue(plan instanceof TrackPlacement.Build build && build.connection() != null, Component.literal("expected a curve, got " + plan));
+        TrackConnection connection = ((TrackPlacement.Build) plan).connection();
+        helper.assertValueEqual(connection.a(), helper.absolutePos(new BlockPos(1, 2, 3)), Component.literal("curve start"));
+        helper.assertValueEqual(connection.b(), helper.absolutePos(new BlockPos(7, 2, 9)), Component.literal("curve end"));
+        for (BlockPos pos : List.of(new BlockPos(1, 2, 2), new BlockPos(1, 2, 3))) {
+            helper.assertValueEqual(helper.getBlockState(pos).getValue(TrackBlock.SHAPE), TrackShape.NORTH_SOUTH, Component.literal("start extension at " + pos));
+        }
+        for (int x = 7; x <= 12; x++) {
+            helper.assertValueEqual(helper.getBlockState(new BlockPos(x, 2, 9)).getValue(TrackBlock.SHAPE), TrackShape.EAST_WEST,
+                    Component.literal("end extension at x " + x));
+        }
+        helper.assertValueEqual(TrackPlacement.countTrack(player.getInventory()), STACK - 8 - connection.cost(), Component.literal("track left"));
+        helper.succeed();
+    }
+
     // Breaking a node removes its curve from the other node too, and drops the curve's cost plus the node itself.
     static void breakRefunds(GameTestHelper helper) {
         ServerPlayer player = curveLayout(helper, GameType.SURVIVAL);
@@ -100,7 +121,7 @@ final class TrackPlacementGameTests {
         ServerPlayer player = curveLayout(helper, GameType.SURVIVAL);
         BlockPos stone = new BlockPos(3, 2, 7);
         helper.setBlock(stone, Blocks.STONE);
-        TrackPlacement.Plan plan = TrackPlacement.place(player, helper.absolutePos(START), Dir8.SOUTH, helper.absolutePos(TARGET), Dir8.EAST);
+        TrackPlacement.Plan plan = TrackPlacement.place(player, helper.absolutePos(START), Dir8.SOUTH, helper.absolutePos(TARGET), Dir8.EAST, CurveFit.Size.WIDE);
         helper.assertTrue(plan instanceof TrackPlacement.Refused refused && refused.invalid().reason() == CurveFit.Reason.OBSTRUCTED
                 && helper.absolutePos(stone).equals(refused.at()), Component.literal("refused for the stone, got " + plan));
         helper.assertBlockNotPresent(ModBlocks.TRACK.get(), CURVE_END);
@@ -115,7 +136,7 @@ final class TrackPlacementGameTests {
         helper.setBlock(new BlockPos(1, 2, 0), track(helper, new BlockPos(1, 2, 0), TrackShape.NORTH_SOUTH));
         ServerPlayer player = player(helper, GameType.SURVIVAL);
         TrackPlacement.Plan plan = TrackPlacement.place(player, helper.absolutePos(new BlockPos(1, 2, 0)), Dir8.SOUTH,
-                helper.absolutePos(new BlockPos(1, 2, 10)), Dir8.SOUTH);
+                helper.absolutePos(new BlockPos(1, 2, 10)), Dir8.SOUTH, CurveFit.Size.WIDE);
         helper.assertTrue(plan instanceof TrackPlacement.Build build && build.connection() == null && build.blocks().size() == 10,
                 Component.literal("a straight run of 10, got " + plan));
         int phase = helper.getBlockState(new BlockPos(1, 2, 0)).getValue(TrackBlock.PHASE);
@@ -171,7 +192,7 @@ final class TrackPlacementGameTests {
     }
 
     static TrackConnection placeCurve(GameTestHelper helper, ServerPlayer player) {
-        TrackPlacement.Plan plan = TrackPlacement.place(player, helper.absolutePos(START), Dir8.SOUTH, helper.absolutePos(TARGET), Dir8.EAST);
+        TrackPlacement.Plan plan = TrackPlacement.place(player, helper.absolutePos(START), Dir8.SOUTH, helper.absolutePos(TARGET), Dir8.EAST, CurveFit.Size.WIDE);
         helper.assertTrue(plan instanceof TrackPlacement.Build build && build.connection() != null, Component.literal("expected a curve, got " + plan));
         return ((TrackPlacement.Build) plan).connection();
     }

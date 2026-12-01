@@ -11,10 +11,16 @@ import org.jspecify.annotations.Nullable;
 // smoothstep), or a reason it can't be built. The client fits for the ghost and the server again before building, so
 // both get the same answer from the same inputs.
 //
-// A turn's two tangent lines meet at a corner. The arc uses the shorter leg on both sides; the longer leg's excess is
-// laid as straight track blocks from that end (the extension), and the curve starts where they stop. Whole blocks only:
-// on a diagonal the excess isn't always a whole number of block steps, so the leftover goes to that end's handle, which
-// keeps the curve smooth and tangent at both ends, and only slightly off a true arc.
+// A turn's two tangent lines meet at a corner, and the arc's legs run from its ends to that corner. Straight track
+// blocks can be laid from either end towards the corner first (the extension), shortening that leg; the arc starts where
+// they stop. How much depends on the Size:
+// - WIDE: the largest arc that fits. It uses the shorter leg on both sides, and the longer leg's excess is extension.
+// - TIGHT: the smallest arc the limits allow (the minimum radius, or wider when a climb needs it to stay under the
+//   steepest grade), with the rest of both legs laid as extension. Like Create's standard curve sizes, it makes curves
+//   of the same turn look alike.
+// Whole blocks only: on a diagonal the excess isn't always a whole number of block steps, so the leftover goes to that
+// end's handle, which keeps the curve smooth and tangent at both ends, and only slightly off a true arc. A level S-bend
+// or straight climb works the same way, its run along the track standing in for the legs.
 public final class CurveFit {
     private static final double EPSILON = 1e-6;
 
@@ -48,13 +54,14 @@ public final class CurveFit {
         }
     }
 
-    // Straight track blocks laid from one end of the fit: blocks steps from that end's node towards the curve, the
-    // last one being the curve's node.
-    public record Extension(End end, int blocks) {}
+    // Straight track blocks laid before and after the curve: start steps out of the start node, and end steps back from
+    // the target node, the last of each being the curve's node at that end.
+    public record Extension(int start, int end) {}
 
-    public enum End {
-        START,
-        END
+    // How big a curve to fit (see the class comment).
+    public enum Size {
+        TIGHT,
+        WIDE
     }
 
     // Why a fit can't be built, with the value that broke the rule and its limit where there is one, and the curve that
@@ -97,13 +104,18 @@ public final class CurveFit {
         }
     }
 
+    // Fits the widest curve (see fit with a Size).
+    public static Result fit(Vec3d p0, Vec3d d0, Vec3d p3, Vec3d d3, Limits limits) {
+        return fit(p0, d0, p3, d3, limits, Size.WIDE);
+    }
+
     // Fits from p0, leaving along d0, to p3, arriving along d3 (unit vectors in XZ). p0 and p3 are node anchors: the
     // centre line at the bottom of the rails.
-    public static Result fit(Vec3d p0, Vec3d d0, Vec3d p3, Vec3d d3, Limits limits) {
+    public static Result fit(Vec3d p0, Vec3d d0, Vec3d p3, Vec3d d3, Limits limits, Size size) {
         double cross = d0.x() * d3.z() - d0.z() * d3.x();
         double dot = d0.x() * d3.x() + d0.z() * d3.z();
         double dx = p3.x() - p0.x(), dz = p3.z() - p0.z();
-
+        double rise = Math.abs(p3.y() - p0.y());
         if (Math.abs(cross) < EPSILON) {
             if (dot < 0) {
                 return new Invalid(Reason.WRONG_WAY);
@@ -113,20 +125,26 @@ public final class CurveFit {
             if (along <= EPSILON) {
                 return new Invalid(Reason.BEHIND);
             }
-            if (Math.abs(side) < EPSILON) {
-                if (Math.abs(p3.y() - p0.y()) < EPSILON) {
-                    return along > limits.maxLength() + EPSILON ? new Invalid(Reason.TOO_LONG, along, limits.maxLength()) : new Straight(along);
-                }
-                // Track blocks can't climb, so a straight that changes height is a curve that only climbs.
-                return check(new Curve(new BezierPath(Bezier.straight(p0, p3)), Double.POSITIVE_INFINITY, 0, null), 0, limits);
+            if (Math.abs(side) < EPSILON && rise < EPSILON) {
+                return along > limits.maxLength() + EPSILON ? new Invalid(Reason.TOO_LONG, along, limits.maxLength()) : new Straight(along);
             }
-            // An S-bend: two equal and opposite arcs, each handle half the run.
-            double h = along / 2;
-            double radius = (along * along + side * side) / (4 * Math.abs(side));
-            Bezier bezier = new Bezier(p0, p0.offsetXZ(d0, h), p3.offsetXZ(d3, -h), p3);
-            return check(new Curve(new BezierPath(bezier), radius, 0, null), 0, limits);
+            Result wide = parallel(p0, d0, p3, along, side, 0, 0, limits);
+            if (size == Size.WIDE) {
+                return wide;
+            }
+            // The shortest run that keeps to the minimum radius and the steepest grade; the rest is split between the
+            // ends, the start taking the odd block.
+            double radiusRun = Math.abs(side) < EPSILON ? 0 : Math.sqrt(Math.max(0, 4 * limits.minRadius() * Math.abs(side) - side * side));
+            double run = Math.max(radiusRun, gradeRun(rise, limits));
+            int excess = Math.max(0, (int) Math.floor((along - run) / stepLength(d0) + EPSILON));
+            for (int e = excess; e > 0; e--) {
+                Result tight = parallel(p0, d0, p3, along, side, (e + 1) / 2, e / 2, limits);
+                if (tight.isValid()) {
+                    return tight;
+                }
+            }
+            return wide;
         }
-
         // A turn: where the tangent lines p0 + t*d0 and p3 - s*d3 meet.
         double t = (dx * d3.z() - dz * d3.x()) / cross;
         double s = (d0.x() * dz - d0.z() * dx) / cross;
@@ -137,37 +155,69 @@ public final class CurveFit {
         if (theta > Math.PI / 2 + EPSILON) {
             return new Invalid(Reason.OVER_90);
         }
-
-        Extension extension = null;
-        double extensionLength = 0;
-        Vec3d a = p0, b = p3;
-        if (t > s + EPSILON) {
-            double step = stepLength(d0);
-            int blocks = (int) Math.floor((t - s) / step + EPSILON);
-            if (blocks > 0) {
-                extension = new Extension(End.START, blocks);
-                extensionLength = blocks * step;
-                a = p0.offsetXZ(d0, extensionLength);
-                t -= extensionLength;
-            }
-        } else if (s > t + EPSILON) {
-            double step = stepLength(d3);
-            int blocks = (int) Math.floor((s - t) / step + EPSILON);
-            if (blocks > 0) {
-                extension = new Extension(End.END, blocks);
-                extensionLength = blocks * step;
-                b = p3.offsetXZ(d3, -extensionLength);
-                s -= extensionLength;
-            }
+        double step0 = stepLength(d0), step3 = stepLength(d3);
+        int wideStart = t > s + EPSILON ? (int) Math.floor((t - s) / step0 + EPSILON) : 0;
+        int wideEnd = s > t + EPSILON ? (int) Math.floor((s - t) / step3 + EPSILON) : 0;
+        Result wide = turn(p0, d0, p3, d3, t, s, theta, wideStart, wideEnd, limits);
+        if (size == Size.WIDE) {
+            return wide;
         }
+        // Legs as short as the minimum radius allows, or as a climb needs: smoothstep is steepest at 1.5 times the
+        // average grade, over an arc about radius * theta long.
+        double leg = Math.max(limits.minRadius(), gradeRun(rise, limits) / theta) * Math.tan(theta / 2);
+        int start = Math.max(0, (int) Math.floor((t - leg) / step0 + EPSILON));
+        int end = Math.max(0, (int) Math.floor((s - leg) / step3 + EPSILON));
+        // The estimate can come out a little tight (a Bezier isn't quite an arc); each try gives both legs a block more.
+        while (start > 0 || end > 0) {
+            Result tight = turn(p0, d0, p3, d3, t, s, theta, start, end, limits);
+            if (tight.isValid()) {
+                return tight;
+            }
+            start = Math.max(0, start - 1);
+            end = Math.max(0, end - 1);
+        }
+        return wide;
+    }
 
-        // The standard arc approximation: handles of 4/3 tan(theta/4) r, which for a 90 degree turn of radius 12 is
-        // within 0.0033 blocks of the circle.
+    // A turn with start blocks of extension out of p0 and end blocks into p3, leaving legs t and s less those. The
+    // standard arc approximation: handles of 4/3 tan(theta/4) r, which for a 90 degree turn of radius 12 is within 0.0033
+    // blocks of the circle.
+    private static Result turn(Vec3d p0, Vec3d d0, Vec3d p3, Vec3d d3, double t, double s, double theta, int start, int end,
+            Limits limits) {
+        double startLength = start * stepLength(d0), endLength = end * stepLength(d3);
+        Vec3d a = p0.offsetXZ(d0, startLength), b = p3.offsetXZ(d3, -endLength);
         double halfTan = Math.tan(theta / 2);
-        double startRadius = t / halfTan, endRadius = s / halfTan;
+        double startRadius = (t - startLength) / halfTan, endRadius = (s - endLength) / halfTan;
         double handle = 4.0 / 3.0 * Math.tan(theta / 4);
         Bezier bezier = new Bezier(a, a.offsetXZ(d0, handle * startRadius), b.offsetXZ(d3, -handle * endRadius), b);
-        return check(new Curve(new BezierPath(bezier), Math.min(startRadius, endRadius), Math.toDegrees(theta), extension), extensionLength, limits);
+        return check(new Curve(new BezierPath(bezier), Math.min(startRadius, endRadius), Math.toDegrees(theta), extension(start, end)),
+                startLength + endLength, limits);
+    }
+
+    // An S-bend (two equal and opposite arcs, each handle half the run) or, with no sideways offset, a straight climb
+    // (track blocks can't climb, so a straight that changes height is a curve), after start blocks of extension out of
+    // p0 and end blocks into p3.
+    private static Result parallel(Vec3d p0, Vec3d d, Vec3d p3, double along, double side, int start, int end, Limits limits) {
+        double step = stepLength(d);
+        Vec3d a = p0.offsetXZ(d, start * step), b = p3.offsetXZ(d, -end * step);
+        Extension extension = extension(start, end);
+        if (Math.abs(side) < EPSILON) {
+            return check(new Curve(new BezierPath(Bezier.straight(a, b)), Double.POSITIVE_INFINITY, 0, extension), (start + end) * step, limits);
+        }
+        double run = along - (start + end) * step;
+        double h = run / 2;
+        double radius = (run * run + side * side) / (4 * Math.abs(side));
+        Bezier bezier = new Bezier(a, a.offsetXZ(d, h), b.offsetXZ(d, -h), b);
+        return check(new Curve(new BezierPath(bezier), radius, 0, extension), (start + end) * step, limits);
+    }
+
+    private static @Nullable Extension extension(int start, int end) {
+        return start == 0 && end == 0 ? null : new Extension(start, end);
+    }
+
+    // The shortest horizontal run that climbs rise within the steepest grade, smoothstep being 1.5 times the average.
+    private static double gradeRun(double rise, Limits limits) {
+        return rise < EPSILON || limits.maxGrade() <= 0 ? 0 : 1.5 * rise / limits.maxGrade();
     }
 
     // The checks every curve passes, in this order: radius, length (extension included), grade, then rise.

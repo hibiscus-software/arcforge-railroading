@@ -44,7 +44,7 @@ final class CurveFitGameTests {
     // Legs of 20 and 12: the arc uses 12, and the end's extra 8 are straight track blocks into the end.
     static void unequalLegs(GameTestHelper helper) {
         Curve curve = curve(helper, CurveFit.fit(ORIGIN, SOUTH, new Vec3d(20, 0, 12), EAST, CurveFit.Limits.DEFAULT));
-        helper.assertValueEqual(curve.extension(), new CurveFit.Extension(CurveFit.End.END, 8), Component.literal("extension"));
+        helper.assertValueEqual(curve.extension(), new CurveFit.Extension(0, 8), Component.literal("extension"));
         near(helper, curve.radius(), 12, 1e-6, "radius");
         near(helper, curve.bezier().p3().x(), 12, 1e-9, "curve end x");
         helper.succeed();
@@ -55,7 +55,7 @@ final class CurveFitGameTests {
     static void diagonalExtension(GameTestHelper helper) {
         Vec3d southEast = Dir8.SOUTH_EAST.unit();
         Curve curve = curve(helper, CurveFit.fit(ORIGIN, southEast, new Vec3d(20, 0, 10), EAST, CurveFit.Limits.DEFAULT));
-        helper.assertValueEqual(curve.extension(), new CurveFit.Extension(CurveFit.End.START, 2), Component.literal("extension"));
+        helper.assertValueEqual(curve.extension(), new CurveFit.Extension(2, 0), Component.literal("extension"));
         Bezier bezier = curve.bezier();
         near(helper, bezier.p0().x(), 2, 1e-9, "curve start x");
         near(helper, bezier.p0().z(), 2, 1e-9, "curve start z");
@@ -129,6 +129,44 @@ final class CurveFitGameTests {
         helper.assertValueEqual(TrackSettings.limits(), CurveFit.Limits.DEFAULT, Component.literal("limits"));
         helper.assertValueEqual(CurveFit.Limits.DEFAULT, new CurveFit.Limits(6.0, 64, 0.25, 8), Component.literal("default limits"));
         near(helper, TrackSettings.blocksPerTrack(), 1.0, 0, "blocks per track");
+        helper.succeed();
+    }
+
+    // Tight, a 90 degree turn with legs of 12 is a radius 6 arc (the minimum) with 6 straight blocks before and after.
+    static void tightTurn(GameTestHelper helper) {
+        Curve curve = curve(helper, CurveFit.fit(ORIGIN, SOUTH, new Vec3d(12, 0, 12), EAST, CurveFit.Limits.DEFAULT, CurveFit.Size.TIGHT));
+        near(helper, curve.radius(), 6, 1e-9, "radius");
+        helper.assertValueEqual(curve.extension(), new CurveFit.Extension(6, 6), Component.literal("extension"));
+        helper.succeed();
+    }
+
+    // Tight, an S-bend 6 across needs a run of at least 10.4 for radius 6, so 13 of its 24 blocks are straight: 7 before
+    // (the odd one) and 6 after, leaving a run of 11.
+    static void tightSBend(GameTestHelper helper) {
+        Curve curve = curve(helper, CurveFit.fit(ORIGIN, SOUTH, new Vec3d(6, 0, 24), SOUTH, CurveFit.Limits.DEFAULT, CurveFit.Size.TIGHT));
+        helper.assertValueEqual(curve.extension(), new CurveFit.Extension(7, 6), Component.literal("extension"));
+        near(helper, curve.radius(), (11 * 11 + 6 * 6) / 24.0, 1e-9, "radius");
+        helper.succeed();
+    }
+
+    // Tight, a climb keeps to the steepest grade: 2 blocks up at 1 in 4 (smoothstep's peak) needs a run of 12, so a
+    // straight climb 30 long is 9 level blocks, the climb, then 9 more; a turn climbing 2 widens past the minimum radius.
+    static void tightClimb(GameTestHelper helper) {
+        Curve straight = curve(helper, CurveFit.fit(ORIGIN, SOUTH, new Vec3d(0, 2, 30), SOUTH, CurveFit.Limits.DEFAULT, CurveFit.Size.TIGHT));
+        helper.assertValueEqual(straight.extension(), new CurveFit.Extension(9, 9), Component.literal("straight climb's extension"));
+        helper.assertTrue(straight.grade() <= 0.25 + 1e-9, Component.literal("straight climb's grade " + straight.grade()));
+        Curve turn = curve(helper, CurveFit.fit(ORIGIN, SOUTH, new Vec3d(20, 2, 20), EAST, CurveFit.Limits.DEFAULT, CurveFit.Size.TIGHT));
+        helper.assertTrue(turn.radius() > 6 && turn.radius() < 20, Component.literal("a climbing turn is wider than the minimum, got " + turn.radius()));
+        helper.assertTrue(turn.grade() <= 0.25 + 1e-9, Component.literal("turn's grade " + turn.grade()));
+        helper.succeed();
+    }
+
+    // When the turn is already as tight as it can be, tight and wide are the same curve.
+    static void tightIsWideWhenNoRoom(GameTestHelper helper) {
+        Vec3d p3 = new Vec3d(6, 0, 6);
+        Curve tight = curve(helper, CurveFit.fit(ORIGIN, SOUTH, p3, EAST, CurveFit.Limits.DEFAULT, CurveFit.Size.TIGHT));
+        Curve wide = curve(helper, CurveFit.fit(ORIGIN, SOUTH, p3, EAST, CurveFit.Limits.DEFAULT, CurveFit.Size.WIDE));
+        helper.assertValueEqual(tight.bezier(), wide.bezier(), Component.literal("same curve"));
         helper.succeed();
     }
 

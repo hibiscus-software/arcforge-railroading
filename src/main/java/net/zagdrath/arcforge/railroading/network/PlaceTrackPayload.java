@@ -7,6 +7,7 @@ package net.zagdrath.arcforge.railroading.network;
 
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
@@ -18,17 +19,23 @@ import net.zagdrath.arcforge.railroading.registry.ModDataComponents;
 import net.zagdrath.arcforge.railroading.registry.ModItems;
 import net.zagdrath.arcforge.railroading.track.TrackPlacement;
 import net.zagdrath.arcforge.railroading.track.TrackSelection;
+import net.zagdrath.arcforge.railroading.track.geom.CurveFit;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
 
 // Client to server: the player confirmed the track their ghost shows, from the selected start node end (leaving along
-// startDir) to target (arriving travelling targetDir). The server plans it again from its own state (TrackPlacement).
-public record PlaceTrackPayload(BlockPos start, Dir8 startDir, BlockPos target, Dir8 targetDir) implements CustomPacketPayload {
+// startDir) to target (arriving travelling targetDir), with a curve of the size it shows. The server plans it again from
+// its own state (TrackPlacement).
+public record PlaceTrackPayload(BlockPos start, Dir8 startDir, BlockPos target, Dir8 targetDir, CurveFit.Size size)
+        implements CustomPacketPayload {
+    private static final StreamCodec<ByteBuf, CurveFit.Size> SIZE = ByteBufCodecs.BOOL.map(wide -> wide ? CurveFit.Size.WIDE : CurveFit.Size.TIGHT,
+            size -> size == CurveFit.Size.WIDE);
     public static final Type<PlaceTrackPayload> TYPE = new Type<>(ArcforgeRailroading.id("place_track"));
     public static final StreamCodec<ByteBuf, PlaceTrackPayload> STREAM_CODEC = StreamCodec.composite(
             BlockPos.STREAM_CODEC, PlaceTrackPayload::start,
             TrackSelection.DIR8_STREAM_CODEC, PlaceTrackPayload::startDir,
             BlockPos.STREAM_CODEC, PlaceTrackPayload::target,
             TrackSelection.DIR8_STREAM_CODEC, PlaceTrackPayload::targetDir,
+            SIZE, PlaceTrackPayload::size,
             PlaceTrackPayload::new);
 
     @Override
@@ -45,7 +52,7 @@ public record PlaceTrackPayload(BlockPos start, Dir8 startDir, BlockPos target, 
         if (held.isEmpty()) {
             return;
         }
-        TrackPlacement.Plan plan = TrackPlacement.place(player, payload.start(), payload.startDir(), payload.target(), payload.targetDir());
+        TrackPlacement.Plan plan = TrackPlacement.place(player, payload.start(), payload.startDir(), payload.target(), payload.targetDir(), payload.size());
         if (plan instanceof TrackPlacement.Build) {
             held.remove(ModDataComponents.TRACK_SELECTION.get());
         }

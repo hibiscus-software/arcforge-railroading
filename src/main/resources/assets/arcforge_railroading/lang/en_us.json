@@ -5,7 +5,8 @@
 
   "message.arcforge_railroading.track.start": "Start selected. Click where the track should end.",
   "message.arcforge_railroading.track.cleared": "Selection cleared",
-  "message.arcforge_railroading.track.curve": "Curve: radius %s, length %s, %s track",
+  "message.arcforge_railroading.track.curve": "Curve: radius %s, length %s, %s track (sprint for the widest)",
+  "message.arcforge_railroading.track.curve_wide": "Widest curve: radius %s, length %s, %s track",
   "message.arcforge_railroading.track.straight": "Straight: %s blocks, %s track",
   "message.arcforge_railroading.track.too_sharp": "Too sharp: radius %s, at least %s",
   "message.arcforge_railroading.track.too_long": "Too long: %s blocks, at most %s",

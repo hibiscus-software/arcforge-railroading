@@ -48,7 +48,8 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // where their aim ends (TrackTargeting, up to maxLength away), plans it as the server will (TrackPlacement.plan) and
 // draws the result see-through, green when it can be built and red with the reason when not, the block in the way
 // outlined. The plan and mesh are kept while the aim stays on the same target, and planned again now and then in case
-// the world changed. Using the item sends exactly what the ghost shows.
+// the world changed. Using the item sends exactly what the ghost shows. The curve is the tightest the limits allow, with
+// straight track filling the rest; holding sprint shows the widest instead (CurveFit.Size).
 public final class TrackGhost {
     private static final int VALID = 0x6CFF8A;
     private static final int INVALID = 0xFF6464;
@@ -59,7 +60,7 @@ public final class TrackGhost {
     private static final int MESSAGE_INTERVAL = 20;
 
     // What the current aim builds, meshed from the start node's block corner.
-    private record Shown(TrackSelection selection, TrackTargeting.Target target, TrackPlacement.Plan plan, boolean valid,
+    private record Shown(TrackSelection selection, TrackTargeting.Target target, CurveFit.Size size, TrackPlacement.Plan plan, boolean valid,
             List<TrackMesher.Mesh> meshes, @Nullable BlockPos obstruction, Component message, long plannedAt) {}
 
     private static @Nullable Shown shown;
@@ -73,7 +74,7 @@ public final class TrackGhost {
         Shown current = shown;
         if (current != null && current.valid()) {
             ClientPacketDistributor.sendToServer(new PlaceTrackPayload(current.selection().pos(), current.selection().dir(),
-                    current.target().pos(), current.target().dir()));
+                    current.target().pos(), current.target().dir(), current.size()));
         }
     }
 
@@ -110,18 +111,20 @@ public final class TrackGhost {
             shown = null;
             return;
         }
+        CurveFit.Size size = minecraft.options.keySprint.isDown() ? CurveFit.Size.WIDE : CurveFit.Size.TIGHT;
         Shown current = shown;
         long time = level.getGameTime();
-        if (current == null || !current.selection().equals(selection) || !current.target().equals(target)
+        if (current == null || !current.selection().equals(selection) || !current.target().equals(target) || current.size() != size
                 || Math.abs(time - current.plannedAt()) >= REPLAN_INTERVAL) {
-            current = plan(level, player, selection, target, time);
+            current = plan(level, player, selection, target, size, time);
             shown = current;
         }
         draw(event, current);
     }
 
-    private static Shown plan(Level level, LocalPlayer player, TrackSelection selection, TrackTargeting.Target target, long time) {
-        TrackPlacement.Plan plan = TrackPlacement.plan(level, selection.pos(), selection.dir(), target.pos(), target.dir(),
+    private static Shown plan(Level level, LocalPlayer player, TrackSelection selection, TrackTargeting.Target target, CurveFit.Size size,
+            long time) {
+        TrackPlacement.Plan plan = TrackPlacement.plan(level, selection.pos(), selection.dir(), target.pos(), target.dir(), size,
                 TrackSettings.limits(), TrackSettings.blocksPerTrack());
         // The server also checks the player can pay; so does the ghost, to go red before they click.
         if (plan instanceof TrackPlacement.Build build && !player.isCreative() && TrackPlacement.countTrack(player.getInventory()) < build.items()) {
@@ -137,13 +140,13 @@ public final class TrackGhost {
                     meshes.add(TrackMesher.mesh(TrackRenderGeometry.connection(connection), origin));
                 }
                 build.blocks().forEach(block -> meshes.add(TrackMesher.mesh(TrackRenderGeometry.block(block.pos(), block.shape()), origin)));
-                yield new Shown(selection, target, plan, true, meshes, null, TrackMessages.build(build), time);
+                yield new Shown(selection, target, size, plan, true, meshes, null, TrackMessages.build(build, size), time);
             }
             case TrackPlacement.Refused refused -> {
                 if (refused.curve() != null) {
                     meshes.add(TrackMesher.mesh(TrackMesher.Spec.whole(refused.curve().path()), origin));
                 }
-                yield new Shown(selection, target, plan, false, meshes, refused.at(), TrackMessages.refused(refused), time);
+                yield new Shown(selection, target, size, plan, false, meshes, refused.at(), TrackMessages.refused(refused), time);
             }
         };
     }

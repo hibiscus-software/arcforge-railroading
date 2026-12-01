@@ -73,7 +73,7 @@ final class TrackSelectionGameTests {
         BlockPos node = new BlockPos(1, 2, 1);
         helper.setBlock(node, ModBlocks.TRACK.get().stateFor(helper.getLevel(), helper.absolutePos(node), TrackShape.NORTH_SOUTH));
         TrackPlacement.Plan plan = TrackPlacement.plan(helper.getLevel(), helper.absolutePos(node), Dir8.SOUTH, helper.absolutePos(new BlockPos(9, 2, 9)),
-                Dir8.EAST, CurveFit.Limits.DEFAULT, 1.0);
+                Dir8.EAST, CurveFit.Size.WIDE, CurveFit.Limits.DEFAULT, 1.0);
         TrackPlacement.build(helper.getLevel(), null, (TrackPlacement.Build) plan);
 
         ServerPlayer player = player(helper);

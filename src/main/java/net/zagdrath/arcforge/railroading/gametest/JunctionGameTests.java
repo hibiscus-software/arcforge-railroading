@@ -130,7 +130,7 @@ final class JunctionGameTests {
 
     private static TrackPlacement.Plan plan(GameTestHelper helper, BlockPos start, Dir8 startDir, BlockPos target, Dir8 targetDir) {
         return TrackPlacement.plan(helper.getLevel(), helper.absolutePos(start), startDir, helper.absolutePos(target), targetDir,
-                CurveFit.Limits.DEFAULT, 1.0);
+                CurveFit.Size.WIDE, CurveFit.Limits.DEFAULT, 1.0);
     }
 
     private static TrackConnection build(GameTestHelper helper, TrackPlacement.Plan plan) {

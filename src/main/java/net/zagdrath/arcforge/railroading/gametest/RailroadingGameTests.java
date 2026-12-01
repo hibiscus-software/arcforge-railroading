@@ -51,6 +51,11 @@ public final class RailroadingGameTests {
         TESTS.put("fit_straight", CurveFitGameTests::straight);
         TESTS.put("fit_arc_length", CurveFitGameTests::arcLength);
         TESTS.put("config_defaults", CurveFitGameTests::configDefaults);
+        TESTS.put("fit_tight_turn", CurveFitGameTests::tightTurn);
+        TESTS.put("fit_tight_s_bend", CurveFitGameTests::tightSBend);
+        TESTS.put("fit_tight_climb", CurveFitGameTests::tightClimb);
+        TESTS.put("fit_tight_is_wide_when_no_room", CurveFitGameTests::tightIsWideWhenNoRoom);
+        TESTS.put("curve_place_tight", TrackPlacementGameTests::placeTightCurve);
         TESTS.put("curve_place", TrackPlacementGameTests::placeCurve);
         TESTS.put("curve_break_refunds", TrackPlacementGameTests::breakRefunds);
         TESTS.put("curve_creative_break", TrackPlacementGameTests::creativeBreak);

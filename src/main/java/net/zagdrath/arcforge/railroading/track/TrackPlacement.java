@@ -63,10 +63,11 @@ public final class TrackPlacement {
         }
     }
 
-    // Plans track from the start node, leaving it along startDir, to target, arriving there travelling targetDir.
-    // target is either an existing track node (whose shape must run along targetDir) or where a new one would go.
-    public static Plan plan(LevelReader level, BlockPos start, Dir8 startDir, BlockPos target, Dir8 targetDir, CurveFit.Limits limits,
-            double blocksPerTrack) {
+    // Plans track from the start node, leaving it along startDir, to target, arriving there travelling targetDir, with
+    // a curve of the given size. target is either an existing track node (whose shape must run along targetDir) or where
+    // a new one would go.
+    public static Plan plan(LevelReader level, BlockPos start, Dir8 startDir, BlockPos target, Dir8 targetDir, CurveFit.Size size,
+            CurveFit.Limits limits, double blocksPerTrack) {
         TrackShape startShape = TrackNodes.shapeAt(level, start);
         if (startShape == null || startShape != TrackShape.of(startDir)) {
             return new Refused(Reason.NO_START);
@@ -84,7 +85,7 @@ public final class TrackPlacement {
             return new Refused(Reason.MISS);
         }
 
-        CurveFit.Result fit = CurveFit.fit(TrackNodes.anchor(start), startDir.unit(), TrackNodes.anchor(target), targetDir.unit(), limits);
+        CurveFit.Result fit = CurveFit.fit(TrackNodes.anchor(start), startDir.unit(), TrackNodes.anchor(target), targetDir.unit(), limits, size);
         return switch (fit) {
             case Invalid invalid -> new Refused(invalid, null);
             case CurveFit.Straight straight -> planStraight(level, start, startDir, target, straight);
@@ -109,21 +110,19 @@ public final class TrackPlacement {
         if (newTarget) {
             blocks.add(new NewBlock(target, TrackShape.of(targetDir)));
         }
-        // The extension: straight blocks out of the start, or into the target; the last one is the curve's node.
+        // The extension: straight blocks out of the start and into the target; the last of each is the curve's node.
         BlockPos a = start, b = target;
         CurveFit.Extension extension = curve.extension();
         if (extension != null) {
-            Refused refused;
-            if (extension.end() == CurveFit.End.START) {
-                refused = addRun(level, start, startDir, 1, extension.blocks(), blocks);
-                a = TrackNodes.step(start, startDir, extension.blocks());
-            } else {
-                refused = addRun(level, target, targetDir.opposite(), 1, extension.blocks(), blocks);
-                b = TrackNodes.step(target, targetDir, -extension.blocks());
+            Refused refused = addRun(level, start, startDir, 1, extension.start(), blocks);
+            if (refused == null) {
+                refused = addRun(level, target, targetDir.opposite(), 1, extension.end(), blocks);
             }
             if (refused != null) {
                 return new Refused(refused.invalid(), refused.at(), curve);
             }
+            a = TrackNodes.step(start, startDir, extension.start());
+            b = TrackNodes.step(target, targetDir, -extension.end());
         }
         // The fit moves the extended end along its direction by whole block steps, so the curve's ends are the nodes'
         // anchors.
@@ -196,7 +195,7 @@ public final class TrackPlacement {
 
     // A player asks to build (PlaceTrackPayload). The server plans again from its own state, checks the player may
     // build there and can pay, then builds; a refusal goes to their action bar and changes nothing.
-    public static Plan place(ServerPlayer player, BlockPos start, Dir8 startDir, BlockPos target, Dir8 targetDir) {
+    public static Plan place(ServerPlayer player, BlockPos start, Dir8 startDir, BlockPos target, Dir8 targetDir, CurveFit.Size size) {
         ServerLevel level = player.level();
         CurveFit.Limits limits = TrackSettings.limits();
         Plan plan;
@@ -209,7 +208,7 @@ public final class TrackPlacement {
                 || player.position().distanceTo(TrackNodes.toVec3(TrackNodes.anchor(target))) > reach) {
             plan = new Refused(new Invalid(Reason.TOO_LONG, TrackNodes.anchor(start).distanceTo(TrackNodes.anchor(target)), limits.maxLength()), null);
         } else {
-            plan = plan(level, start, startDir, target, targetDir, limits, TrackSettings.blocksPerTrack());
+            plan = plan(level, start, startDir, target, targetDir, size, limits, TrackSettings.blocksPerTrack());
             if (plan instanceof Build build) {
                 plan = build(level, player, build);
             }
