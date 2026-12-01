@@ -150,13 +150,13 @@ public final class TrackTurnouts {
         static Line around(BlockGetter level, BlockPos pos, TrackShape line, int reach) {
             Dir8 forward = line.positive();
             List<BlockPos> back = new ArrayList<>();
-            for (int k = 1; k <= reach && TrackNodes.runsAlong(level, TrackNodes.step(pos, forward.opposite(), k), line); k++) {
+            for (int k = 1; k <= reach && loadedTrack(level, TrackNodes.step(pos, forward.opposite(), k), line); k++) {
                 back.add(TrackNodes.step(pos, forward.opposite(), k));
             }
             List<BlockPos> blocks = new ArrayList<>(back.reversed());
             if (TrackNodes.runsAlong(level, pos, line)) {
                 blocks.add(pos.immutable());
-                for (int k = 1; k <= reach && TrackNodes.runsAlong(level, TrackNodes.step(pos, forward, k), line); k++) {
+                for (int k = 1; k <= reach && loadedTrack(level, TrackNodes.step(pos, forward, k), line); k++) {
                     blocks.add(TrackNodes.step(pos, forward, k));
                 }
             }
@@ -173,6 +173,11 @@ public final class TrackTurnouts {
                 }
             }
             return new Line(blocks, coversForward, coversBack, nodes);
+        }
+
+        // Track along the line at pos, in a loaded chunk: the walk never loads one.
+        private static boolean loadedTrack(BlockGetter level, BlockPos pos, TrackShape line) {
+            return (!(level instanceof Level loaded) || loaded.isLoaded(pos)) && TrackNodes.runsAlong(level, pos, line);
         }
 
         int index(BlockPos pos) {

@@ -118,6 +118,11 @@ public class TrackBlockEntity extends BlockEntity {
         super.onLoad();
         if (level != null && !level.isClientSide()) {
             TrackGraphs.loaded(level, worldPosition);
+            // Its turnouts are checked a tick later (TrackBlock.tick), once loading is done: for junctions built before
+            // turnouts, or by world generation.
+            if (hasConnections()) {
+                level.scheduleTick(worldPosition, getBlockState().getBlock(), 1);
+            }
         }
     }
 

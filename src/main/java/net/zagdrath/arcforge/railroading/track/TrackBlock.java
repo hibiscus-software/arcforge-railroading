@@ -131,6 +131,7 @@ public class TrackBlock extends BaseEntityBlock implements SimpleWaterloggedBloc
     protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
         if (TrackNodes.nodeAt(level, pos) instanceof TrackBlockEntity node) {
             node.validateConnections(level);
+            TrackTurnouts.refresh(level, pos, state.getValue(SHAPE));
         }
     }
 
