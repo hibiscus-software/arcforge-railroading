@@ -18,11 +18,14 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.resources.model.ModelBakery;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.ARGB;
+import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -34,8 +37,6 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ExtractBlockOutlineRenderStateEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
-import net.neoforged.neoforge.client.network.ClientPacketDistributor;
-import net.zagdrath.arcforge.railroading.network.BreakConnectionPayload;
 import net.zagdrath.arcforge.railroading.registry.ModItems;
 import net.zagdrath.arcforge.railroading.track.TrackBlockEntity;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
@@ -58,15 +59,23 @@ public final class CurveTargeting {
     // A curve within range, and the node that holds it (the one a break request names).
     private record Candidate(TrackConnection connection, BlockPos node) {}
 
-    public record Target(TrackConnection connection, BlockPos node, double distance) {}
+    // The aimed curve, the node it's held by, and where along the look ray it's met.
+    public record Target(TrackConnection connection, BlockPos node, double distance, Vec3d point) {}
 
     private static final List<Candidate> candidates = new ArrayList<>();
     private static long gatheredAt = Long.MIN_VALUE;
     private static @Nullable Target target;
     private static @Nullable TrackConnection outlined;
     private static float[] outline = new float[0];
+    // The outlined curve's mesh, for the cracks while it's mined, from its primary node's block corner.
+    private static TrackMesher.@Nullable Mesh crackMesh;
 
     private CurveTargeting() {}
+
+    // Forgets the aimed curve until it's looked for again next frame (it was just broken).
+    public static void clear() {
+        target = null;
+    }
 
     public static @Nullable Target target() {
         return target;
@@ -121,6 +130,7 @@ public final class CurveTargeting {
         if (outlined != current.connection()) {
             outlined = current.connection();
             outline = outline(current.connection());
+            crackMesh = null;
         }
         Vec3 camera = event.getLevelRenderState().cameraRenderState.pos;
         var gameRenderer = Minecraft.getInstance().gameRenderer;
@@ -132,6 +142,37 @@ public final class CurveTargeting {
         poseStack.pushPose();
         poseStack.translate(-camera.x, -camera.y, -camera.z);
         event.getSubmitNodeCollector().submitCustomGeometry(poseStack, lines, (pose, buffer) -> emitLines(pose, buffer, points, color, width));
+        poseStack.popPose();
+        int stage = CurveBreaking.stage(current.connection());
+        if (stage >= 0) {
+            submitCracks(event, current.connection(), stage, camera);
+        }
+    }
+
+    // The crack texture of a stage over the curve's own faces, as vanilla draws it over a block being mined.
+    private static void submitCracks(SubmitCustomGeometryEvent event, TrackConnection connection, int stage, Vec3 camera) {
+        BlockPos primary = connection.primary();
+        if (crackMesh == null) {
+            crackMesh = TrackMesher.mesh(TrackRenderGeometry.connection(connection), TrackRenderGeometry.origin(primary));
+        }
+        TrackMesher.Mesh mesh = crackMesh;
+        PoseStack poseStack = event.getPoseStack();
+        poseStack.pushPose();
+        poseStack.translate(primary.getX() - camera.x, primary.getY() - camera.y, primary.getZ() - camera.z);
+        event.getSubmitNodeCollector().submitCustomGeometry(poseStack, ModelBakery.DESTROY_TYPES.get(stage), (pose, buffer) -> {
+            float[] v = mesh.vertices();
+            for (int q = 0; q < mesh.quadCount(); q++) {
+                for (int corner = 0; corner < 4; corner++) {
+                    int i = (q * 4 + corner) * TrackMesher.STRIDE;
+                    buffer.addVertex(pose, v[i], v[i + 1], v[i + 2])
+                            .setColor(-1)
+                            .setUv(v[i + 3] / 16, v[i + 4] / 16)
+                            .setOverlay(OverlayTexture.NO_OVERLAY)
+                            .setLight(LightCoordsUtil.FULL_BRIGHT)
+                            .setNormal(pose, v[i + 5], v[i + 6], v[i + 7]);
+                }
+            }
+        });
         poseStack.popPose();
     }
 
@@ -159,7 +200,7 @@ public final class CurveTargeting {
             }
             double distance = CurveHit.raycast(candidate.connection(), eye, look, reach, CurveHit.RADIUS);
             if (!Double.isNaN(distance) && (best == null || distance < best.distance())) {
-                best = new Target(candidate.connection(), candidate.node(), distance);
+                best = new Target(candidate.connection(), candidate.node(), distance, eye.add(look.scale(distance)));
             }
         }
         return best;
@@ -172,18 +213,15 @@ public final class CurveTargeting {
         }
     }
 
-    // Left-click breaks the aimed curve; middle-click picks the track item.
+    // Left-click on the aimed curve starts mining it (CurveBreaking), and keeps vanilla from mining the block behind;
+    // middle-click picks the track item.
     public static void onInteraction(InputEvent.InteractionKeyMappingTriggered event) {
         Target current = target;
         if (current == null) {
             return;
         }
         if (event.isAttack()) {
-            TrackConnection connection = current.connection();
-            BlockPos other = connection.other(current.node());
-            ClientPacketDistributor.sendToServer(new BreakConnectionPayload(current.node(), connection.leavingDir(current.node()), other,
-                    connection.leavingDir(other)));
-            target = null;
+            CurveBreaking.onAttack(current);
             event.setSwingHand(true);
             event.setCanceled(true);
         } else if (event.isPickBlock()) {

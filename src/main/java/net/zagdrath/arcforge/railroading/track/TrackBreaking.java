@@ -6,6 +6,8 @@
 package net.zagdrath.arcforge.railroading.track;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
@@ -21,10 +23,13 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 public final class TrackBreaking {
     // How far past their block reach the server lets a player's aim be from a curve they break, for lag.
     private static final double REACH_MARGIN = 1;
+    // How often break particles are sent along a removed curve, in blocks.
+    private static final double PARTICLE_STEP = 1;
 
     private TrackBreaking() {}
 
-    // Removes the connection from both nodes. With refund, its cost drops as track items at the curve's midpoint.
+    // Removes the connection from both nodes, with the track block's break particles along it. With refund, its cost
+    // drops as track items spread along the curve, one every block or so.
     public static void remove(ServerLevel level, TrackConnection connection, boolean refund) {
         for (BlockPos node : new BlockPos[] {connection.a(), connection.b()}) {
             TrackBlockEntity entity = TrackNodes.nodeAt(level, node);
@@ -32,8 +37,14 @@ public final class TrackBreaking {
                 entity.removeConnection(connection);
             }
         }
+        double length = connection.length();
+        BlockParticleOption particle = new BlockParticleOption(ParticleTypes.BLOCK, ModBlocks.TRACK.get().defaultBlockState());
+        for (double s = 0; s <= length; s += PARTICLE_STEP) {
+            Vec3d p = connection.positionAt(s);
+            level.sendParticles(particle, p.x(), p.y() + 0.1, p.z(), 4, 0.6, 0.05, 0.6, 0);
+        }
         if (refund) {
-            dropTrack(level, connection.midpoint(), connection.cost());
+            dropAlong(level, connection, connection.cost());
         }
     }
 
@@ -66,12 +77,12 @@ public final class TrackBreaking {
         return true;
     }
 
-    // Drops count track items at a point, in full stacks.
-    public static void dropTrack(ServerLevel level, Vec3d at, int count) {
-        BlockPos pos = BlockPos.containing(at.x(), at.y(), at.z());
-        int stackSize = ModItems.TRACK.get().getDefaultMaxStackSize();
-        for (int left = count; left > 0; left -= stackSize) {
-            Block.popResource(level, pos, new ItemStack(ModItems.TRACK.get(), Math.min(left, stackSize)));
+    // Drops count track items one at a time, evenly along the curve, as Create does; they merge as they land.
+    public static void dropAlong(ServerLevel level, TrackConnection connection, int count) {
+        double length = connection.length();
+        for (int i = 0; i < count; i++) {
+            Vec3d p = connection.positionAt(length * (i + 0.5) / count);
+            Block.popResource(level, BlockPos.containing(p.x(), p.y() + 0.25, p.z()), new ItemStack(ModItems.TRACK.get()));
         }
     }
 }

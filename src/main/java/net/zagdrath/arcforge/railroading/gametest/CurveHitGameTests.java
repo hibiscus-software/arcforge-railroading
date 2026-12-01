@@ -7,14 +7,18 @@ package net.zagdrath.arcforge.railroading.gametest;
 
 import java.util.List;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.AABB;
 import net.zagdrath.arcforge.railroading.track.NodeEnd;
 import net.zagdrath.arcforge.railroading.track.TrackBlockEntity;
 import net.zagdrath.arcforge.railroading.track.TrackBreaking;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
+import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.geom.CurveFit;
 import net.zagdrath.arcforge.railroading.track.geom.CurveHit;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
@@ -55,6 +59,13 @@ final class CurveHitGameTests {
         helper.assertFalse(helper.getBlockEntity(TrackPlacementGameTests.START, TrackBlockEntity.class).hasConnections(), Component.literal("start node"));
         helper.assertFalse(helper.getBlockEntity(TrackPlacementGameTests.CURVE_END, TrackBlockEntity.class).hasConnections(), Component.literal("end node"));
         helper.assertValueEqual(TrackPlacementGameTests.droppedTrack(helper), TrackPlacementGameTests.CURVE_COST, Component.literal("refund"));
+        // Spread along the curve, not in one pile: some lands near each end.
+        AABB area = AABB.encapsulatingFullBlocks(helper.absolutePos(new BlockPos(-2, 0, -2)), helper.absolutePos(new BlockPos(16, 6, 12)));
+        List<ItemEntity> items = helper.getLevel().getEntitiesOfClass(ItemEntity.class, area);
+        for (Vec3d end : new Vec3d[] {connection.positionAt(0), connection.positionAt(connection.length())}) {
+            helper.assertTrue(items.stream().anyMatch(item -> TrackNodes.toVec3d(item.position()).distanceTo(end) < 3),
+                    Component.literal("track dropped near " + end));
+        }
         helper.succeed();
     }
 

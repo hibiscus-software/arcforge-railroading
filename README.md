@@ -61,8 +61,10 @@ A curve can't be built when:
 A curve costs one Track per block of its length, rounded up. Each track block placed with it costs one more. Creative
 mode builds for free.
 
-Breaking either end block of a curve removes the curve and drops the Track it cost, plus the block itself. You can also
-aim at a curve directly: it's outlined like a block. Left-click breaks it, with the same refund. Middle-click picks Track.
+Breaking either end block of a curve removes the curve and drops the Track it cost along its length, plus the block
+itself. You can also aim at a curve directly: it's outlined like a block. Hold attack to mine it, as you would a block;
+it cracks as you go, and takes four times as long as its end block with the same tool. It drops the same refund. In
+creative mode a click breaks it straight away. Middle-click picks Track.
 
 ### Structures
 
