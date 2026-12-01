@@ -21,6 +21,7 @@ import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.data.AtlasIds;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
@@ -37,11 +38,13 @@ import net.zagdrath.arcforge.railroading.registry.ModItems;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
 import net.zagdrath.arcforge.railroading.track.TrackItem;
 import net.zagdrath.arcforge.railroading.track.TrackMessages;
+import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.TrackPlacement;
 import net.zagdrath.arcforge.railroading.track.TrackSelection;
 import net.zagdrath.arcforge.railroading.track.TrackSettings;
 import net.zagdrath.arcforge.railroading.track.TrackTargeting;
 import net.zagdrath.arcforge.railroading.track.geom.CurveFit;
+import net.zagdrath.arcforge.railroading.track.geom.Dir8;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // The ghost of the track the player would build: while they hold track with a start selected, every frame works out
@@ -49,7 +52,8 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // draws the result see-through, green when it can be built and red with the reason when not, the block in the way
 // outlined. The plan and mesh are kept while the aim stays on the same target, and planned again now and then in case
 // the world changed. Using the item sends exactly what the ghost shows. The curve is the tightest the limits allow, with
-// straight track filling the rest; holding sprint shows the widest instead (CurveFit.Size).
+// straight track filling the rest; holding sprint shows the widest instead (CurveFit.Size). Aiming at the ground, a
+// grid of the blocks around the aim shows which would be valid ends too, green or red, as Create's placement hints do.
 public final class TrackGhost {
     private static final int VALID = 0x6CFF8A;
     private static final int INVALID = 0xFF6464;
@@ -58,10 +62,24 @@ public final class TrackGhost {
     // How often (ticks) a still aim is planned again, and the action bar shown again.
     private static final int REPLAN_INTERVAL = 10;
     private static final int MESSAGE_INTERVAL = 20;
+    // The hint grid: how far it reaches each way from the aim, how far each tile is inset from its block's edges, and
+    // the tiles' opacity.
+    private static final int HINT_RADIUS = 2;
+    private static final float HINT_INSET = 1 / 16F;
+    private static final int HINT_ALPHA = Math.round(0.3F * 255);
 
-    // What the current aim builds, meshed from the start node's block corner.
+    // What the current aim builds, meshed from the start node's block corner, and the hint grid around it.
     private record Shown(TrackSelection selection, TrackTargeting.Target target, CurveFit.Size size, TrackPlacement.Plan plan, boolean valid,
-            List<TrackMesher.Mesh> meshes, @Nullable BlockPos obstruction, Component message, long plannedAt) {}
+            List<TrackMesher.Mesh> meshes, @Nullable BlockPos obstruction, Component message, Hints hints, long plannedAt) {}
+
+    // The blocks around a ground aim that would be valid ends, and those that wouldn't, arriving the same way.
+    private record Hints(List<BlockPos> valid, List<BlockPos> invalid) {
+        static final Hints NONE = new Hints(List.of(), List.of());
+
+        boolean isEmpty() {
+            return valid.isEmpty() && invalid.isEmpty();
+        }
+    }
 
     private static @Nullable Shown shown;
     private static @Nullable Component lastMessage;
@@ -114,23 +132,51 @@ public final class TrackGhost {
         CurveFit.Size size = minecraft.options.keySprint.isDown() ? CurveFit.Size.WIDE : CurveFit.Size.TIGHT;
         Shown current = shown;
         long time = level.getGameTime();
-        if (current == null || !current.selection().equals(selection) || !current.target().equals(target) || current.size() != size
-                || Math.abs(time - current.plannedAt()) >= REPLAN_INTERVAL) {
-            current = plan(level, player, selection, target, size, time);
+        boolean same = current != null && current.selection().equals(selection) && current.target().equals(target) && current.size() == size;
+        if (!same || Math.abs(time - current.plannedAt()) >= REPLAN_INTERVAL) {
+            // The grid is 25 plans, so it's only worked out again when the aim moves.
+            Hints hints = same ? current.hints() : hints(level, player, selection, target, size);
+            current = plan(level, player, selection, target, size, hints, time);
             shown = current;
         }
         draw(event, current);
     }
 
-    private static Shown plan(Level level, LocalPlayer player, TrackSelection selection, TrackTargeting.Target target, CurveFit.Size size,
-            long time) {
-        TrackPlacement.Plan plan = TrackPlacement.plan(level, selection.pos(), selection.dir(), target.pos(), target.dir(), size,
-                TrackSettings.limits(), TrackSettings.blocksPerTrack());
-        // The server also checks the player can pay; so does the ghost, to go red before they click.
+    // The plan for track from the selection to pos, arriving travelling dir. The server also checks the player can pay;
+    // so does the ghost, to go red before they click.
+    private static TrackPlacement.Plan planTo(Level level, LocalPlayer player, TrackSelection selection, BlockPos pos, Dir8 dir, CurveFit.Size size) {
+        TrackPlacement.Plan plan = TrackPlacement.plan(level, selection.pos(), selection.dir(), pos, dir, size, TrackSettings.limits(),
+                TrackSettings.blocksPerTrack());
         if (plan instanceof TrackPlacement.Build build && !player.isCreative() && TrackPlacement.countTrack(player.getInventory()) < build.items()) {
             plan = new TrackPlacement.Refused(new CurveFit.Invalid(CurveFit.Reason.ITEMS, build.items(), 0), null,
                     build.fit() instanceof CurveFit.Curve curve ? curve : null);
         }
+        return plan;
+    }
+
+    // The grid around an aim at the ground (a new node, not existing track): each block within HINT_RADIUS that has a
+    // sturdy floor, planned as an end arriving the same way as the aim.
+    private static Hints hints(Level level, LocalPlayer player, TrackSelection selection, TrackTargeting.Target target, CurveFit.Size size) {
+        if (TrackNodes.shapeAt(level, target.pos()) != null) {
+            return Hints.NONE;
+        }
+        List<BlockPos> valid = new ArrayList<>(), invalid = new ArrayList<>();
+        for (int dx = -HINT_RADIUS; dx <= HINT_RADIUS; dx++) {
+            for (int dz = -HINT_RADIUS; dz <= HINT_RADIUS; dz++) {
+                BlockPos pos = target.pos().offset(dx, 0, dz);
+                BlockPos below = pos.below();
+                if (!level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)) {
+                    continue;
+                }
+                (planTo(level, player, selection, pos, target.dir(), size) instanceof TrackPlacement.Build ? valid : invalid).add(pos);
+            }
+        }
+        return new Hints(valid, invalid);
+    }
+
+    private static Shown plan(Level level, LocalPlayer player, TrackSelection selection, TrackTargeting.Target target, CurveFit.Size size,
+            Hints hints, long time) {
+        TrackPlacement.Plan plan = planTo(level, player, selection, target.pos(), target.dir(), size);
         Vec3d origin = TrackRenderGeometry.origin(selection.pos());
         List<TrackMesher.Mesh> meshes = new ArrayList<>();
         return switch (plan) {
@@ -140,24 +186,27 @@ public final class TrackGhost {
                     meshes.add(TrackMesher.mesh(TrackRenderGeometry.connection(connection), origin));
                 }
                 build.blocks().forEach(block -> meshes.add(TrackMesher.mesh(TrackRenderGeometry.block(block.pos(), block.shape()), origin)));
-                yield new Shown(selection, target, size, plan, true, meshes, null, TrackMessages.build(build, size), time);
+                yield new Shown(selection, target, size, plan, true, meshes, null, TrackMessages.build(build, size), hints, time);
             }
             case TrackPlacement.Refused refused -> {
                 if (refused.curve() != null) {
                     meshes.add(TrackMesher.mesh(TrackMesher.Spec.whole(refused.curve().path()), origin));
                 }
-                yield new Shown(selection, target, size, plan, false, meshes, refused.at(), TrackMessages.refused(refused), time);
+                yield new Shown(selection, target, size, plan, false, meshes, refused.at(), TrackMessages.refused(refused), hints, time);
             }
         };
     }
 
     private static void draw(SubmitCustomGeometryEvent event, Shown current) {
-        if (current.meshes().isEmpty() && current.obstruction() == null) {
+        if (current.meshes().isEmpty() && current.obstruction() == null && current.hints().isEmpty()) {
             return;
         }
         SubmitNodeCollector collector = event.getSubmitNodeCollector();
         PoseStack poseStack = event.getPoseStack();
         Vec3 camera = event.getLevelRenderState().cameraRenderState.pos;
+        if (!current.hints().isEmpty()) {
+            drawHints(collector, poseStack, camera, current.hints());
+        }
         int color = ALPHA << 24 | (current.valid() ? VALID : INVALID);
         if (!current.meshes().isEmpty()) {
             var atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
@@ -186,6 +235,32 @@ public final class TrackGhost {
             collector.submitShapeOutline(poseStack, Shapes.block(), lines, 0xFF << 24 | INVALID, width * 2, true);
             poseStack.popPose();
         }
+    }
+
+    // A see-through tile on the floor of each hint block, a little in from its edges so the grid reads as tiles.
+    private static void drawHints(SubmitNodeCollector collector, PoseStack poseStack, Vec3 camera, Hints hints) {
+        BlockPos centre = hints.valid().isEmpty() ? hints.invalid().getFirst() : hints.valid().getFirst();
+        poseStack.pushPose();
+        poseStack.translate(centre.getX() - camera.x, centre.getY() - camera.y, centre.getZ() - camera.z);
+        collector.submitCustomGeometry(poseStack, RenderTypes.debugQuads(), (pose, buffer) -> {
+            for (BlockPos pos : hints.valid()) {
+                tile(pose, buffer, pos.subtract(centre), HINT_ALPHA << 24 | VALID);
+            }
+            for (BlockPos pos : hints.invalid()) {
+                tile(pose, buffer, pos.subtract(centre), HINT_ALPHA << 24 | INVALID);
+            }
+        });
+        poseStack.popPose();
+    }
+
+    private static void tile(PoseStack.Pose pose, VertexConsumer buffer, BlockPos offset, int color) {
+        float x0 = offset.getX() + HINT_INSET, x1 = offset.getX() + 1 - HINT_INSET;
+        float z0 = offset.getZ() + HINT_INSET, z1 = offset.getZ() + 1 - HINT_INSET;
+        float y = offset.getY() + 1 / 128F;
+        buffer.addVertex(pose, x0, y, z0).setColor(color);
+        buffer.addVertex(pose, x0, y, z1).setColor(color);
+        buffer.addVertex(pose, x1, y, z1).setColor(color);
+        buffer.addVertex(pose, x1, y, z0).setColor(color);
     }
 
     private static void emit(PoseStack.Pose pose, VertexConsumer buffer, TrackMesher.Mesh mesh, TextureAtlasSprite[] sprites, int color) {

@@ -29,6 +29,9 @@ breaks if that block goes. Mobs treat track like vanilla rails: one that isn't o
 
    The ghost is **green** when it can be built, with its radius, length and cost on the action bar. It's **red** when
    it can't, with the reason, and anything in the way is outlined.
+
+   When you aim at the ground, the blocks around your aim are tiled green or red too, showing which would make a valid
+   end arriving the same way.
 3. **Build it.** Use Track again and exactly what the ghost showed is built.
 
 Sneak-use clears the selection. So does changing dimension, or breaking the start block.
