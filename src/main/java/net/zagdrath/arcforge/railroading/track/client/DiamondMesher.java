@@ -48,16 +48,16 @@ public final class DiamondMesher {
         if (lightPoints.isEmpty()) {
             lightPoints.add(TrackNodes.anchor(spec.pos()));
         }
-        List<TrackMesher.RailLine> firstRails = rails(spec.pos(), spec.first(), spec.firstBack(), spec.firstAhead());
-        List<TrackMesher.RailLine> secondRails = rails(spec.pos(), spec.second(), spec.secondBack(), spec.secondAhead());
+        List<TrackMesher.RailLine> firstRails = rails(spec.pos(), spec.first(), spec.firstBack(), spec.firstAhead(), 0);
+        List<TrackMesher.RailLine> secondRails = rails(spec.pos(), spec.second(), spec.secondBack(), spec.secondAhead(), 1);
         List<Double> chords = new ArrayList<>();
-        sweep(builder, firstRails, secondRails, lightPoints.size(), chords);
-        sweep(builder, secondRails, firstRails, lightPoints.size(), chords);
+        sweep(builder, firstRails, secondRails, 0, lightPoints.size(), chords);
+        sweep(builder, secondRails, firstRails, 1, lightPoints.size(), chords);
         return builder.build(lightPoints.toArray(Vec3d[]::new), chords.stream().mapToDouble(Double::doubleValue).toArray());
     }
 
-    // A line's two rails over the blocks drawn, as straight lines.
-    private static List<TrackMesher.RailLine> rails(BlockPos pos, TrackShape line, int back, int ahead) {
+    // A line's two rails over the blocks drawn, as straight lines, ranked rank.
+    private static List<TrackMesher.RailLine> rails(BlockPos pos, TrackShape line, int back, int ahead, int rank) {
         Dir8 dir = line.positive();
         double half = TrackNodes.halfStep(dir), step = dir.stepLength();
         Vec3d anchor = TrackNodes.anchor(pos);
@@ -66,14 +66,15 @@ public final class DiamondMesher {
         List<TrackMesher.RailLine> rails = new ArrayList<>();
         for (int side : new int[] {-1, 1}) {
             Vec3d offset = across.scale(side * TrackMesher.GAUGE);
-            rails.add(new TrackMesher.RailLine(from.add(offset), to.add(offset)));
+            rails.add(new TrackMesher.RailLine(from.add(offset), to.add(offset), across.scale(-side), rank));
         }
         return rails;
     }
 
-    // Each rail, cut where the other line's rails cross it.
-    private static void sweep(TrackMesher.Builder builder, List<TrackMesher.RailLine> rails, List<TrackMesher.RailLine> crossing, int lights,
-            List<Double> chords) {
+    // Each rail (ranked rank), slotted and cut where the other line's rails cross it (TrackMesher.crossed): the first line
+    // runs through, the second gives way to it.
+    private static void sweep(TrackMesher.Builder builder, List<TrackMesher.RailLine> rails, List<TrackMesher.RailLine> crossing, int rank,
+            int lights, List<Double> chords) {
         for (TrackMesher.RailLine rail : rails) {
             Vec3d dir = rail.to().subtract(rail.from());
             double length = dir.length();
@@ -83,7 +84,7 @@ public final class DiamondMesher {
             int[] light = new int[n + 1];
             for (int i = 0; i <= n; i++) {
                 Vec3d p = rail.from().lerp(rail.to(), (double) i / n);
-                boolean cut = TrackMesher.crossed(p, dir, crossing);
+                boolean cut = TrackMesher.crossed(p, dir, crossing, rank);
                 points.add(new TrackMesher.RailPoint(p, dir, cut ? 0 : -TrackMesher.HEAD, cut ? 0 : TrackMesher.HEAD));
                 light[i] = Math.min(lights - 1, (int) ((double) i / n * lights));
             }

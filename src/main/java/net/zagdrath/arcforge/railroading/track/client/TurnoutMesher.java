@@ -132,7 +132,8 @@ public final class TurnoutMesher {
                 dirs[i] = dir;
             }
             for (int i = 0; i < n; i++) {
-                lines.add(new TrackMesher.RailLine(centres[i], centres[i + 1]));
+                Vec3d d = dirs[i].add(dirs[i + 1]);
+                lines.add(new TrackMesher.RailLine(centres[i], centres[i + 1], TrackMesher.across(d).scale(-side), track));
             }
         }
 
@@ -176,29 +177,27 @@ public final class TurnoutMesher {
             rails.add(new Rail(t, 1, spec.tracks().get(t)));
         }
 
-        // Timbers, and the light at each.
+        // Timbers (each long enough for every rail crossing its line), and the light at each. Their plates go in once the
+        // rails are laid, under what's there.
         List<Vec3d> lightPoints = new ArrayList<>();
+        double[][] timberSpans = new double[spec.timbers().size()][];
         for (int k = 0; k < spec.timbers().size(); k++) {
             Timber timber = spec.timbers().get(k);
             lightPoints.add(timber.at());
             double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
-            List<Double> plates = new ArrayList<>();
             for (Rail rail : rails) {
                 Double lateral = crossing(rail, timber.at(), timber.dir());
                 if (lateral != null && Math.abs(lateral) <= TIMBER_REACH * 16) {
                     lo = Math.min(lo, lateral);
                     hi = Math.max(hi, lateral);
-                    plates.add(lateral);
                 }
             }
             if (lo > hi) {
                 continue;
             }
-            TrackMesher.Frame frame = TrackMesher.Frame.at(timber.at(), timber.dir());
-            builder.box(frame, lo - TIMBER_OVERHANG, hi + TIMBER_OVERHANG, 0, 1.9, -2, 2, TrackMesher.Texture.TIE, TrackMesher.Texture.TIE, k);
-            for (double plate : plates) {
-                builder.box(frame, plate - 3, plate + 3, 1.5, 2.5, -1, 1, TrackMesher.Texture.PLATE, TrackMesher.Texture.PLATE, k);
-            }
+            timberSpans[k] = new double[] {lo, hi};
+            builder.box(TrackMesher.Frame.at(timber.at(), timber.dir()), lo - TIMBER_OVERHANG, hi + TIMBER_OVERHANG, 0, 1.9, -2, 2,
+                    TrackMesher.Texture.TIE, TrackMesher.Texture.TIE, k);
         }
         if (lightPoints.isEmpty()) {
             lightPoints.add(rails.getFirst().centres[0]);
@@ -241,7 +240,7 @@ public final class TurnoutMesher {
                 List<TrackMesher.RailLine> steep = otherLines(rails, other.track);
                 List<TrackMesher.RailPoint> guard = new ArrayList<>();
                 for (TrackMesher.RailPoint point : guard(other, frog.index(), rail.side)) {
-                    guard.add(point.present() && TrackMesher.crossed(point.centre(), point.dir(), steep) ? new TrackMesher.RailPoint(point.centre(), point.dir(), 0, 0) : point);
+                    guard.add(point.present() && TrackMesher.crossed(point.centre(), point.dir(), steep, Integer.MAX_VALUE) ? new TrackMesher.RailPoint(point.centre(), point.dir(), 0, 0) : point);
                 }
                 pieces.add(new Piece(other, guard, 3, false));
             }
@@ -266,6 +265,35 @@ public final class TurnoutMesher {
                 if (a.present() && b.present()) {
                     laid.add(new Laid(middle(a), middle(b), (a.hi() - a.lo() + b.hi() - b.lo()) / 4));
                 }
+            }
+        }
+        // Plates on each timber under the rails laid across it; side by side (a wing rail by its vee, a guard rail by its
+        // running rail), one plate under both.
+        for (int k = 0; k < spec.timbers().size(); k++) {
+            if (timberSpans[k] == null) {
+                continue;
+            }
+            Timber timber = spec.timbers().get(k);
+            Vec3d f = new Vec3d(timber.dir().x(), 0, timber.dir().z()).normalize(), side = TrackMesher.across(f);
+            List<Double> under = new ArrayList<>();
+            for (Laid piece : laid) {
+                double a = piece.from().subtract(timber.at()).dot(f), b = piece.to().subtract(timber.at()).dot(f);
+                if (a <= 0 && b > 0 || a >= 0 && b < 0) {
+                    double lateral = piece.from().lerp(piece.to(), a / (a - b)).subtract(timber.at()).dot(side) / PX;
+                    if (lateral >= timberSpans[k][0] - 3 && lateral <= timberSpans[k][1] + 3) {
+                        under.add(lateral);
+                    }
+                }
+            }
+            under.sort(null);
+            TrackMesher.Frame frame = TrackMesher.Frame.at(timber.at(), timber.dir());
+            for (int i = 0; i < under.size();) {
+                int j = i;
+                while (j + 1 < under.size() && under.get(j + 1) - under.get(j) < 6) {
+                    j++;
+                }
+                builder.box(frame, under.get(i) - 3, under.get(j) + 3, 1.5, 2.5, -1, 1, TrackMesher.Texture.PLATE, TrackMesher.Texture.PLATE, k);
+                i = j + 1;
             }
         }
         return builder.build(lightPoints.toArray(Vec3d[]::new), chords.stream().mapToDouble(Double::doubleValue).toArray());
@@ -409,7 +437,7 @@ public final class TurnoutMesher {
                 for (Frog frog : obtuse) {
                     point = pointRail(rail, i, point, frog);
                 }
-                if (point.present() && TrackMesher.crossed(point.centre(), point.dir(), steep)) {
+                if (point.present() && TrackMesher.crossed(point.centre(), point.dir(), steep, rail.track)) {
                     point = absent(rail, i);
                 }
                 // Past the crossing it's the wing rail, laid with the guard rails after the running rails.

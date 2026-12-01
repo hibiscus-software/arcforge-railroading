@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.IntPredicate;
 
+import org.jspecify.annotations.Nullable;
 import net.zagdrath.arcforge.railroading.track.geom.BezierPath;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
@@ -95,8 +96,14 @@ public final class TrackMesher {
         }
     }
 
-    // Another rail the mesh's rails give way to: a straight piece of its centre line at the rail bottom.
-    public record RailLine(Vec3d from, Vec3d to) {}
+    // Another rail the mesh's rails give way to: a straight piece of its centre line at the rail bottom. Where it's known
+    // (a diamond's or a turnout piece's rails), which way its track lies (inward, square to it) and its rank: where rails
+    // cross steeply, the lower-ranked runs through, slotted only for the other track's flanges (crossed).
+    public record RailLine(Vec3d from, Vec3d to, @Nullable Vec3d inward, int rank) {
+        public RailLine(Vec3d from, Vec3d to) {
+            this(from, to, null, 0);
+        }
+    }
 
     // Quads as STRIDE floats per vertex, four vertices each; per quad, its texture, the tie whose light it takes, and
     // whether it's part of a switch blade. chords are the rail chords' lengths in px.
@@ -189,6 +196,14 @@ public final class TrackMesher {
     // rail's head and a flangeway of its centre line, measured square to it, plus however far this rail's own head reaches
     // across it at that angle. The rail is cut there, leaving the gap a wheel's flange runs through.
     static boolean crossed(Vec3d point, Vec3d dir, List<RailLine> rails) {
+        return crossed(point, dir, rails, Integer.MAX_VALUE);
+    }
+
+    // The same for a rail of rank: against rails whose track side is known, the way a crossing's casting is: where the
+    // rail heads meet they're solid, the one ranked first running through; each rail is slotted a flangeway wide on the
+    // inside of the other's head, where the other track's flanges pass; and the one ranked second gives way to the other's
+    // head too.
+    static boolean crossed(Vec3d point, Vec3d dir, List<RailLine> rails, int rank) {
         Vec3d f = dir.normalize();
         for (RailLine line : rails) {
             Vec3d along = line.to().subtract(line.from());
@@ -208,7 +223,17 @@ public final class TrackMesher {
                 continue;
             }
             Vec3d square = rel.subtract(along.scale(t));
-            if (Math.hypot(square.x(), square.z()) < reach) {
+            if (line.inward() == null) {
+                if (Math.hypot(square.x(), square.z()) < reach) {
+                    return true;
+                }
+                continue;
+            }
+            // How far (px) towards the other's track this point is from its centre line, and how far this rail's head
+            // reaches either side of that, measured the same way.
+            double inward = square.dot(line.inward()) / PX, half = HEAD * cos;
+            double lo = rank < line.rank() ? HEAD : -HEAD, hi = HEAD + FLANGEWAY;
+            if (inward - half < hi && inward + half > lo) {
                 return true;
             }
         }
