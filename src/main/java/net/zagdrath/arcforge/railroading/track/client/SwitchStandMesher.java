@@ -10,30 +10,38 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // A switch stand: the hand-thrown kind that sits beside a switch's points on its two head ties, which reach out from
 // under the track to carry it (TurnoutMesher draws those, and the throw rod from the stand to the blades). As a real low
 // stand is built:
-// - a foot flange on each head tie, bolted down at both ends, and a bed casting across them;
-// - on the bed, a round gearbox with a stepped cap, the spindle coming out of its top;
-// - on its outer side the lever's round hub; the yellow hand lever swings over through a half circle in the plane along
-//   the track to throw the switch, and rests on a keeper post on the flange at either end of its swing;
+// - a foot flange on each head tie, bolted down at both ends;
+// - standing on them, a round cast pedestal (the gearbox), flared at its foot, with a stepped cap and the collar the
+//   spindle comes out of;
+// - on its outer side the lever's round hub; the yellow hand lever, one bent frame (a straight bar with a hand hold loop
+//   off it), swings over through a half circle in the plane along the track to throw the switch, and rests on a keeper
+//   post on a flange at either end of its swing;
 // - on its inner side the crank, with the clevis pin the throw rod hangs on;
 // - up the spindle, the target: two discs crossed at right angles (a + seen from above), green one and red the other, so
 //   a train sees one face on and the other edge on; a quarter turn as the lever goes over swaps them.
 //
-// Sizes in px, in the stand's frame: x out from the track, y up from the ground, z along the track. The head ties lie
-// across it at z = -6 and 6.
+// Every face shows the textures' grain at 1 texel per px, and no less than MIN_SPAN texels across, so even the smallest
+// parts aren't one flat tone. Sizes in px, in the stand's frame: x out from the track, y up from the ground, z along the
+// track. The head ties lie across it at z = -6 and 6.
 public final class SwitchStandMesher {
     private static final double PX = 1 / 16.0;
     private static final double TIE_TOP = 1.9;
-    // The bed casting's top, the gearbox's top and the cap's.
-    private static final double BED = TIE_TOP + 1.8, BOX_TOP = 5.8, CAP_TOP = 7.2;
+    private static final double FLANGE_TOP = TIE_TOP + 0.8;
+    // The pedestal: its flared foot's top, its body's radius and top, and its cap's top.
+    private static final double FOOT_TOP = FLANGE_TOP + 1.0, BODY = 3.2, BODY_TOP = 9.4, CAP_TOP = 11.0;
     // The lever's pivot, how far it reaches and how far below level it rests at either end of its swing (degrees).
-    private static final double PIVOT_X = 4.8, PIVOT_Y = 4.6;
+    private static final double PIVOT_X = 5.0, PIVOT_Y = 7.0;
     private static final double LEVER = 13;
-    private static final double REST = 6;
+    private static final double REST = 15;
+    // The hand hold's frame: the bar's and the loop's half thickness, px.
+    private static final double BAR = 0.6;
     // The spindle's top, and the target's middle on it and its discs' radius.
     private static final double SPINDLE_TOP = 22.4;
     private static final double TARGET_Y = 18.6;
     private static final double DISC = 3.4;
     private static final int DISC_SIDES = 20;
+    // The least a face's texture spans, texels: below it a face would show one or two flat tones.
+    private static final double MIN_SPAN = 3;
     // Where the crank's clevis pin is, out from the stand's middle (towards the track): TurnoutMesher's throw rod ends here.
     static final double CRANK = 5.2;
 
@@ -47,60 +55,58 @@ public final class SwitchStandMesher {
         // Built in a frame whose x is out from the track: the track frame's across, turned round when it's on the left.
         boolean left = out.dot(ground.a()) < 0;
         TrackMesher.Frame frame = left ? new TrackMesher.Frame(ground.origin(), ground.a().scale(-1), ground.u(), ground.f().scale(-1)) : ground;
+        Vec3d x = frame.a(), y = frame.u(), z = frame.f();
 
-        // Foot flanges on the head ties, each bolted at both ends, and the bed casting across them.
-        for (double z : new double[] {-6, 6}) {
-            box(builder, frame, -6.5, 6.5, TIE_TOP, TIE_TOP + 0.8, z - 1.8, z + 1.8, TrackMesher.Texture.IRON);
-            for (double x : new double[] {-5.3, 5.3}) {
-                cylinder(builder, frame.point(x, TIE_TOP + 0.8, z), frame.u(), frame.a(), frame.f(), 0.7, 0.6, 6, TrackMesher.Texture.STEEL);
+        // Foot flanges on the head ties, each bolted at both ends.
+        for (double tie : new double[] {-6, 6}) {
+            box(builder, frame, -6, 6, TIE_TOP, FLANGE_TOP, tie - 1.8, tie + 1.8, TrackMesher.Texture.IRON);
+            for (double bolt : new double[] {-4.9, 4.9}) {
+                cylinder(builder, frame.point(bolt, FLANGE_TOP, tie), y, x, z, 0.75, 0.7, 6, TrackMesher.Texture.STEEL);
             }
         }
-        box(builder, frame, -4.2, 4.2, TIE_TOP + 0.8, BED, -7, 7, TrackMesher.Texture.IRON);
-        // Ribs down the bed's sides, from the gearbox out to the flanges.
-        for (double x : new double[] {-4.2, 3.6}) {
-            box(builder, frame, x, x + 0.6, BED, BED + 0.8, -6.5, 6.5, TrackMesher.Texture.IRON);
+        // The pedestal: its flared foot across both flanges, its body, its stepped cap and the spindle's collar.
+        cylinder(builder, frame.point(0, FLANGE_TOP, 0), y, x, z, 4.4, FOOT_TOP - FLANGE_TOP, 16, TrackMesher.Texture.IRON);
+        cylinder(builder, frame.point(0, FOOT_TOP, 0), y, x, z, BODY, BODY_TOP - FOOT_TOP, 14, TrackMesher.Texture.IRON);
+        cylinder(builder, frame.point(0, BODY_TOP, 0), y, x, z, 2.6, 0.8, 12, TrackMesher.Texture.IRON);
+        cylinder(builder, frame.point(0, BODY_TOP + 0.8, 0), y, x, z, 1.6, CAP_TOP - BODY_TOP - 0.8, 10, TrackMesher.Texture.IRON);
+        // The lever's hub: a round boss out of the pedestal's side.
+        cylinder(builder, frame.point(BODY - 0.4, PIVOT_Y, 0), x, y, z.scale(-1), 1.8, PIVOT_X - BODY + 0.4, 12, TrackMesher.Texture.IRON);
+        // The keepers the lever rests on, at either end of its swing, on the flanges.
+        double keeperZ = 6.4, keeperTop = PIVOT_Y - keeperZ * Math.tan(Math.toRadians(REST)) - BAR;
+        for (double side : new double[] {-1, 1}) {
+            box(builder, frame, PIVOT_X + 0.5, PIVOT_X + 2.3, FLANGE_TOP, keeperTop, side * keeperZ - 0.7, side * keeperZ + 0.7,
+                    TrackMesher.Texture.IRON);
         }
-        // The gearbox and its stepped cap, round, and the collar the spindle turns in.
-        cylinder(builder, frame.point(0, BED, 0), frame.u(), frame.a(), frame.f(), 3.4, BOX_TOP - BED, 12, TrackMesher.Texture.IRON);
-        cylinder(builder, frame.point(0, BOX_TOP, 0), frame.u(), frame.a(), frame.f(), 2.7, 0.7, 12, TrackMesher.Texture.IRON);
-        cylinder(builder, frame.point(0, BOX_TOP + 0.7, 0), frame.u(), frame.a(), frame.f(), 1.8, CAP_TOP - BOX_TOP - 0.7, 10, TrackMesher.Texture.IRON);
-        // The lever's hub, a round boss out of the gearbox's side, and the keepers it rests on at either end of its swing.
-        cylinder(builder, frame.point(2.6, PIVOT_Y, 0), frame.a(), frame.u(), frame.f().scale(-1), 1.7, PIVOT_X - 2.6, 10, TrackMesher.Texture.IRON);
-        double restY = PIVOT_Y - (LEVER - 6) * Math.sin(Math.toRadians(REST)) - 0.6;
-        for (double z : new double[] {-6.6, 6.6}) {
-            box(builder, frame, PIVOT_X + 0.4, PIVOT_X + 2.2, TIE_TOP + 0.8, restY, z - 0.6, z + 0.6, TrackMesher.Texture.IRON);
-        }
-        // The crank on the inner side and the clevis pin the throw rod hangs on.
-        box(builder, frame, -CRANK - 0.8, -3, BED - 1, BED - 0.2, -0.9, 0.9, TrackMesher.Texture.IRON);
-        cylinder(builder, frame.point(-CRANK, 0.4, 0), frame.u(), frame.a(), frame.f(), 0.45, BED - 0.2, 6, TrackMesher.Texture.STEEL);
+        // The crank on the inner side, and the clevis pin the throw rod hangs on.
+        box(builder, frame, -CRANK - 0.9, -BODY + 0.4, FOOT_TOP, FOOT_TOP + 1.0, -0.9, 0.9, TrackMesher.Texture.IRON);
+        cylinder(builder, frame.point(-CRANK, 0.4, 0), y, x, z, 0.45, FOOT_TOP + 1.3 - 0.4, 6, TrackMesher.Texture.STEEL);
 
         // The spindle, turning with the target, and its cap.
         double turn = Math.toRadians(90 * lever);
-        Vec3d spinA = frame.a().scale(Math.cos(turn)).add(frame.f().scale(Math.sin(turn)));
-        Vec3d spinF = frame.a().scale(-Math.sin(turn)).add(frame.f().scale(Math.cos(turn)));
-        TrackMesher.Frame spindle = new TrackMesher.Frame(frame.point(0, 0, 0), spinA, frame.u(), spinF);
-        cylinder(builder, spindle.point(0, CAP_TOP, 0), spindle.u(), spindle.a(), spindle.f(), 0.6, 13, 8, TrackMesher.Texture.STEEL);
-        cylinder(builder, spindle.point(0, CAP_TOP + 13, 0), spindle.u(), spindle.a(), spindle.f(), 0.6, SPINDLE_TOP - CAP_TOP - 13, 8,
-                TrackMesher.Texture.STEEL);
-        cylinder(builder, spindle.point(0, SPINDLE_TOP, 0), spindle.u(), spindle.a(), spindle.f(), 0.9, 0.5, 8, TrackMesher.Texture.STEEL);
+        Vec3d spinA = x.scale(Math.cos(turn)).add(z.scale(Math.sin(turn)));
+        Vec3d spinF = x.scale(-Math.sin(turn)).add(z.scale(Math.cos(turn)));
+        cylinder(builder, frame.point(0, CAP_TOP, 0), y, spinA, spinF, 0.6, SPINDLE_TOP - CAP_TOP, 8, TrackMesher.Texture.STEEL);
+        cylinder(builder, frame.point(0, SPINDLE_TOP, 0), y, spinA, spinF, 0.9, 0.5, 8, TrackMesher.Texture.STEEL);
         // The target: green across the track (facing along it), red along it; a quarter turn swaps them.
-        disc(builder, spindle.point(0, TARGET_Y, 0), spindle.a(), spindle.u(), spindle.f(), TrackMesher.Texture.PAINT_GREEN);
-        disc(builder, spindle.point(0, TARGET_Y, 0), spindle.f(), spindle.u(), spindle.a(), TrackMesher.Texture.PAINT_RED);
+        Vec3d centre = frame.point(0, TARGET_Y, 0);
+        disc(builder, centre, spinA, y, spinF, TrackMesher.Texture.PAINT_GREEN);
+        disc(builder, centre, spinF, y, spinA, TrackMesher.Texture.PAINT_RED);
 
         // The lever: swung about the pivot in the stand's y-z plane, from lying towards -z (0) over to +z (1).
         double angle = Math.toRadians(-REST + (180 + 2 * REST) * lever);
-        Vec3d along = frame.f().scale(-Math.cos(angle)).add(frame.u().scale(Math.sin(angle)));
-        Vec3d up = frame.f().scale(Math.sin(angle)).add(frame.u().scale(Math.cos(angle)));
-        Vec3d pivot = frame.point(PIVOT_X + 1.3, PIVOT_Y, 0);
-        // In the lever's own frame: z along it, y its up, x square to both (out from the stand, or in: sign says).
-        TrackMesher.Frame arm = new TrackMesher.Frame(pivot, TrackMesher.cross(up, along), up, along);
-        double sign = arm.a().dot(frame.a()) >= 0 ? 1 : -1;
-        // Its eye round the pin, the bar, and the hand hold: a loop out to the side off the bar's far half.
-        cylinder(builder, frame.point(PIVOT_X, PIVOT_Y, 0), frame.a(), frame.u(), frame.f().scale(-1), 1.3, 1.4, 10, TrackMesher.Texture.PAINT_YELLOW);
-        box(builder, arm, -0.6, 0.6, -0.6, 0.6, 0, LEVER, TrackMesher.Texture.PAINT_YELLOW);
-        beam(builder, arm, sign * 0.4, 5, sign * 5, 7.5);
-        beam(builder, arm, sign * 5, 7.5, sign * 5, LEVER - 1.2);
-        beam(builder, arm, sign * 5, LEVER - 1.2, sign * 0.4, LEVER);
+        Vec3d along = z.scale(-Math.cos(angle)).add(y.scale(Math.sin(angle)));
+        Vec3d up = z.scale(Math.sin(angle)).add(y.scale(Math.cos(angle)));
+        Vec3d pivot = frame.point(PIVOT_X + 1.2, PIVOT_Y, 0);
+        // Its eye round the pin, then the frame: the bar out from the eye, and the hand hold off its far half, out from the
+        // stand, closing back to the bar near the eye.
+        cylinder(builder, frame.point(PIVOT_X, PIVOT_Y, 0), x, y, z.scale(-1), 1.3, 1.6, 12, TrackMesher.Texture.PAINT_YELLOW);
+        Vec3d outward = x;
+        double[][] path = {{0, 0.4}, {0, LEVER}, {5.2, LEVER - 2.4}, {5.2, 6.0}};
+        Vec3d[] points = new Vec3d[path.length];
+        for (int k = 0; k < path.length; k++) {
+            points[k] = pivot.add(outward.scale(path[k][0] * PX)).add(along.scale(path[k][1] * PX));
+        }
+        frameLoop(builder, points, up, BAR, TrackMesher.Texture.PAINT_YELLOW);
         return builder.build(new Vec3d[] {at}, new double[0]);
     }
 
@@ -109,20 +115,61 @@ public final class SwitchStandMesher {
         builder.box(frame, x0, x1, y0, y1, z0, z1, texture, texture, 0);
     }
 
-    // A round bar of the hand hold in the lever's plane, from (x0, z0) to (x1, z1) in its frame (px).
-    private static void beam(TrackMesher.Builder builder, TrackMesher.Frame arm, double x0, double z0, double x1, double z1) {
-        Vec3d from = arm.point(x0, 0, z0), to = arm.point(x1, 0, z1);
-        Vec3d f = to.subtract(from);
-        double length = f.length() / PX;
-        f = f.normalize();
-        Vec3d u = arm.u();
-        Vec3d a = TrackMesher.cross(u, f).normalize();
-        builder.box(new TrackMesher.Frame(from, a, u, f), -0.5, 0.5, -0.5, 0.5, -0.4, length + 0.4, TrackMesher.Texture.PAINT_YELLOW,
-                TrackMesher.Texture.PAINT_YELLOW, 0);
+    // A closed frame of square bar (half px thick each way) through points (in a plane square to up), swept as one
+    // piece with mitred corners: each corner's section lies on the line halving its angle, so neighbouring lengths meet
+    // exactly, with no overlap and no gap.
+    private static void frameLoop(TrackMesher.Builder builder, Vec3d[] points, Vec3d up, double half, TrackMesher.Texture texture) {
+        int n = points.length;
+        // Which way round the loop goes, to know which side of each length is outside.
+        Vec3d centroid = Vec3d.ZERO;
+        for (Vec3d p : points) {
+            centroid = centroid.add(p.scale(1.0 / n));
+        }
+        Vec3d[] outside = new Vec3d[n];
+        for (int k = 0; k < n; k++) {
+            Vec3d d = points[(k + 1) % n].subtract(points[k]).normalize();
+            Vec3d side = TrackMesher.cross(d, up).normalize();
+            Vec3d mid = points[k].add(points[(k + 1) % n]).scale(0.5);
+            outside[k] = side.dot(mid.subtract(centroid)) >= 0 ? side : side.scale(-1);
+        }
+        // Each corner's mitre: outward along the line halving it, far enough that the bar keeps its thickness.
+        Vec3d[] outer = new Vec3d[n], inner = new Vec3d[n];
+        for (int k = 0; k < n; k++) {
+            Vec3d before = outside[(k + n - 1) % n], after = outside[k];
+            Vec3d mitre = before.add(after).normalize();
+            double reach = half * PX / Math.max(0.2, mitre.dot(after));
+            outer[k] = points[k].add(mitre.scale(reach));
+            inner[k] = points[k].add(mitre.scale(-reach));
+        }
+        Vec3d lift = up.scale(half * PX);
+        double run = 0;
+        for (int k = 0; k < n; k++) {
+            int m = (k + 1) % n;
+            double length = Math.max(MIN_SPAN, points[m].subtract(points[k]).length() / PX);
+            double u0 = run % 16;
+            if (u0 + length > 16) {
+                u0 = Math.max(0, 16 - length);
+            }
+            double u1 = Math.min(16, u0 + length), span = Math.max(MIN_SPAN, 2 * half);
+            double[][] uv = {{u0, 0}, {u1, 0}, {u1, span}, {u0, span}};
+            Vec3d d = points[m].subtract(points[k]).normalize();
+            // Outside, inside, top, bottom.
+            builder.face(new Vec3d[] {outer[k].subtract(lift), outer[m].subtract(lift), outer[m].add(lift), outer[k].add(lift)}, uv, outside[k], texture, 0);
+            builder.face(new Vec3d[] {inner[k].add(lift), inner[m].add(lift), inner[m].subtract(lift), inner[k].subtract(lift)}, uv,
+                    outside[k].scale(-1), texture, 0);
+            builder.face(new Vec3d[] {inner[k].add(lift), outer[k].add(lift), outer[m].add(lift), inner[m].add(lift)}, uv, up, texture, 0);
+            builder.face(new Vec3d[] {outer[k].subtract(lift), inner[k].subtract(lift), inner[m].subtract(lift), outer[m].subtract(lift)}, uv,
+                    up.scale(-1), texture, 0);
+            run += length;
+            if (d.length() == 0) {
+                break;
+            }
+        }
     }
 
     // A round part (sides faceted): from base along axis for length px, radius px round; e1 and e2 square to the axis
-    // and each other. Its sides and its far end are drawn, at 1 texel per px.
+    // and each other. Its sides and its far end are drawn, its sides unrolled at 1 texel per px (each facet at least
+    // MIN_SPAN texels round, so a thin part still shows its grain), its end at 1:1 (at least MIN_SPAN across).
     private static void cylinder(TrackMesher.Builder builder, Vec3d base, Vec3d axis, Vec3d e1, Vec3d e2, double radius, double length, int sides,
             TrackMesher.Texture texture) {
         Vec3d top = base.add(axis.scale(length * PX));
@@ -132,7 +179,8 @@ public final class SwitchStandMesher {
             dirs[k] = e1.scale(Math.cos(t)).add(e2.scale(Math.sin(t)));
             ring[k] = dirs[k].scale(radius * PX);
         }
-        double facet = 2 * Math.PI * radius / sides;
+        double facet = Math.max(MIN_SPAN, 2 * Math.PI * radius / sides), tall = Math.min(16, Math.max(MIN_SPAN, length));
+        double capScale = Math.max(1, MIN_SPAN / (2 * radius));
         for (int k = 0; k < sides; k++) {
             int n = (k + 1) % sides;
             Vec3d normal = dirs[k].add(dirs[n]).normalize();
@@ -140,20 +188,20 @@ public final class SwitchStandMesher {
             if (u0 + facet > 16) {
                 u0 = 16 - facet;
             }
-            double v1 = Math.min(16, length);
             builder.face(new Vec3d[] {base.add(ring[k]), base.add(ring[n]), top.add(ring[n]), top.add(ring[k])},
-                    new double[][] {{u0, v1}, {u0 + facet, v1}, {u0 + facet, 0}, {u0, 0}}, normal, texture, 0);
+                    new double[][] {{u0, tall}, {u0 + facet, tall}, {u0 + facet, 0}, {u0, 0}}, normal, texture, 0);
             builder.face(new Vec3d[] {top, top.add(ring[k]), top.add(ring[n]), top.add(ring[n])},
-                    new double[][] {{8, 8}, uv(ring[k], e1, e2), uv(ring[n], e1, e2), uv(ring[n], e1, e2)}, axis, texture, 0);
+                    new double[][] {{8, 8}, uv(ring[k], e1, e2, capScale), uv(ring[n], e1, e2, capScale), uv(ring[n], e1, e2, capScale)}, axis,
+                    texture, 0);
         }
     }
 
-    private static double[] uv(Vec3d offset, Vec3d e1, Vec3d e2) {
-        return new double[] {8 + offset.dot(e1) / PX, 8 + offset.dot(e2) / PX};
+    private static double[] uv(Vec3d offset, Vec3d e1, Vec3d e2, double scale) {
+        return new double[] {8 + offset.dot(e1) / PX * scale, 8 + offset.dot(e2) / PX * scale};
     }
 
     // A target disc round centre in the plane of e1 (across) and e2 (up), facing ±normal, DISC px round and a little
-    // thick; its faces and rim all in its colour.
+    // thick; its faces at 1:1 and its rim unrolled round it, all in its colour.
     private static void disc(TrackMesher.Builder builder, Vec3d centre, Vec3d e1, Vec3d e2, Vec3d normal, TrackMesher.Texture texture) {
         double thickness = 0.4 * PX;
         Vec3d[] front = new Vec3d[DISC_SIDES], back = new Vec3d[DISC_SIDES];
@@ -167,13 +215,16 @@ public final class SwitchStandMesher {
         }
         Vec3d frontCentre = centre.add(normal.scale(thickness / 2)), backCentre = centre.add(normal.scale(-thickness / 2));
         double[] mid = {8, 8};
+        double arc = Math.max(MIN_SPAN, 2 * Math.PI * DISC / DISC_SIDES);
         for (int k = 0; k < DISC_SIDES; k++) {
             int n = (k + 1) % DISC_SIDES;
             builder.face(new Vec3d[] {frontCentre, front[k], front[n], front[n]}, new double[][] {mid, uv[k], uv[n], uv[n]}, normal, texture, 0);
             builder.face(new Vec3d[] {backCentre, back[n], back[k], back[k]}, new double[][] {mid, uv[n], uv[k], uv[k]}, normal.scale(-1), texture, 0);
             double t = 2 * Math.PI * (k + 0.5) / DISC_SIDES;
             Vec3d outward = e1.scale(Math.cos(t)).add(e2.scale(Math.sin(t)));
-            builder.face(new Vec3d[] {front[k], back[k], back[n], front[n]}, new double[][] {uv[k], uv[k], uv[n], uv[n]}, outward, texture, 0);
+            double u0 = (k * arc) % (16 - arc);
+            builder.face(new Vec3d[] {front[k], back[k], back[n], front[n]}, new double[][] {{u0, 0}, {u0, MIN_SPAN}, {u0 + arc, MIN_SPAN}, {u0 + arc, 0}},
+                    outward, texture, 0);
         }
     }
 }

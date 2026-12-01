@@ -11,7 +11,8 @@ import javax.imageio.ImageIO;
 
 // Paints the switch stand's textures (16x16 tiles, laid at 1 texel per px by its mesher) in Arcforge's large model
 // style (arcforge docs/TEXTURE_STYLE.md, "Large model texturing"): no noise, only a low-contrast brushed material grain of
-// four neighbouring tones in steps of 3, with no lone pixels and no checkers, after tools/LargeModelTextureGen.java.
+// four neighbouring tones in steps of 5-6 (the top of the guide's 2-6, so it reads on small parts), with no lone
+// pixels and no checkers, after tools/LargeModelTextureGen.java.
 // - cast_iron: the stand's casting, in the machine steel (field median about 67);
 // - steel: its rods, spindle and bolts, in the lighter generator steel (about 85);
 // - yellow_paint, red_paint, green_paint: its lever and target, enamel in the accent colours (hazard yellow, FE red, and
@@ -31,11 +32,11 @@ public final class StandTextureGen {
     static BufferedImage out;
 
     public static void main(String[] args) throws Exception {
-        tile("cast_iron", STEEL, new int[] { 63, 66, 69, 72 }, 31);
-        tile("steel", GEN, new int[] { 79, 82, 85, 88 }, 37);
-        tile("yellow_paint", YELLOW, new int[] { 163, 166, 169, 172 }, 41);
-        tile("red_paint", RED, new int[] { 105, 108, 111, 114 }, 43);
-        tile("green_paint", GREEN, new int[] { 96, 99, 102, 105 }, 47);
+        tile("cast_iron", STEEL, new int[] { 59, 64, 69, 74 }, 31);
+        tile("steel", GEN, new int[] { 76, 81, 86, 91 }, 37);
+        tile("yellow_paint", YELLOW, new int[] { 158, 164, 170, 176 }, 41);
+        tile("red_paint", RED, new int[] { 100, 106, 112, 118 }, 43);
+        tile("green_paint", GREEN, new int[] { 92, 98, 104, 110 }, 47);
     }
 
     static void tile(String name, int[][] ramp, int[] tones, long seed) throws Exception {
