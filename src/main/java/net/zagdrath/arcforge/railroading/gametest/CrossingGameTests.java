@@ -59,25 +59,18 @@ final class CrossingGameTests {
         for (BlockPos pos : new BlockPos[] {new BlockPos(3, 2, 5), new BlockPos(7, 2, 5), new BlockPos(5, 2, 3), new BlockPos(5, 2, 7)}) {
             helper.assertFalse(helper.getBlockState(pos).getValue(TrackBlock.TURNOUT), Component.literal("draws itself: " + pos));
         }
-        // Its rails stop short of each other where they cross, leaving flangeways: no running surface near the four
-        // points where the two lines' rails meet.
+        // Laid like a casting: solid where the two lines' rail heads meet, and each rail slotted for the other line's
+        // flanges, a flangeway wide on the inside of that line's rails.
         BlockPos at = helper.absolutePos(CROSSING);
         Vec3d origin = TrackRenderGeometry.origin(at);
         TrackMesher.Mesh mesh = DiamondMesher.mesh(new DiamondMesher.Spec(at, TrackShape.NORTH_SOUTH, TrackShape.EAST_WEST, 1, 1, 1, 1), origin);
-        float[] v = mesh.vertices();
-        for (int q = 0; q < mesh.quadCount(); q++) {
-            if (mesh.textures()[q] != TrackMesher.Texture.RUNNING) {
-                continue;
-            }
-            for (int corner = 0; corner < 4; corner++) {
-                int i = (q * 4 + corner) * TrackMesher.STRIDE;
-                double x = v[i] + origin.x(), z = v[i + 2] + origin.z();
-                for (int sx : new int[] {-1, 1}) {
-                    for (int sz : new int[] {-1, 1}) {
-                        double dx = x - (at.getX() + 0.5 + sx * TrackMesher.GAUGE), dz = z - (at.getZ() + 0.5 + sz * TrackMesher.GAUGE);
-                        helper.assertTrue(Math.hypot(dx, dz) * 16 > 2.5, Component.literal("running surface in a crossing's gap at " + x + ", " + z));
-                    }
-                }
+        double cx = at.getX() + 0.5, cz = at.getZ() + 0.5, g = TrackMesher.GAUGE, slot = (2 + 0.75) / 16;
+        for (int sx : new int[] {-1, 1}) {
+            for (int sz : new int[] {-1, 1}) {
+                double x = cx + sx * g, z = cz + sz * g;
+                helper.assertTrue(running(mesh, origin, x, z), Component.literal("solid where the rails meet at " + x + ", " + z));
+                helper.assertFalse(running(mesh, origin, x, z - sz * slot), Component.literal("north-south rail slotted at " + x + ", " + z));
+                helper.assertFalse(running(mesh, origin, x - sx * slot, z), Component.literal("east-west rail slotted at " + x + ", " + z));
             }
         }
         TrackMesherGameTests.assertWinding(helper, mesh);
@@ -87,6 +80,32 @@ final class CrossingGameTests {
         helper.assertTrue(Math.abs(TrackPaths.straight(level, helper.absolutePos(new BlockPos(0, 2, 5)), Dir8.EAST).length() - 10) < 1e-9,
                 Component.literal("east-west runs through"));
         helper.succeed();
+    }
+
+    // Whether a mesh's running surface (its upward faces) covers the point x, z.
+    private static boolean running(TrackMesher.Mesh mesh, Vec3d origin, double x, double z) {
+        float[] v = mesh.vertices();
+        for (int q = 0; q < mesh.quadCount(); q++) {
+            if (mesh.textures()[q] != TrackMesher.Texture.RUNNING) {
+                continue;
+            }
+            double sign = 0;
+            boolean inside = true;
+            for (int corner = 0; corner < 4 && inside; corner++) {
+                int i = (q * 4 + corner) * TrackMesher.STRIDE, j = (q * 4 + (corner + 1) % 4) * TrackMesher.STRIDE;
+                double ax = v[i] + origin.x(), az = v[i + 2] + origin.z(), bx = v[j] + origin.x(), bz = v[j + 2] + origin.z();
+                double cross = (bx - ax) * (z - az) - (bz - az) * (x - ax);
+                if (Math.abs(cross) < 1e-9) {
+                    continue;
+                }
+                inside = sign == 0 || Math.signum(cross) == sign;
+                sign = Math.signum(cross);
+            }
+            if (inside && sign != 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Breaking a crossing drops both lines' track.
