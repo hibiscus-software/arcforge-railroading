@@ -85,10 +85,11 @@ public final class TrackRenderGeometry {
     // one (otherwise to the line between its two curves).
     public static TurnoutMesher.Spec turnout(TrackTurnouts.Turnout turnout) {
         TrackShape shape = TrackShape.of(turnout.dir());
-        TrackPath left = turnout.left().path(), right = turnout.right().path();
-        TrackPath reference = turnout.left().straight() ? left : turnout.right().straight() ? right : TurnoutMesher.between(left, right);
+        List<TrackPath> paths = turnout.routes().stream().map(TrackTurnouts.Route::path).toList();
+        TrackPath reference = turnout.routes().stream().filter(TrackTurnouts.Route::straight).map(TrackTurnouts.Route::path).findFirst()
+                .orElse(TurnoutMesher.between(paths.getFirst(), paths.getLast()));
         double first = pitch(shape) - tieGap(shape, turnout.node(), turnout.dir());
-        return new TurnoutMesher.Spec(left, right, turnout.length(), first, pitch(shape), reference, turnout.leftSet());
+        return new TurnoutMesher.Spec(paths, turnout.length(), first, pitch(shape), reference, turnout.setIndex());
     }
 
     // Which of a piece's ties sit over track blocks: where a curve runs over a line (at a junction), that line's own ties

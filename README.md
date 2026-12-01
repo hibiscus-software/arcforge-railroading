@@ -44,16 +44,17 @@ straight track before and after it, so curves of the same turn look alike. Hold 
 instead; then only the longer side of a turn gets straight track. The ghost changes as you press it.
 
 A track end can take more than one curve, which makes a junction: pick an end that already has a curve, or carries on
-as straight track, and build another from it. A curve may pass over other track, so it can branch off a line. Where a track end splits exactly two ways (the line
-carrying on and one curve leaving it, or two curves: a wye) it's built as a turnout, from the end of the block it leaves
-to where the two routes are 3 blocks apart: stock rails along the outside, switch blades that start as thin tips against
-them and widen as the routes part, closure rails, a frog with a flangeway gap, wing rails and the vee's nose, guard rails
-across from it, and long timbers under both routes. The straight blocks it covers leave their own drawing to it. An end
-with three or more routes isn't a turnout yet; its curves just give way to the track they run over. Curves only join at
-track blocks: aiming the ghost at a curve says so.
+as straight track, and build another from it. A curve may pass over other track, so it can branch off a line. Where a track end splits (the line carrying on and
+curves leaving it, or only curves: a wye) it's built as a turnout, from the end of the block it leaves to where every
+route is 3 blocks from the next: stock rails along the outside, switch blades that start as knife-edge tips against them
+and thicken as the routes part, closure rails, a frog with flangeway gaps, wing rails and a vee nose wherever two rails
+cross, guard rails across from each frog, and long timbers under all the routes. Three-way turnouts work the same way.
+The straight blocks a turnout covers leave their drawing to it. The ghost shows the turnout a curve will make. Curves only
+join at track blocks: aiming the ghost at a curve says so.
 
-A turnout's switch is set for the straight route to start with (on a wye, the left). Use the turnout with an empty hand,
-on its node or any block it covers, to flip it: the blades swing across, and trains will take the route it's set for.
+A turnout's switch is set for the straight route to start with (with none, the leftmost). Use the turnout with an empty
+hand, on its node or any block it covers, to set it for the next route along: the blades swing across, and trains will
+take the route it's set for.
 
 A straight run laid across track running another way makes a crossing, built as a diamond: the first line's ties under
 the square where the lines overlap, and both lines' rails cut a flangeway clear of each other where they cross. It breaks

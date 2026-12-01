@@ -5,6 +5,9 @@
 
 package net.zagdrath.arcforge.railroading.gametest;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
@@ -112,6 +115,28 @@ final class TurnoutGameTests {
         TrackTurnouts.Turnout turnout = TrackTurnouts.at(helper.getLevel(), helper.absolutePos(NODE), Dir8.SOUTH, curve);
         helper.assertTrue(turnout != null && (curve.equals(turnout.left().curve()) || curve.equals(turnout.right().curve())),
                 Component.literal("the planned curve makes a turnout"));
+        helper.succeed();
+    }
+
+    // Three ways: the junction layout (the line, and curves east and west) is one turnout, the line in the middle; its
+    // switch starts set straight on and steps through the routes in turn; its piece winds the right way.
+    static void threeWay(GameTestHelper helper) {
+        JunctionGameTests.layout(helper);
+        ServerLevel level = helper.getLevel();
+        BlockPos node = helper.absolutePos(JunctionGameTests.NODE);
+        TrackTurnouts.Turnout turnout = TrackTurnouts.at(level, node, Dir8.SOUTH);
+        helper.assertTrue(turnout != null && turnout.routes().size() == 3, Component.literal("a three-way turnout"));
+        helper.assertTrue(turnout.routes().get(1).straight(), Component.literal("the line in the middle"));
+        helper.assertTrue(turnout.set().straight(), Component.literal("set straight on to start with"));
+        List<String> order = new ArrayList<>();
+        for (int k = 0; k < 3; k++) {
+            order.add(TrackTurnouts.flip(level, node, TrackNodes.anchor(node).add(new Vec3d(0, 0, 0.3))));
+        }
+        helper.assertValueEqual(order, List.of("right", "left", "straight"), Component.literal("flips in turn"));
+        TrackMesher.Mesh mesh = TurnoutMesher.mesh(TrackRenderGeometry.turnout(TrackTurnouts.at(level, node, Dir8.SOUTH)),
+                TrackRenderGeometry.origin(node));
+        helper.assertTrue(mesh.quadCount() > 0, Component.literal("meshed"));
+        TrackMesherGameTests.assertWinding(helper, mesh);
         helper.succeed();
     }
 

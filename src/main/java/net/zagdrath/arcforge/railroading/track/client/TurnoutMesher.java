@@ -11,18 +11,20 @@ import java.util.List;
 import net.zagdrath.arcforge.railroading.track.geom.TrackPath;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
-// Builds a turnout (TrackTurnouts) as one piece, from its toe to where its two routes part, the way the real thing is
-// laid out:
+// Builds a turnout (TrackTurnouts) as one piece, from its toe to where its routes part, the way the real thing is laid
+// out. With its routes from left to right:
 //
-// - stock rails: the left route's left rail and the right route's right rail, unbroken;
-// - switch blades: the other two rails start as a thin tip against the inside of the stock rail across from them and
-//   widen as the routes part, until they're whole rails (the closure rails) at their own places;
-// - the frog, where those two cross: each stops short at the throat, leaving a flangeway, and carries on as a wing rail
-//   beside the far side of the vee; past the crossing they start again, meeting in the vee's nose;
-// - guard rails inside each stock rail across from the frog, flared at both ends;
-// - timbers under both routes, each long enough to carry every rail it crosses.
+// - stock rails: the leftmost route's left rail and the rightmost route's right rail, unbroken;
+// - switch blades: every other rail starts as a thin tip against the inside of the stock rail on its side and widens as
+//   its route parts from the others, until it's a whole rail (a closure rail) at its own place; the blades of the
+//   route the switch is set for lie closed against the stock rails, the others stand open;
+// - frogs, wherever two of those inner rails cross: each stops short at the throat, leaving a flangeway, and carries on
+//   as a wing rail beside the far side of the vee; past the crossing they start again, meeting in the vee's nose (a
+//   rail crossing several others does this at each);
+// - guard rails across from each frog, inside the routes' other rails, flared at both ends;
+// - timbers under all the routes, each long enough to carry every rail it crosses.
 //
-// The blades are marked (Mesh.blades) for when switches move them. Pure Java, like TrackMesher, so tests can check it.
+// The blades are marked (Mesh.blades). Pure Java, like TrackMesher, so tests can check it.
 public final class TurnoutMesher {
     private static final double PX = 1 / 16.0;
     private static final double STEP = 1 / 16.0;
@@ -30,7 +32,7 @@ public final class TurnoutMesher {
     private static final double FLANGEWAY = 1.5;
     // A blade's tip, px: a knife edge against the stock rail, thickening evenly to a whole head at its heel.
     private static final double TIP = 0.15;
-    // How far the open blade's tip stands off its stock rail, px; it closes up towards the heel, where it pivots.
+    // How far an open blade's tip stands off its stock rail, px; it closes up towards the heel, where it pivots.
     static final double OPEN = 3.0;
     // How sharply wing rails bend in towards the vee: the width of their knee, px.
     private static final double KNEE = 2.0;
@@ -47,10 +49,11 @@ public final class TurnoutMesher {
 
     private TurnoutMesher() {}
 
-    // The turnout's routes from its toe (left as seen leaving it, then right), how far along them it reaches, where the
-    // timbers are (first at first along the reference route, then every pitch), and the reference route the timbers lie
-    // square to: the straight one if there is one, otherwise the line between the two (between()).
-    public record Spec(TrackPath left, TrackPath right, double length, double first, double pitch, TrackPath reference, boolean leftSet) {}
+    // The turnout's routes from its toe, left to right as seen leaving it; how far along them it reaches; where the
+    // timbers are (first at first along the reference route, then every pitch), and the reference route they lie square
+    // to (the straight one if there is one, otherwise the line between the outermost two, between()); and which route
+    // the switch is set for.
+    public record Spec(List<TrackPath> routes, double length, double first, double pitch, TrackPath reference, int set) {}
 
     // The line halfway between two routes from the same toe, for a wye's timbers.
     public static TrackPath between(TrackPath a, TrackPath b) {
@@ -79,11 +82,20 @@ public final class TurnoutMesher {
         }
     }
 
+    // Where an inner rail crosses another (its partner): at point index, the partner, and the side (-1 left, 1 right)
+    // this rail keeps to as it comes up to the crossing.
+    private record Frog(int index, Rail partner, int side) {}
+
     public static TrackMesher.Mesh mesh(Spec spec, Vec3d origin) {
         TrackMesher.Builder builder = new TrackMesher.Builder(origin);
         int n = Math.max(2, (int) Math.ceil(spec.length() / STEP));
-        Rail leftStock = rail(spec.left(), spec.length(), n, -1), leftInner = rail(spec.left(), spec.length(), n, 1);
-        Rail rightInner = rail(spec.right(), spec.length(), n, -1), rightStock = rail(spec.right(), spec.length(), n, 1);
+        int m = spec.routes().size();
+        Rail[] lefts = new Rail[m], rights = new Rail[m];
+        for (int k = 0; k < m; k++) {
+            lefts[k] = rail(spec.routes().get(k), spec.length(), n, -1);
+            rights[k] = rail(spec.routes().get(k), spec.length(), n, 1);
+        }
+        Rail leftStock = lefts[0], rightStock = rights[m - 1];
         double[] s = new double[n + 1];
         for (int i = 0; i <= n; i++) {
             s[i] = spec.length() * i / n;
@@ -95,7 +107,11 @@ public final class TurnoutMesher {
         for (double at = spec.first(); at <= spec.length() - 2 * PX; at += spec.pitch()) {
             timberAt.add(at);
         }
-        Rail[] all = {leftStock, leftInner, rightInner, rightStock};
+        List<Rail> all = new ArrayList<>();
+        for (int k = 0; k < m; k++) {
+            all.add(lefts[k]);
+            all.add(rights[k]);
+        }
         for (int k = 0; k < timberAt.size(); k++) {
             double at = timberAt.get(k);
             Vec3d p = spec.reference().positionAt(at), t = spec.reference().tangentAt(at);
@@ -120,7 +136,7 @@ public final class TurnoutMesher {
             }
         }
         if (lightPoints.isEmpty()) {
-            lightPoints.add(spec.left().positionAt(0));
+            lightPoints.add(spec.routes().getFirst().positionAt(0));
         }
         int[] lights = new int[n + 1];
         for (int i = 0; i <= n; i++) {
@@ -132,62 +148,99 @@ public final class TurnoutMesher {
         TrackMesher.sweep(builder, whole(leftStock), lights, chords, i -> false);
         TrackMesher.sweep(builder, whole(rightStock), lights, chords, i -> false);
 
-        // The inner rails: blades against the stock rails, then the frog where they cross.
-        int crossAt = crossing(rightInner, leftInner);
-        List<TrackMesher.RailPoint> rightApproach = new ArrayList<>(), rightAfter = new ArrayList<>();
-        List<TrackMesher.RailPoint> leftApproach = new ArrayList<>(), leftAfter = new ArrayList<>();
-        // How far across each inner rail its stock rail is (px), and where it's clear of it: its blade's heel.
-        double[] toStockR = new double[n + 1], toStockL = new double[n + 1];
-        int heelR = n, heelL = n;
-        for (int i = 0; i <= n; i++) {
-            toStockR[i] = offset(rightInner, i, leftStock);
-            toStockL[i] = offset(leftInner, i, rightStock);
-            if (heelR == n && (Double.isNaN(toStockR[i]) || toStockR[i] <= -2 * TrackMesher.HEAD)) {
-                heelR = i;
+        // The inner rails: a route's left rail (past the first) starts against the left stock rail and crosses the right
+        // rails of the routes to its left; a route's right rail (before the last) starts against the right stock rail and
+        // crosses the left rails of the routes to its right.
+        for (int k = 0; k < m; k++) {
+            boolean set = k == spec.set();
+            if (k > 0) {
+                List<Frog> frogs = new ArrayList<>();
+                for (int j = 0; j < k; j++) {
+                    int at = crossing(lefts[k], rights[j]);
+                    if (at >= 0) {
+                        frogs.add(new Frog(at, rights[j], -1));
+                    }
+                }
+                inner(builder, lefts[k], leftStock, -1, frogs, set, s, lights, chords);
             }
-            if (heelL == n && (Double.isNaN(toStockL[i]) || toStockL[i] >= 2 * TrackMesher.HEAD)) {
-                heelL = i;
-            }
-        }
-        // The blade of the route the switch is set for lies closed against its stock rail; the other stands open. The
-        // left route runs on the right-hand blade (its own inner rail, against the right stock rail), and the other way.
-        double openR = spec.leftSet() ? OPEN : 0, openL = spec.leftSet() ? 0 : OPEN;
-        for (int i = 0; i <= n; i++) {
-            double toOtherR = offset(rightInner, i, leftInner), toOtherL = offset(leftInner, i, rightInner);
-            boolean before = crossAt < 0 || i <= crossAt;
-            if (before) {
-                // Blades from the toe to their heels; then the closure rails, which bend in a flangeway outside the other
-                // rail as they near the frog, and carry on past it as wing rails.
-                rightApproach.add(i < heelR ? bladePoint(rightInner, i, toStockR[i], (double) i / heelR, -1, openR)
-                        : wing(rightInner, leftInner, i, -1));
-                leftApproach.add(i < heelL ? bladePoint(leftInner, i, toStockL[i], (double) i / heelL, 1, openL)
-                        : wing(leftInner, rightInner, i, 1));
-                rightAfter.add(absent(rightInner, i));
-                leftAfter.add(absent(leftInner, i));
-            } else {
-                double past = s[i] - s[crossAt];
-                // Wing rails carry on beside the vee for WING blocks, flaring at the end.
-                rightApproach.add(past <= WING ? flared(wing(rightInner, leftInner, i, -1), leftInner.dirs()[i], -1, WING - past)
-                        : absent(rightInner, i));
-                leftApproach.add(past <= WING ? flared(wing(leftInner, rightInner, i, 1), rightInner.dirs()[i], 1, WING - past)
-                        : absent(leftInner, i));
-                // The vee: each rail from where they're NOSE apart, meeting the other halfway between.
-                rightAfter.add(Double.isNaN(toOtherR) || -toOtherR >= NOSE ? point(rightInner, i, nose(toOtherR)) : absent(rightInner, i));
-                leftAfter.add(Double.isNaN(toOtherL) || toOtherL >= NOSE ? point(leftInner, i, nose(toOtherL)) : absent(leftInner, i));
+            if (k < m - 1) {
+                List<Frog> frogs = new ArrayList<>();
+                for (int j = k + 1; j < m; j++) {
+                    int at = crossing(rights[k], lefts[j]);
+                    if (at >= 0) {
+                        frogs.add(new Frog(at, lefts[j], 1));
+                    }
+                }
+                inner(builder, rights[k], rightStock, 1, frogs, set, s, lights, chords);
             }
         }
-        int bladesR = heelR, bladesL = heelL;
-        TrackMesher.sweep(builder, rightApproach, lights, chords, i -> i <= bladesR);
-        TrackMesher.sweep(builder, leftApproach, lights, chords, i -> i <= bladesL);
-        TrackMesher.sweep(builder, rightAfter, lights, chords, i -> false);
-        TrackMesher.sweep(builder, leftAfter, lights, chords, i -> false);
 
-        // Guard rails inside the stock rails, across from the frog.
-        if (crossAt >= 0) {
-            guard(builder, leftStock, s, crossAt, 1, lights, chords);
-            guard(builder, rightStock, s, crossAt, -1, lights, chords);
+        // Guard rails across from each frog, inside the other rails of the two routes through it.
+        for (int k = 0; k < m; k++) {
+            for (int j = k + 1; j < m; j++) {
+                int at = crossing(lefts[j], rights[k]);
+                if (at >= 0) {
+                    guard(builder, lefts[k], s, at, 1, lights, chords);
+                    guard(builder, rights[j], s, at, -1, lights, chords);
+                }
+            }
         }
         return builder.build(lightPoints.toArray(Vec3d[]::new), chords.stream().mapToDouble(Double::doubleValue).toArray());
+    }
+
+    // An inner rail: its blade from the toe against its stock rail (on side stockSide; closed if its route is the one
+    // set), then a stretch to each frog it meets, in order. Each stretch starts at the nose of the frog before it (or the
+    // toe), bends in a flangeway outside the partner of the frog after it, and carries on past that crossing as a wing
+    // rail.
+    private static void inner(TrackMesher.Builder builder, Rail rail, Rail stock, int stockSide, List<Frog> frogs, boolean closed, double[] s,
+            int[] lights, List<Double> chords) {
+        int n = rail.size() - 1;
+        frogs.sort((a, b) -> Integer.compare(a.index(), b.index()));
+        // The blade's heel: where the rail is clear of its stock rail.
+        int heel = n;
+        double[] toStock = new double[n + 1];
+        for (int i = 0; i <= n; i++) {
+            toStock[i] = offset(rail, i, stock);
+            if (heel == n && (Double.isNaN(toStock[i]) || Math.abs(toStock[i]) >= 2 * TrackMesher.HEAD)) {
+                heel = i;
+            }
+        }
+        double open = closed ? 0 : OPEN;
+        for (int f = 0; f <= frogs.size(); f++) {
+            Frog before = f == 0 ? null : frogs.get(f - 1), after = f == frogs.size() ? null : frogs.get(f);
+            int from = before == null ? 0 : before.index();
+            int wingEnd = after == null ? n : Math.min(n, after.index() + (int) Math.round(WING / STEP));
+            List<TrackMesher.RailPoint> points = new ArrayList<>();
+            for (int i = 0; i <= n; i++) {
+                if (i < from || i > wingEnd) {
+                    points.add(absent(rail, i));
+                    continue;
+                }
+                TrackMesher.RailPoint point;
+                if (after != null && i > after.index()) {
+                    // Past the next crossing: the wing rail, flaring at its end.
+                    double past = s[i] - s[after.index()];
+                    point = flared(wing(rail, after.partner(), i, after.side()), after.partner().dirs()[i], after.side(), WING - past);
+                } else if (before == null && i < heel) {
+                    point = bladePoint(rail, i, toStock[i], (double) i / heel, stockSide, open);
+                } else {
+                    point = after == null ? point(rail, i, new double[] {-TrackMesher.HEAD, TrackMesher.HEAD}) : wing(rail, after.partner(), i, after.side());
+                }
+                if (before != null) {
+                    // Past the frog before: the vee, from where the two are NOSE apart, meeting the partner halfway.
+                    double toPartner = offset(rail, i, before.partner());
+                    if (!Double.isNaN(toPartner) && Math.abs(toPartner) < NOSE) {
+                        point = absent(rail, i);
+                    } else {
+                        double[] head = nose(toPartner);
+                        point = new TrackMesher.RailPoint(point.centre(), point.dir(), Math.max(point.lo(), head[0]), Math.min(point.hi(), head[1]));
+                    }
+                }
+                points.add(point);
+            }
+            int blade = f == 0 ? heel : -1;
+            TrackMesher.sweep(builder, points, lights, chords, i -> i < blade);
+        }
     }
 
     // A route's rail on one side (-1 left, 1 right), n + 1 points from 0 to length.
@@ -298,16 +351,21 @@ public final class TurnoutMesher {
         TrackMesher.sweep(builder, points, lights, chords, i -> false);
     }
 
-    // Where the right inner rail crosses the left one: the first point past which it's to the left one's right, or -1.
-    private static int crossing(Rail rightInner, Rail leftInner) {
-        for (int i = 1; i < rightInner.size(); i++) {
-            double before = rightInner.centres()[i - 1].subtract(leftInner.centres()[i - 1]).dot(TrackMesher.across(leftInner.dirs()[i - 1]));
-            double after = rightInner.centres()[i].subtract(leftInner.centres()[i]).dot(TrackMesher.across(leftInner.dirs()[i]));
-            if (before < 0 && after >= 0) {
+    // Where a rail crosses another: the first point at which it's on the other side of it from where it started, or -1.
+    private static int crossing(Rail rail, Rail other) {
+        double start = side(rail, other, 0);
+        for (int i = 1; i < rail.size(); i++) {
+            double now = side(rail, other, i);
+            if (start != 0 && Math.signum(now) == -Math.signum(start)) {
                 return i;
             }
         }
         return -1;
+    }
+
+    // Which side of the other rail a rail is at point i: across the other's direction (positive right).
+    private static double side(Rail rail, Rail other, int i) {
+        return rail.centres()[i].subtract(other.centres()[i]).dot(TrackMesher.across(other.dirs()[i]));
     }
 
     // Where a rail crosses the line square to t through p, as px across t from p, or null when it doesn't.

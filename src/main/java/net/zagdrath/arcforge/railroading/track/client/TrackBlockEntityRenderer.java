@@ -105,9 +105,11 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
     }
 
     // A turnout's mesh, from its node's block corner, keyed by its routes and length.
-    private record TurnoutKey(@Nullable TrackConnection left, @Nullable TrackConnection right, double length, boolean leftSet) {
+    private record TurnoutKey(List<@Nullable TrackConnection> routes, double length, int set) {
         static TurnoutKey of(TrackTurnouts.Turnout turnout) {
-            return new TurnoutKey(turnout.left().curve(), turnout.right().curve(), turnout.length(), turnout.leftSet());
+            List<@Nullable TrackConnection> curves = new ArrayList<>();
+            turnout.routes().forEach(route -> curves.add(route.curve()));
+            return new TurnoutKey(curves, turnout.length(), turnout.setIndex());
         }
     }
 

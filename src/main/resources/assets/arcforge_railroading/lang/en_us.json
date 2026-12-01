@@ -23,6 +23,7 @@
   "message.arcforge_railroading.track.route.straight": "straight on",
   "message.arcforge_railroading.track.route.left": "the left",
   "message.arcforge_railroading.track.route.right": "the right",
+  "message.arcforge_railroading.track.route.middle": "the middle",
   "message.arcforge_railroading.track.on_curve": "Curves join at track blocks, not partway along a curve",
   "message.arcforge_railroading.track.items": "Not enough track: needs %s",
   "message.arcforge_railroading.track.paving": "Not enough of the offhand block to pave: needs %s",
