@@ -111,6 +111,42 @@ public final class TrackMesher {
         public int quadCount() {
             return textures.length;
         }
+
+        // Meshes made from the same origin, as one.
+        public static Mesh concat(List<Mesh> meshes) {
+            if (meshes.size() == 1) {
+                return meshes.getFirst();
+            }
+            int floats = 0, quads = 0, lights = 0, chords = 0;
+            for (Mesh mesh : meshes) {
+                floats += mesh.vertices.length;
+                quads += mesh.quadCount();
+                lights += mesh.lightPoints.length;
+                chords += mesh.chords.length;
+            }
+            float[] vertices = new float[floats];
+            Texture[] textures = new Texture[quads];
+            int[] groups = new int[quads];
+            Vec3d[] points = new Vec3d[lights];
+            double[] allChords = new double[chords];
+            boolean[] blades = new boolean[quads];
+            int f = 0, q = 0, l = 0, c = 0;
+            for (Mesh mesh : meshes) {
+                System.arraycopy(mesh.vertices, 0, vertices, f, mesh.vertices.length);
+                System.arraycopy(mesh.textures, 0, textures, q, mesh.quadCount());
+                System.arraycopy(mesh.blades, 0, blades, q, mesh.quadCount());
+                for (int k = 0; k < mesh.quadCount(); k++) {
+                    groups[q + k] = mesh.lightGroups[k] + l;
+                }
+                System.arraycopy(mesh.lightPoints, 0, points, l, mesh.lightPoints.length);
+                System.arraycopy(mesh.chords, 0, allChords, c, mesh.chords.length);
+                f += mesh.vertices.length;
+                q += mesh.quadCount();
+                l += mesh.lightPoints.length;
+                c += mesh.chords.length;
+            }
+            return new Mesh(vertices, textures, groups, points, allChords, blades);
+        }
     }
 
     private TrackMesher() {}

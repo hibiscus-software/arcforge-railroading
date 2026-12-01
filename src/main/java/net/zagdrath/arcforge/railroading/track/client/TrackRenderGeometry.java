@@ -19,10 +19,13 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.AABB;
 import net.zagdrath.arcforge.railroading.track.TrackBlockEntity;
+import net.zagdrath.arcforge.railroading.track.TrackBlock;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
+import net.zagdrath.arcforge.railroading.track.TrackCrossings;
 import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.TrackSettings;
 import net.zagdrath.arcforge.railroading.track.TrackShape;
@@ -82,6 +85,117 @@ public final class TrackRenderGeometry {
         Vec3d endDir = fromB > 0 ? path.tangentAt(end) : connection.bDir().unit();
         return new TrackMesher.Spec(path, start, end, ties, path.positionAt(start), startDir, path.positionAt(end), endDir);
     }
+
+    // A curve as drawn in the world: less the stretches turnouts at its ends take, and with the stretches where it
+    // crosses straight track (TrackCrossings, those the line's blocks have been given to) drawn as crossing pieces; the
+    // rest in segments between them, each with its surroundings. Two are equal when they'd draw the same.
+    public static final class CurveParts {
+        public final List<TrackMesher.Spec> segments = new ArrayList<>();
+        public final List<Surroundings> surroundings = new ArrayList<>();
+        public final List<TrackCrossings.Crossing> crossings = new ArrayList<>();
+        private final List<Double> bounds = new ArrayList<>();
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof CurveParts other && bounds.equals(other.bounds) && surroundings.equals(other.surroundings)
+                    && crossings.equals(other.crossings);
+        }
+
+        @Override
+        public int hashCode() {
+            return bounds.hashCode() * 31 + crossings.hashCode();
+        }
+    }
+
+    public static CurveParts parts(BlockGetter level, TrackConnection connection) {
+        CurveParts parts = new CurveParts();
+        double length = connection.path().length();
+        double start = TrackTurnouts.trim(level, connection, connection.a()), end = length - TrackTurnouts.trim(level, connection, connection.b());
+        if (end - start < 1e-3) {
+            return parts;
+        }
+        List<TrackCrossings.Crossing> crossings = new ArrayList<>();
+        for (TrackCrossings.Crossing crossing : TrackCrossings.of(level, connection)) {
+            boolean given = true;
+            for (BlockPos pos : crossing.blocks()) {
+                BlockState state = level.getBlockState(pos);
+                given &= state.getBlock() instanceof TrackBlock && state.getValue(TrackBlock.TURNOUT);
+            }
+            if (given && crossing.from() >= start && crossing.to() <= end) {
+                crossings.add(crossing);
+            }
+        }
+        crossings.sort(Comparator.comparingDouble(TrackCrossings.Crossing::from));
+        double at = start;
+        for (TrackCrossings.Crossing crossing : crossings) {
+            if (crossing.from() < at) {
+                continue;
+            }
+            segment(level, connection, parts, at, crossing.from());
+            parts.crossings.add(crossing);
+            at = crossing.to();
+        }
+        segment(level, connection, parts, at, end);
+        return parts;
+    }
+
+    private static void segment(BlockGetter level, TrackConnection connection, CurveParts parts, double from, double to) {
+        if (to - from < 1e-3) {
+            return;
+        }
+        TrackMesher.Spec spec = trimmed(connection, from, connection.path().length() - to);
+        parts.segments.add(spec);
+        parts.surroundings.add(surroundings(level, connection, spec));
+        parts.bounds.add(from);
+        parts.bounds.add(to);
+    }
+
+    // A curve's crossing of a line as a piece (TurnoutMesher): the line's stretch over its blocks first (so it runs
+    // through where they cross steeply), the curve's stretch, and the line's ties as its blocks' models lay them. Where
+    // they cross at a shallow angle the line's ties are long timbers carrying both; where steeply, they carry the line,
+    // and the curve keeps its own ties where they'd clear them.
+    public static TurnoutMesher.Spec crossing(TrackCrossings.Crossing crossing) {
+        TrackShape line = crossing.line();
+        List<BlockPos> blocks = crossing.blocks();
+        List<TurnoutMesher.Track> tracks = List.of(DiamondMesher.track(blocks.getFirst(), line, 0, blocks.size() - 1),
+                new TurnoutMesher.Track(crossing.curve().path(), crossing.from(), crossing.to()));
+        Vec3d u = line.positive().unit(), anchor = TrackNodes.anchor(blocks.getFirst());
+        BezierPath path = crossing.curve().path();
+        // The angle they cross at: the curve's direction where it's nearest the line's centre.
+        double nearest = Double.MAX_VALUE, cos = 1;
+        for (double s = crossing.from(); s <= crossing.to(); s += 1 / 16.0) {
+            Vec3d rel = path.positionAt(s).subtract(anchor), t = path.tangentAt(s);
+            double off = Math.abs(rel.x() * u.z() - rel.z() * u.x());
+            if (off < nearest) {
+                nearest = off;
+                cos = Math.abs(t.x() * u.x() + t.z() * u.z()) / Math.hypot(t.x(), t.z());
+            }
+        }
+        boolean shallow = cos > Math.cos(Math.toRadians(35));
+        List<TurnoutMesher.Timber> timbers = new ArrayList<>();
+        for (BlockPos pos : blocks) {
+            timbers.addAll(DiamondMesher.ties(pos, line, shallow ? CROSSING_LONG_TIE_REACH : CROSSING_TIE_REACH));
+        }
+        if (shallow) {
+            return new TurnoutMesher.Spec(tracks, List.of(), timbers);
+        }
+        for (double s = crossing.from() + TrackMesher.TIE_PITCH / 2; s <= crossing.to() - TrackMesher.TIE_PITCH / 2 + 1e-9; s += TrackMesher.TIE_PITCH) {
+            Vec3d p = path.positionAt(s), t = path.tangentAt(s), rel = p.subtract(anchor);
+            double off = Math.abs(rel.x() * u.z() - rel.z() * u.x());
+            // How far across the line the tie reaches: half its length, turned by the angle between the two.
+            double turned = Math.abs(t.x() * u.x() + t.z() * u.z()) / Math.hypot(t.x(), t.z());
+            if (off > CROSSING_TIE_REACH + 7 / 16.0 + (TrackMesher.GAUGE + 7 / 16.0) * turned + 0.1) {
+                timbers.add(new TurnoutMesher.Timber(p, t, 1.2));
+            }
+        }
+        return new TurnoutMesher.Spec(tracks, List.of(), timbers);
+    }
+
+    // How far across a crossing's line ties look for rails to carry: the line's own, its guard rails, and the curve's
+    // close by.
+    private static final double CROSSING_TIE_REACH = 1.6;
+    // How far across a shallow crossing's line its long timbers look: as far as the curve's far rail gets in it.
+    private static final double CROSSING_LONG_TIE_REACH = 4.0;
 
     // A turnout's piece: its routes, timbers carrying on the node's tie spacing, square to the straight route if it has
     // one (otherwise to the line between its two curves).

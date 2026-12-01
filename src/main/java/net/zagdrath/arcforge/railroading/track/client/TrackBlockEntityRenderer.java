@@ -38,6 +38,7 @@ import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
 import net.zagdrath.arcforge.railroading.track.TrackBlock;
 import net.zagdrath.arcforge.railroading.track.TrackBlockEntity;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
+import net.zagdrath.arcforge.railroading.track.TrackCrossings;
 import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.TrackShape;
 import net.zagdrath.arcforge.railroading.track.TrackTurnouts;
@@ -77,30 +78,27 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
     private static final class Cached {
         final TrackMesher.@Nullable Mesh mesh;
         final int[] lights;
-        final TrackRenderGeometry.@Nullable Surroundings surroundings;
-        final double start, end;
+        final TrackRenderGeometry.CurveParts parts;
         long litAt = Long.MIN_VALUE;
 
-        Cached(TrackMesher.@Nullable Mesh mesh, TrackRenderGeometry.@Nullable Surroundings surroundings, double start, double end) {
+        Cached(TrackMesher.@Nullable Mesh mesh, TrackRenderGeometry.CurveParts parts) {
             this.mesh = mesh;
             this.lights = new int[mesh == null ? 0 : mesh.lightPoints().length];
-            this.surroundings = surroundings;
-            this.start = start;
-            this.end = end;
+            this.parts = parts;
         }
 
-        static Cached of(TrackConnection connection, TrackMesher.@Nullable Spec spec, TrackRenderGeometry.@Nullable Surroundings surroundings) {
-            if (spec == null || surroundings == null) {
-                return new Cached(null, null, 0, 0);
+        // The curve's segments and its crossings' pieces, as one mesh.
+        static Cached of(TrackConnection connection, TrackRenderGeometry.CurveParts parts) {
+            Vec3d origin = TrackRenderGeometry.origin(connection.primary());
+            List<TrackMesher.Mesh> meshes = new ArrayList<>();
+            for (int k = 0; k < parts.segments.size(); k++) {
+                boolean[] hidden = parts.surroundings.get(k).hiddenTies();
+                meshes.add(TrackMesher.mesh(parts.segments.get(k), origin, t -> !hidden[t], parts.surroundings.get(k).others()));
             }
-            boolean[] hidden = surroundings.hiddenTies();
-            return new Cached(TrackMesher.mesh(spec, TrackRenderGeometry.origin(connection.primary()), k -> !hidden[k], surroundings.others()),
-                    surroundings, spec.start(), spec.end());
-        }
-
-        boolean same(TrackMesher.@Nullable Spec spec, TrackRenderGeometry.@Nullable Surroundings surroundings) {
-            return spec == null ? mesh == null
-                    : mesh != null && start == spec.start() && end == spec.end() && this.surroundings.equals(surroundings);
+            for (TrackCrossings.Crossing crossing : parts.crossings) {
+                meshes.add(TurnoutMesher.mesh(TrackRenderGeometry.crossing(crossing), origin));
+            }
+            return new Cached(meshes.isEmpty() ? null : TrackMesher.Mesh.concat(meshes), parts);
         }
     }
 
@@ -165,10 +163,9 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
             }
             Cached cached = connection.renderCache() instanceof Cached c ? c : null;
             if (cached == null || Math.abs(time - cached.litAt) >= LIGHT_INTERVAL) {
-                TrackMesher.Spec spec = TrackRenderGeometry.connection(level, connection);
-                TrackRenderGeometry.Surroundings surroundings = spec == null ? null : TrackRenderGeometry.surroundings(level, connection, spec);
-                if (cached == null || !cached.same(spec, surroundings)) {
-                    cached = Cached.of(connection, spec, surroundings);
+                TrackRenderGeometry.CurveParts parts = TrackRenderGeometry.parts(level, connection);
+                if (cached == null || !cached.parts.equals(parts)) {
+                    cached = Cached.of(connection, parts);
                     connection.setRenderCache(cached);
                 }
             }
@@ -214,8 +211,9 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
         TrackShape cross = track.getBlockState().getValue(TrackBlock.CROSS).shape();
         if (cross != null) {
             TrackShape first = track.shape();
-            DiamondKey key = new DiamondKey(first, cross, first.phaseAt(pos), along(level, pos, first, -1), along(level, pos, first, 1),
-                    along(level, pos, cross, -1), along(level, pos, cross, 1));
+            int firstReach = TrackTurnouts.crossingReach(first, cross), crossReach = TrackTurnouts.crossingReach(cross, first);
+            DiamondKey key = new DiamondKey(first, cross, first.phaseAt(pos), along(level, pos, first, -1, firstReach), along(level, pos, first, 1, firstReach),
+                    along(level, pos, cross, -1, crossReach), along(level, pos, cross, 1, crossReach));
             TrackMesher.Mesh mesh = DIAMONDS.computeIfAbsent(key, k -> DiamondMesher.mesh(new DiamondMesher.Spec(pos, k.first(), k.second(),
                     k.firstBack(), k.firstAhead(), k.secondBack(), k.secondAhead()), TrackRenderGeometry.origin(pos)));
             int[] lights = new int[mesh.lightPoints().length];
@@ -230,10 +228,14 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
         }
     }
 
-    // 1 when the block next to pos along line (sign -1 back, 1 ahead) carries it, otherwise 0.
-    private static int along(Level level, BlockPos pos, TrackShape line, int sign) {
+    // How many blocks past pos along line (sign -1 back, 1 ahead), up to reach, carry it unbroken.
+    private static int along(Level level, BlockPos pos, TrackShape line, int sign, int reach) {
         Dir8 dir = sign > 0 ? line.positive() : line.positive().opposite();
-        return TrackNodes.runsAlong(level, TrackNodes.step(pos, dir, 1), line) ? 1 : 0;
+        int k = 0;
+        while (k < reach && TrackNodes.runsAlong(level, TrackNodes.step(pos, dir, k + 1), line)) {
+            k++;
+        }
+        return k;
     }
 
     // Samples a mesh's tie lights.

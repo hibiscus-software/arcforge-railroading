@@ -117,6 +117,9 @@ public class TrackBlockEntity extends BlockEntity {
         connections.add(connection);
         renderBox = null;
         sync();
+        if (level != null) {
+            TrackCrossings.refresh(level, connection);
+        }
         return true;
     }
 
@@ -126,6 +129,9 @@ public class TrackBlockEntity extends BlockEntity {
         if (removed) {
             renderBox = null;
             sync();
+            if (level != null) {
+                TrackCrossings.refresh(level, connection);
+            }
         }
         return removed;
     }

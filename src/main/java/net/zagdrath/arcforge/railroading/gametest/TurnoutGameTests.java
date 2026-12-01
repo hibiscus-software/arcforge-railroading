@@ -21,6 +21,7 @@ import net.zagdrath.arcforge.railroading.track.TrackBlock;
 import net.zagdrath.arcforge.railroading.track.TrackBlockEntity;
 import net.zagdrath.arcforge.railroading.track.TrackBreaking;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
+import net.zagdrath.arcforge.railroading.track.TrackCrossings;
 import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.TrackPlacement;
 import net.zagdrath.arcforge.railroading.track.TrackShape;
@@ -183,6 +184,45 @@ final class TurnoutGameTests {
         TrackMesher.Mesh mesh = TurnoutMesher.mesh(complex.spec(), TrackRenderGeometry.origin(complex.owner().node()));
         helper.assertTrue(mesh.quadCount() > 0, Component.literal("meshed"));
         TrackMesherGameTests.assertWinding(helper, mesh);
+        helper.succeed();
+    }
+
+    // A curve built across a line makes a level crossing: the line's blocks in it are given to the curve, which draws them
+    // with itself as one piece, the rest of it in segments either side; broken, the line draws itself again.
+    static void curveCrossing(GameTestHelper helper) {
+        for (int x = 0; x <= 14; x++) {
+            for (int z = 0; z <= 16; z++) {
+                helper.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+            }
+        }
+        BlockPos line = new BlockPos(6, 2, 0);
+        helper.setBlock(line, ModBlocks.TRACK.get().stateFor(helper.getLevel(), helper.absolutePos(line), TrackShape.NORTH_SOUTH));
+        build(helper, line, new BlockPos(6, 2, 16), Dir8.SOUTH);
+        BlockPos start = new BlockPos(0, 2, 2);
+        helper.setBlock(start, ModBlocks.TRACK.get().stateFor(helper.getLevel(), helper.absolutePos(start), TrackShape.EAST_WEST));
+        TrackPlacement.Plan plan = TrackPlacement.plan(helper.getLevel(), helper.absolutePos(start), Dir8.EAST, helper.absolutePos(new BlockPos(12, 2, 14)),
+                Dir8.SOUTH, CurveFit.Size.WIDE, CurveFit.Limits.DEFAULT, 1.0);
+        helper.assertTrue(plan instanceof TrackPlacement.Build, Component.literal("expected a build, got " + plan));
+        TrackPlacement.build(helper.getLevel(), null, (TrackPlacement.Build) plan);
+        TrackConnection curve = ((TrackPlacement.Build) plan).connection();
+        ServerLevel level = helper.getLevel();
+        List<TrackCrossings.Crossing> crossings = TrackCrossings.of(level, curve);
+        helper.assertValueEqual(crossings.size(), 1, Component.literal("one crossing"));
+        TrackCrossings.Crossing crossing = crossings.getFirst();
+        helper.assertValueEqual(crossing.line(), TrackShape.NORTH_SOUTH, Component.literal("of the line"));
+        for (BlockPos pos : crossing.blocks()) {
+            helper.assertTrue(level.getBlockState(pos).getValue(TrackBlock.TURNOUT), Component.literal("given to the crossing: " + pos));
+        }
+        TrackRenderGeometry.CurveParts parts = TrackRenderGeometry.parts(level, curve);
+        helper.assertValueEqual(parts.crossings.size(), 1, Component.literal("the curve draws the crossing"));
+        helper.assertValueEqual(parts.segments.size(), 2, Component.literal("and itself either side"));
+        TrackMesher.Mesh mesh = TurnoutMesher.mesh(TrackRenderGeometry.crossing(crossing), TrackRenderGeometry.origin(curve.primary()));
+        helper.assertTrue(mesh.quadCount() > 0, Component.literal("meshed"));
+        TrackMesherGameTests.assertWinding(helper, mesh);
+        TrackBreaking.remove(level, curve, false);
+        for (BlockPos pos : crossing.blocks()) {
+            helper.assertFalse(level.getBlockState(pos).getValue(TrackBlock.TURNOUT), Component.literal("the line's own again: " + pos));
+        }
         helper.succeed();
     }
 

@@ -8,6 +8,7 @@ package net.zagdrath.arcforge.railroading.track;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
 
@@ -35,6 +36,11 @@ public final class TrackTurnouts {
     public static final double SEPARATION = 3.0;
     // How far back along a line a block looks for a turnout covering it, in blocks.
     private static final int MAX_BLOCKS = 32;
+    // A rail's offset from its track's centre line, and how far a diamond's guard rails run past its corners, in blocks
+    // (TurnoutMesher); and the most blocks a diamond takes in each way along a line.
+    private static final double GAUGE = 17 / 16.0;
+    private static final double DIAMOND_GUARD = 0.3;
+    private static final int MAX_CROSSING_REACH = 4;
     // How finely the routes are compared for the turnout's length, in blocks.
     private static final double STEP = 1 / 16.0;
 
@@ -221,6 +227,7 @@ public final class TrackTurnouts {
         }
         // The line as far as a turnout covering any block near pos could start: twice the reach each way.
         Line along = Line.around(level, pos, line, 2 * MAX_BLOCKS);
+        Set<BlockPos> crossed = TrackCrossings.covered(level, along.blocks(), line);
         for (int i = 0; i < along.blocks().size(); i++) {
             BlockPos at = along.blocks().get(i);
             if (at.distManhattan(pos) > 2 * MAX_BLOCKS) {
@@ -231,8 +238,9 @@ public final class TrackTurnouts {
                 continue;
             }
             // A crossing and its neighbours on both lines are drawn by the crossing as one diamond; turnouts draw the
-            // blocks they cover.
-            boolean covered = TrackNodes.isCrossing(level, at) || besideCrossing(level, at, line) || !along.isNode(i) && along.covered(i);
+            // blocks they cover, and curves crossing the line the blocks in their crossings (TrackCrossings).
+            boolean covered = TrackNodes.isCrossing(level, at) || besideCrossing(level, at, line) || !along.isNode(i) && along.covered(i)
+                    || crossed.contains(at);
             if (state.getValue(TrackBlock.TURNOUT) != covered) {
                 level.setBlock(at, state.setValue(TrackBlock.TURNOUT, covered), Block.UPDATE_CLIENTS);
             }
@@ -242,12 +250,35 @@ public final class TrackTurnouts {
     // Whether the block at pos, on line, is next along it to a crossing that carries the line (as either of its two).
     public static boolean besideCrossing(BlockGetter level, BlockPos pos, TrackShape line) {
         for (Dir8 dir : new Dir8[] {line.positive(), line.positive().opposite()}) {
-            BlockPos next = TrackNodes.step(pos, dir, 1);
-            if (TrackNodes.isCrossing(level, next) && TrackNodes.runsAlong(level, next, line)) {
-                return true;
+            for (int k = 1; k <= MAX_CROSSING_REACH; k++) {
+                BlockPos next = TrackNodes.step(pos, dir, k);
+                if (!TrackNodes.runsAlong(level, next, line)) {
+                    break;
+                }
+                if (TrackNodes.isCrossing(level, next)) {
+                    TrackShape first = TrackNodes.shapeAt(level, next), second = TrackNodes.crossAt(level, next);
+                    TrackShape other = line == first ? second : first;
+                    if (other != null && k <= crossingReach(line, other)) {
+                        return true;
+                    }
+                    break;
+                }
             }
         }
         return false;
+    }
+
+    // How many blocks of line on each side of a crossing with other lie in its diamond: as far as its corners reach (the
+    // flatter the crossing, the longer the diamond), and its guard rails a little past them.
+    public static int crossingReach(TrackShape line, TrackShape other) {
+        Vec3d a = line.positive().unit(), b = other.positive().unit();
+        double cos = Math.abs(a.x() * b.x() + a.z() * b.z()), sin = Math.abs(a.x() * b.z() - a.z() * b.x());
+        if (sin < 1e-6) {
+            return 0;
+        }
+        double corner = GAUGE * (1 + cos) / sin + DIAMOND_GUARD;
+        Dir8 dir = line.positive();
+        return Math.max(0, (int) Math.ceil((corner - TrackNodes.halfStep(dir)) / dir.stepLength() - 1e-9));
     }
 
     // A stretch of a line of track, in order along its positive direction, with the turnouts at its nodes worked out

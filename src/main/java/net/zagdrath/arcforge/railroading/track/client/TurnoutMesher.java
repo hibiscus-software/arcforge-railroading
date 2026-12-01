@@ -54,6 +54,8 @@ public final class TurnoutMesher {
     private static final double SCRAP = 3 * PX;
     // Frogs closer together than this along a rail (blocks) are laid as plain crossings.
     private static final double CROWD = 1.25;
+    // How far a diamond's guard rails run past the crossings at either end, blocks.
+    private static final double DIAMOND_GUARD = 0.3;
 
     private TurnoutMesher() {}
 
@@ -64,8 +66,13 @@ public final class TurnoutMesher {
     // them the switch is set for (by index into tracks).
     public record Toe(List<Integer> tracks, List<Boolean> atStart, int set) {}
 
-    // A timber: its middle on the reference line and the direction it lies square to.
-    public record Timber(Vec3d at, Vec3d dir) {}
+    // A timber: its middle on the reference line, the direction it lies square to, and how far across (blocks) it looks
+    // for rails to carry.
+    public record Timber(Vec3d at, Vec3d dir, double reach) {
+        public Timber(Vec3d at, Vec3d dir) {
+            this(at, dir, TIMBER_REACH);
+        }
+    }
 
     public record Spec(List<Track> tracks, List<Toe> toes, List<Timber> timbers) {}
 
@@ -116,6 +123,9 @@ public final class TurnoutMesher {
         // The blade at each end (0 its from end, 1 its to end), or null.
         final Blade[] blades = new Blade[2];
         final List<Frog> frogs = new ArrayList<>();
+        // Its diamond guard rails (see diamondGuards), and their lines.
+        final List<List<TrackMesher.RailPoint>> guards = new ArrayList<>();
+        final List<TrackMesher.RailLine> guardLines = new ArrayList<>();
         int[] lights;
 
         Rail(int track, int side, Track t) {
@@ -187,7 +197,7 @@ public final class TurnoutMesher {
             double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
             for (Rail rail : rails) {
                 Double lateral = crossing(rail, timber.at(), timber.dir());
-                if (lateral != null && Math.abs(lateral) <= TIMBER_REACH * 16) {
+                if (lateral != null && Math.abs(lateral) <= timber.reach() * 16) {
                     lo = Math.min(lo, lateral);
                     hi = Math.max(hi, lateral);
                 }
@@ -223,6 +233,9 @@ public final class TurnoutMesher {
             rail.frogs.sort(Comparator.comparingInt(Frog::index));
         }
         crowd(rails);
+        for (Rail rail : rails) {
+            diamondGuards(rail, rails);
+        }
 
         // Each rail's pieces: the stretches between its frogs.
         List<Piece> pieces = new ArrayList<>();
@@ -243,6 +256,20 @@ public final class TurnoutMesher {
                     guard.add(point.present() && TrackMesher.crossed(point.centre(), point.dir(), steep, Integer.MAX_VALUE) ? new TrackMesher.RailPoint(point.centre(), point.dir(), 0, 0) : point);
                 }
                 pieces.add(new Piece(other, guard, 3, false));
+            }
+        }
+
+        // The diamond guard rails, cut and slotted where other track crosses them, like the running rails.
+        for (Rail rail : rails) {
+            List<TrackMesher.RailLine> steep = otherLines(rails, rail.track);
+            for (List<TrackMesher.RailPoint> guard : rail.guards) {
+                List<TrackMesher.RailPoint> points = new ArrayList<>();
+                for (TrackMesher.RailPoint point : guard) {
+                    points.add(point.present() && TrackMesher.crossed(point.centre(), point.dir(), steep, rail.track)
+                            ? new TrackMesher.RailPoint(point.centre(), point.dir(), 0, 0)
+                            : point);
+                }
+                pieces.add(new Piece(rail, points, 3, false));
             }
         }
 
@@ -499,15 +526,89 @@ public final class TurnoutMesher {
         return best;
     }
 
-    // The lines of every rail not of track.
+    // The lines of every rail not of track, and of their diamond guard rails.
     private static List<TrackMesher.RailLine> otherLines(List<Rail> rails, int track) {
         List<TrackMesher.RailLine> lines = new ArrayList<>();
         for (Rail other : rails) {
             if (other.track != track) {
                 lines.addAll(other.lines);
+                lines.addAll(other.guardLines);
             }
         }
         return lines;
+    }
+
+    // Where a rail crosses both rails of another track steeply (a diamond), a guard rail runs a flangeway inside it, from
+    // DIAMOND_GUARD before the first crossing to as far past the second, flared at its ends: it keeps the wheels running
+    // on the rail true through the gaps the other track's flanges need.
+    private static void diamondGuards(Rail rail, List<Rail> rails) {
+        for (int track = 0; track < rails.size() / 2; track++) {
+            if (track == rail.track) {
+                continue;
+            }
+            double first = Double.MAX_VALUE, last = -Double.MAX_VALUE;
+            boolean both = true;
+            for (Rail other : new Rail[] {rails.get(2 * track), rails.get(2 * track + 1)}) {
+                boolean hit = false;
+                for (int i = 0; i < rail.last(); i++) {
+                    double at = steepCrossing(rail, i, other);
+                    if (!Double.isNaN(at)) {
+                        first = Math.min(first, at);
+                        last = Math.max(last, at);
+                        hit = true;
+                    }
+                }
+                both &= hit;
+            }
+            if (!both) {
+                continue;
+            }
+            double from = Math.max(rail.s[0], first - DIAMOND_GUARD), to = Math.min(rail.s[rail.last()], last + DIAMOND_GUARD);
+            int inward = -rail.side;
+            List<TrackMesher.RailPoint> points = new ArrayList<>();
+            Vec3d previous = null;
+            for (int i = 0; i <= rail.last(); i++) {
+                if (rail.s[i] < from || rail.s[i] > to) {
+                    points.add(absent(rail, i));
+                    previous = null;
+                    continue;
+                }
+                Vec3d across = TrackMesher.across(rail.dirs[i]);
+                Vec3d centre = rail.centres[i].add(across.scale(inward * (2 * HEAD + FLANGEWAY) * PX));
+                TrackMesher.RailPoint point = flared(new TrackMesher.RailPoint(centre, rail.dirs[i], -HEAD, HEAD), rail.dirs[i], inward,
+                        Math.min(rail.s[i] - from, to - rail.s[i]));
+                points.add(point);
+                if (previous != null) {
+                    // Its flangeway is on its outside, towards the running rail.
+                    rail.guardLines.add(new TrackMesher.RailLine(previous, point.centre(), across.scale(-inward), rail.track));
+                }
+                previous = point.centre();
+            }
+            rail.guards.add(points);
+        }
+    }
+
+    // How far along rail its stretch from point i crosses other steeply (35 degrees or more), or NaN when it doesn't.
+    private static double steepCrossing(Rail rail, int i, Rail other) {
+        Vec3d a = rail.centres[i], b = rail.centres[i + 1];
+        Vec3d d = b.subtract(a);
+        for (TrackMesher.RailLine line : other.lines) {
+            Vec3d e = line.to().subtract(line.from());
+            double denominator = d.x() * e.z() - d.z() * e.x();
+            if (Math.abs(denominator) < 1e-12) {
+                continue;
+            }
+            Vec3d w = line.from().subtract(a);
+            double t = (w.x() * e.z() - w.z() * e.x()) / denominator, u = (w.x() * d.z() - w.z() * d.x()) / denominator;
+            if (t < 0 || t > 1 || u < 0 || u > 1) {
+                continue;
+            }
+            double cos = Math.abs(d.x() * e.x() + d.z() * e.z()) / (Math.hypot(d.x(), d.z()) * Math.hypot(e.x(), e.z()));
+            if (cos < Math.cos(Math.toRadians(35))) {
+                return rail.s[i] + t * (rail.s[i + 1] - rail.s[i]);
+            }
+        }
+        return Double.NaN;
     }
 
     // Where a rail's blade at one end (0 its from end, 1 its to end) has its heel: how many points from that end it is

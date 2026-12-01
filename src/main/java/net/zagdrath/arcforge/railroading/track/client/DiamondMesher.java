@@ -12,13 +12,16 @@ import net.minecraft.core.BlockPos;
 import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.TrackShape;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
+import net.zagdrath.arcforge.railroading.track.geom.StraightPath;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // A diamond crossing, drawn by the crossing block for itself and its neighbours on both lines (which leave their drawing
-// to it, TrackBlock.TURNOUT): the first line's ties under the whole square, and both lines' rails, each cut a flangeway
-// clear of the other line's rails where they cross, so the wheels of either line can pass.
+// to it, TrackBlock.TURNOUT), laid the way a crossing's casting is (TurnoutMesher): the first line's ties under the
+// whole square; where the rails meet, solid, the first line running through and each slotted a flangeway wide for the
+// other's flanges; and guard rails a flangeway inside each running rail through the square.
 public final class DiamondMesher {
-    private static final double STEP = 1 / 16.0;
+    // How far across a diamond's ties look for rails to carry: their own line's, and its guard rails.
+    private static final double TIE_REACH = 1.5;
 
     private DiamondMesher() {}
 
@@ -27,68 +30,39 @@ public final class DiamondMesher {
     public record Spec(BlockPos pos, TrackShape first, TrackShape second, int firstBack, int firstAhead, int secondBack, int secondAhead) {}
 
     public static TrackMesher.Mesh mesh(Spec spec, Vec3d origin) {
-        TrackMesher.Builder builder = new TrackMesher.Builder(origin);
-        // The first line's ties, block by block as its straight models lay them.
-        List<Vec3d> lightPoints = new ArrayList<>();
+        return TurnoutMesher.mesh(pieceSpec(spec), origin);
+    }
+
+    // The diamond as a piece: the two lines' stretches (the first ranked first, so it runs through), and the first line's
+    // ties block by block as its straight models lay them.
+    static TurnoutMesher.Spec pieceSpec(Spec spec) {
+        List<TurnoutMesher.Track> tracks = List.of(track(spec.pos(), spec.first(), spec.firstBack(), spec.firstAhead()),
+                track(spec.pos(), spec.second(), spec.secondBack(), spec.secondAhead()));
+        List<TurnoutMesher.Timber> timbers = new ArrayList<>();
         Dir8 first = spec.first().positive();
         for (int k = -spec.firstBack(); k <= spec.firstAhead(); k++) {
-            TrackMesher.Spec block = TrackRenderGeometry.block(TrackNodes.step(spec.pos(), first, k), spec.first());
-            for (int t = 0; t < block.ties().count(); t++) {
-                double s = block.ties().at(t);
-                Vec3d p = block.path().positionAt(s);
-                TrackMesher.Frame frame = TrackMesher.Frame.at(p, block.path().tangentAt(s));
-                int light = lightPoints.size();
-                lightPoints.add(p);
-                builder.box(frame, -24, 24, 0, 1.9, -2, 2, TrackMesher.Texture.TIE, TrackMesher.Texture.TIE, light);
-                for (double rail : new double[] {-17, 17}) {
-                    builder.box(frame, rail - 3, rail + 3, 1.5, 2.5, -1, 1, TrackMesher.Texture.PLATE, TrackMesher.Texture.PLATE, light);
-                }
-            }
+            timbers.addAll(ties(TrackNodes.step(spec.pos(), first, k), spec.first(), TIE_REACH));
         }
-        if (lightPoints.isEmpty()) {
-            lightPoints.add(TrackNodes.anchor(spec.pos()));
-        }
-        List<TrackMesher.RailLine> firstRails = rails(spec.pos(), spec.first(), spec.firstBack(), spec.firstAhead(), 0);
-        List<TrackMesher.RailLine> secondRails = rails(spec.pos(), spec.second(), spec.secondBack(), spec.secondAhead(), 1);
-        List<Double> chords = new ArrayList<>();
-        sweep(builder, firstRails, secondRails, 0, lightPoints.size(), chords);
-        sweep(builder, secondRails, firstRails, 1, lightPoints.size(), chords);
-        return builder.build(lightPoints.toArray(Vec3d[]::new), chords.stream().mapToDouble(Double::doubleValue).toArray());
+        return new TurnoutMesher.Spec(tracks, List.of(), timbers);
     }
 
-    // A line's two rails over the blocks drawn, as straight lines, ranked rank.
-    private static List<TrackMesher.RailLine> rails(BlockPos pos, TrackShape line, int back, int ahead, int rank) {
+    // A line's stretch over the blocks drawn, from back's far edge to ahead's.
+    static TurnoutMesher.Track track(BlockPos pos, TrackShape line, int back, int ahead) {
         Dir8 dir = line.positive();
         double half = TrackNodes.halfStep(dir), step = dir.stepLength();
-        Vec3d anchor = TrackNodes.anchor(pos);
-        Vec3d from = anchor.offsetXZ(dir.unit(), -half - back * step), to = anchor.offsetXZ(dir.unit(), half + ahead * step);
-        Vec3d across = TrackMesher.across(dir.unit());
-        List<TrackMesher.RailLine> rails = new ArrayList<>();
-        for (int side : new int[] {-1, 1}) {
-            Vec3d offset = across.scale(side * TrackMesher.GAUGE);
-            rails.add(new TrackMesher.RailLine(from.add(offset), to.add(offset), across.scale(-side), rank));
-        }
-        return rails;
+        Vec3d from = TrackNodes.anchor(pos).offsetXZ(dir.unit(), -half - back * step);
+        double length = 2 * half + (back + ahead) * step;
+        return new TurnoutMesher.Track(new StraightPath(from, dir.unit(), length), 0, length);
     }
 
-    // Each rail (ranked rank), slotted and cut where the other line's rails cross it (TrackMesher.crossed): the first line
-    // runs through, the second gives way to it.
-    private static void sweep(TrackMesher.Builder builder, List<TrackMesher.RailLine> rails, List<TrackMesher.RailLine> crossing, int rank,
-            int lights, List<Double> chords) {
-        for (TrackMesher.RailLine rail : rails) {
-            Vec3d dir = rail.to().subtract(rail.from());
-            double length = dir.length();
-            dir = dir.normalize();
-            int n = Math.max(2, (int) Math.ceil(length / STEP));
-            List<TrackMesher.RailPoint> points = new ArrayList<>();
-            int[] light = new int[n + 1];
-            for (int i = 0; i <= n; i++) {
-                Vec3d p = rail.from().lerp(rail.to(), (double) i / n);
-                boolean cut = TrackMesher.crossed(p, dir, crossing, rank);
-                points.add(new TrackMesher.RailPoint(p, dir, cut ? 0 : -TrackMesher.HEAD, cut ? 0 : TrackMesher.HEAD));
-                light[i] = Math.min(lights - 1, (int) ((double) i / n * lights));
-            }
-            TrackMesher.sweep(builder, points, light, chords, i -> false);
+    // A track block's ties as its model (or a diagonal's segment) lays them, as timbers looking reach across.
+    static List<TurnoutMesher.Timber> ties(BlockPos pos, TrackShape line, double reach) {
+        TrackMesher.Spec block = TrackRenderGeometry.block(pos, line);
+        List<TurnoutMesher.Timber> timbers = new ArrayList<>();
+        for (int t = 0; t < block.ties().count(); t++) {
+            double s = block.ties().at(t);
+            timbers.add(new TurnoutMesher.Timber(block.path().positionAt(s), block.path().tangentAt(s), reach));
         }
+        return timbers;
     }
 }
