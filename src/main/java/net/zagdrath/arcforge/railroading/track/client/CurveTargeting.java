@@ -176,6 +176,24 @@ public final class CurveTargeting {
         poseStack.popPose();
     }
 
+    // How far along a look ray the nearest curve is, up to maxDistance, or NaN when none is: for the ghost, which aims
+    // further than the player reaches.
+    public static double curveAlong(Vec3d eye, Vec3d look, double maxDistance) {
+        Vec3 from = TrackNodes.toVec3(eye);
+        AABB ray = new AABB(from, from.add(TrackNodes.toVec3(look).scale(maxDistance))).inflate(CurveHit.RADIUS);
+        double best = Double.NaN;
+        for (Candidate candidate : candidates) {
+            if (!candidate.connection().bounds().intersects(ray)) {
+                continue;
+            }
+            double distance = CurveHit.raycast(candidate.connection().path(), eye, look, maxDistance, CurveHit.RADIUS);
+            if (!Double.isNaN(distance) && (Double.isNaN(best) || distance < best)) {
+                best = distance;
+            }
+        }
+        return best;
+    }
+
     private static @Nullable Target find() {
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;

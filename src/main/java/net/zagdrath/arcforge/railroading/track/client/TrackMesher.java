@@ -17,7 +17,12 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // the path, and the two rails along the curves 17 px either side of the centre line. Each rail is one unbroken strip of
 // straight chords: neighbouring chords share the rail's cross-section where they meet, cut on the angle between them, so
 // nothing overlaps or gaps; and its ends are cut square to the track where the straight track it joins ends, so its
-// profile meets that rail's exactly. The parts and their
+// profile meets that rail's exactly.
+//
+// Where another rail runs alongside within a rail's width (the straight track a curve branches off, the curve built
+// before it from the same end, a line it crosses at a shallow angle), the rail is cut back at each joint to what isn't
+// inside that rail: so it grows out of it as a tapered switch blade, and where two rails cross they meet in a clean frog,
+// with no faces in one plane to flicker. Those stretches are marked as blades (Mesh.blades), the parts a switch will move. The parts and their
 // sizes are the straight block models' (px; across from the centre line, y up from the block's floor):
 //
 //   ties 48 across x 1.9 tall x 4 along; tie plates 6 x 1 x 2 at y 1.5, centred on each rail; rails 34 px apart, each a
@@ -46,6 +51,8 @@ public final class TrackMesher {
     // running surface.
     private static final double[][] RAIL_PROFILE = {{-2, 2, 1, 2}, {-1, 1, 2, 4}, {-2, -1, 4, 5}, {-1, 1, 4, 5}, {1, 2, 4, 5}};
     private static final int RUNNING_PART = 3;
+    // How closely another rail has to follow a rail to cut it back: the cosine of 35 degrees.
+    private static final double ALONGSIDE = Math.cos(Math.toRadians(35));
 
     public enum Texture {
         RAIL,
@@ -82,9 +89,12 @@ public final class TrackMesher {
         }
     }
 
-    // Quads as STRIDE floats per vertex, four vertices each; per quad, its texture and the tie whose light it takes.
-    // chords are the rail chords' lengths in px.
-    public record Mesh(float[] vertices, Texture[] textures, int[] lightGroups, Vec3d[] lightPoints, double[] chords) {
+    // Another rail the mesh's rails give way to: a straight piece of its centre line at the rail bottom.
+    public record RailLine(Vec3d from, Vec3d to) {}
+
+    // Quads as STRIDE floats per vertex, four vertices each; per quad, its texture, the tie whose light it takes, and
+    // whether it's part of a switch blade. chords are the rail chords' lengths in px.
+    public record Mesh(float[] vertices, Texture[] textures, int[] lightGroups, Vec3d[] lightPoints, double[] chords, boolean[] blades) {
         public int quadCount() {
             return textures.length;
         }
@@ -99,6 +109,11 @@ public final class TrackMesher {
 
     // The same, with only the ties keepTie accepts (by index); the others are left out but still light the rails.
     public static Mesh mesh(Spec spec, Vec3d origin, IntPredicate keepTie) {
+        return mesh(spec, origin, keepTie, List.of());
+    }
+
+    // The same, the rails giving way to these others (see the class comment).
+    public static Mesh mesh(Spec spec, Vec3d origin, IntPredicate keepTie, List<RailLine> others) {
         Builder builder = new Builder(origin);
         Ties ties = spec.ties();
         Vec3d[] lightPoints = new Vec3d[ties.count()];
@@ -117,13 +132,13 @@ public final class TrackMesher {
         }
         List<Double> chords = new ArrayList<>();
         for (int side : new int[] {-1, 1}) {
-            rail(builder, spec, side, chords);
+            rail(builder, spec, side, chords, others);
         }
         return builder.build(lightPoints, chords.stream().mapToDouble(Double::doubleValue).toArray());
     }
 
     // One rail: the centre line offset across by the gauge, cut into chords, and the rail's profile swept along them.
-    private static void rail(Builder builder, Spec spec, int side, List<Double> chords) {
+    private static void rail(Builder builder, Spec spec, int side, List<Double> chords, List<RailLine> others) {
         int steps = Math.max(2, (int) Math.ceil((spec.end() - spec.start()) * 16));
         double[] s = new double[steps + 1];
         Vec3d[] points = new Vec3d[steps + 1];
@@ -170,6 +185,11 @@ public final class TrackMesher {
                 sections[k] = Section.at(p, bisector, 1 / Math.max(0.5, bisector.dot(in)));
             }
         }
+        // How far across another rail is at each joint (px, NaN when none is within a rail's width).
+        double[] offsets = new double[n];
+        for (int k = 0; k < n; k++) {
+            offsets[k] = offsetOf(sections[k], others);
+        }
         for (int k = 0; k + 1 < n; k++) {
             Section from = sections[k], to = sections[k + 1];
             double length = from.centre().distanceTo(to.centre()) / PX;
@@ -178,33 +198,87 @@ public final class TrackMesher {
             Vec3d acrossChord = across(forward);
             Vec3d upChord = cross(forward, acrossChord).normalize();
             int light = spec.ties().nearest((s[joints.get(k)] + s[joints.get(k + 1)]) / 2);
+            builder.blade = !Double.isNaN(offsets[k]) || !Double.isNaN(offsets[k + 1]);
             for (int part = 0; part < RAIL_PROFILE.length; part++) {
                 double[] box = RAIL_PROFILE[part];
-                double x0 = box[0], x1 = box[1], y0 = box[2], y1 = box[3];
+                double y0 = box[2], y1 = box[3];
+                double[] f = clip(part, offsets[k]), t = clip(part, offsets[k + 1]);
+                if (f[1] - f[0] < 1e-6 && t[1] - t[0] < 1e-6) {
+                    continue;
+                }
                 Texture top = part == RUNNING_PART ? Texture.RUNNING : Texture.RAIL;
                 // Top and bottom show across x forward; the sides forward x height (as the block models do).
-                builder.strip(from, to, x0, y1, x1, y1, upChord, top, x0 + 8, x1 + 8, length, true, light);
-                builder.strip(from, to, x1, y0, x0, y0, upChord.scale(-1), Texture.RAIL, x1 + 8, x0 + 8, length, true, light);
-                builder.strip(from, to, x0, y0, x0, y1, acrossChord.scale(-1), Texture.RAIL, 16 - y0, 16 - y1, length, false, light);
-                builder.strip(from, to, x1, y1, x1, y0, acrossChord, Texture.RAIL, 16 - y1, 16 - y0, length, false, light);
-                if (k == 0) {
-                    builder.cap(from, x0, x1, y0, y1, spec.startDir().normalize().scale(-1), light);
+                builder.face(new Vec3d[] {from.point(f[0], y1), from.point(f[1], y1), to.point(t[1], y1), to.point(t[0], y1)},
+                        new double[][] {{f[0] + 8, 0}, {f[1] + 8, 0}, {t[1] + 8, length}, {t[0] + 8, length}}, upChord, top, light);
+                builder.face(new Vec3d[] {from.point(f[1], y0), from.point(f[0], y0), to.point(t[0], y0), to.point(t[1], y0)},
+                        new double[][] {{f[1] + 8, 0}, {f[0] + 8, 0}, {t[0] + 8, length}, {t[1] + 8, length}}, upChord.scale(-1), Texture.RAIL, light);
+                builder.face(new Vec3d[] {from.point(f[0], y0), from.point(f[0], y1), to.point(t[0], y1), to.point(t[0], y0)},
+                        new double[][] {{0, 16 - y0}, {0, 16 - y1}, {length, 16 - y1}, {length, 16 - y0}}, acrossChord.scale(-1), Texture.RAIL, light);
+                builder.face(new Vec3d[] {from.point(f[1], y1), from.point(f[1], y0), to.point(t[1], y0), to.point(t[1], y1)},
+                        new double[][] {{0, 16 - y1}, {0, 16 - y0}, {length, 16 - y0}, {length, 16 - y1}}, acrossChord, Texture.RAIL, light);
+                if (k == 0 && f[1] - f[0] > 1e-6) {
+                    builder.cap(from, f[0], f[1], y0, y1, spec.startDir().normalize().scale(-1), light);
                 }
-                if (k + 1 == n - 1) {
-                    builder.cap(to, x0, x1, y0, y1, spec.endDir().normalize(), light);
+                if (k + 1 == n - 1 && t[1] - t[0] > 1e-6) {
+                    builder.cap(to, t[0], t[1], y0, y1, spec.endDir().normalize(), light);
                 }
             }
         }
+        builder.blade = false;
     }
 
-    // The rail's cross-section where two chords meet: its centre on the rail, and the across and up directions its
-    // profile is laid out in (across stretched by the miter's widening).
-    private record Section(Vec3d centre, Vec3d a, Vec3d u) {
+    // A profile part's extent across (px) at a joint where another rail's centre is offset across (NaN for none): the
+    // part less what's inside that rail, which is as wide there as this one (the web 2 px, the base and head 4). Cut
+    // away entirely, it's an empty extent at the side it would grow from.
+    private static double[] clip(int part, double offset) {
+        double x0 = RAIL_PROFILE[part][0], x1 = RAIL_PROFILE[part][1];
+        if (Double.isNaN(offset)) {
+            return new double[] {x0, x1};
+        }
+        double half = part == 1 ? 1 : 2;
+        if (offset < 0) {
+            double a = Math.min(Math.max(x0, offset + half), x1);
+            return new double[] {a, x1};
+        }
+        double b = Math.max(Math.min(x1, offset - half), x0);
+        return new double[] {x0, b};
+    }
+
+    // How far across (px) the nearest other rail running alongside is at a joint, or NaN when none is within a rail's
+    // width (4 px). Alongside: within 35 degrees of the rail, level with it, and reaching past the joint.
+    private static double offsetOf(Section section, List<RailLine> others) {
+        double best = Double.NaN;
+        for (RailLine line : others) {
+            Vec3d dir = line.to().subtract(line.from());
+            double length = dir.length();
+            if (length < 1e-9) {
+                continue;
+            }
+            dir = dir.scale(1 / length);
+            if (Math.abs(dir.dot(section.f())) < ALONGSIDE) {
+                continue;
+            }
+            double along = Math.clamp(section.centre().subtract(line.from()).dot(dir), 0, length);
+            Vec3d d = line.from().add(dir.scale(along)).subtract(section.centre());
+            if (Math.abs(d.y()) > 2 * PX || Math.abs(d.dot(section.f())) > 0.5 * PX) {
+                continue;
+            }
+            double offset = d.dot(section.side()) / PX;
+            if (Math.abs(offset) < 4 && (Double.isNaN(best) || Math.abs(offset) < Math.abs(best))) {
+                best = offset;
+            }
+        }
+        return best;
+    }
+
+    // The rail's cross-section where two chords meet: its centre on the rail, the across and up directions its profile
+    // is laid out in (across stretched by the miter's widening), and its unstretched forward and across (side).
+    private record Section(Vec3d centre, Vec3d a, Vec3d u, Vec3d f, Vec3d side) {
         static Section at(Vec3d centre, Vec3d dir, double widen) {
             Vec3d f = dir.normalize();
             Vec3d a = across(f);
             Vec3d u = cross(f, a).normalize();
-            return new Section(centre, a.scale(widen), u);
+            return new Section(centre, a.scale(widen), u, f, a);
         }
 
         // A profile point, px across and up from the block floor (the rail bottom is RAIL_BOTTOM_PX up).
@@ -268,6 +342,9 @@ public final class TrackMesher {
         private int floats;
         private final List<Texture> textures = new ArrayList<>();
         private final List<Integer> lights = new ArrayList<>();
+        private final List<Boolean> blades = new ArrayList<>();
+        // Whether the quads being added are a switch blade's.
+        boolean blade;
 
         Builder(Vec3d origin) {
             this.origin = origin;
@@ -290,17 +367,6 @@ public final class TrackMesher {
             }
         }
 
-        // One long face of a rail chord: the edge from profile point (xa, ya) to (xb, yb), swept from one section to the
-        // next. Its UV runs across the edge from ua to ub and forward from 0 to length px (along u when alongU).
-        void strip(Section from, Section to, double xa, double ya, double xb, double yb, Vec3d normal, Texture texture, double ua, double ub,
-                double length, boolean alongV, int light) {
-            Vec3d[] corners = {from.point(xa, ya), from.point(xb, yb), to.point(xb, yb), to.point(xa, ya)};
-            double[][] uvs = alongV
-                    ? new double[][] {{ua, 0}, {ub, 0}, {ub, length}, {ua, length}}
-                    : new double[][] {{0, ua}, {0, ub}, {length, ub}, {length, ua}};
-            face(corners, uvs, normal, texture, light);
-        }
-
         // A rail chord's end: the profile box in the section's plane, facing normal.
         void cap(Section section, double x0, double x1, double y0, double y1, Vec3d normal, int light) {
             Vec3d[] corners = {section.point(x0, y0), section.point(x1, y0), section.point(x1, y1), section.point(x0, y1)};
@@ -308,18 +374,29 @@ public final class TrackMesher {
             face(corners, uvs, normal, Texture.RAIL, light);
         }
 
-        // A quad with these corners and UVs, wound counter-clockwise seen from the side normal points to.
-        private void face(Vec3d[] corners, double[][] uvs, Vec3d normal, Texture texture, int light) {
-            Vec3d e1 = corners[1].subtract(corners[0]), e2 = corners[2].subtract(corners[0]);
-            boolean flip = cross(e1, e2).dot(normal) < 0;
+        // A quad with these corners and UVs, wound counter-clockwise seen from the side normal points to. A tapered face
+        // can have two corners in one place (a triangle); it starts at a corner whose neighbours aren't, so its first
+        // three corners still show its winding.
+        void face(Vec3d[] corners, double[][] uvs, Vec3d normal, Texture texture, int light) {
+            boolean flip = cross(corners[2].subtract(corners[0]), corners[3].subtract(corners[1])).dot(normal) < 0;
+            int[] order = flip ? new int[] {3, 2, 1, 0} : new int[] {0, 1, 2, 3};
+            int startAt = 0;
+            for (int r = 0; r < 4; r++) {
+                Vec3d p0 = corners[order[r]], p1 = corners[order[(r + 1) % 4]], p2 = corners[order[(r + 2) % 4]];
+                if (cross(p1.subtract(p0), p2.subtract(p0)).length() > 1e-12) {
+                    startAt = r;
+                    break;
+                }
+            }
             for (int c = 0; c < 4; c++) {
-                int k = flip ? 3 - c : c;
+                int k = order[(startAt + c) % 4];
                 Vec3d p = corners[k].subtract(origin);
                 add((float) p.x(), (float) p.y(), (float) p.z(), (float) uvs[k][0], (float) uvs[k][1], (float) normal.x(), (float) normal.y(),
                         (float) normal.z());
             }
             textures.add(texture);
             lights.add(light);
+            blades.add(blade);
         }
 
         // One face piece: corners (a0, b0), (a1, b0), (a1, b1), (a0, b1). UVs as the block models have them: the top
@@ -343,6 +420,7 @@ public final class TrackMesher {
             }
             textures.add(texture);
             lights.add(light);
+            blades.add(blade);
         }
 
         // The UV coordinate a local coordinate maps to before wrapping: across is shifted so the middle tie piece is
@@ -396,7 +474,11 @@ public final class TrackMesher {
 
         Mesh build(Vec3d[] lightPoints, double[] chords) {
             int[] lightGroups = lights.stream().mapToInt(Integer::intValue).toArray();
-            return new Mesh(Arrays.copyOf(vertices, floats), textures.toArray(Texture[]::new), lightGroups, lightPoints, chords);
+            boolean[] bladeFlags = new boolean[blades.size()];
+            for (int q = 0; q < bladeFlags.length; q++) {
+                bladeFlags[q] = blades.get(q);
+            }
+            return new Mesh(Arrays.copyOf(vertices, floats), textures.toArray(Texture[]::new), lightGroups, lightPoints, chords, bladeFlags);
         }
     }
 }

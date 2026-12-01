@@ -129,6 +129,18 @@ public final class TrackGhost {
         }
         float partialTick = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
         HitResult hit = player.pick(TrackSettings.limits().maxLength(), partialTick, false);
+        // Aimed at a curve before any block: track can't join there, only at track blocks.
+        Vec3d eye = TrackNodes.toVec3d(player.getEyePosition(partialTick)), look = TrackNodes.toVec3d(player.getViewVector(partialTick));
+        double reach = hit.getType() == HitResult.Type.MISS ? TrackSettings.limits().maxLength() : hit.getLocation().distanceTo(player.getEyePosition(partialTick));
+        double onCurve = CurveTargeting.curveAlong(eye, look, reach);
+        if (!Double.isNaN(onCurve)) {
+            Vec3d at = eye.add(look.scale(onCurve));
+            TrackTargeting.Target aim = new TrackTargeting.Target(BlockPos.containing(at.x(), at.y(), at.z()), selection.dir());
+            TrackPlacement.Refused refused = new TrackPlacement.Refused(new CurveFit.Invalid(CurveFit.Reason.ON_CURVE), null, null);
+            shown = new Shown(selection, aim, CurveFit.Size.TIGHT, refused, false, List.of(), null, TrackMessages.refused(refused), Hints.NONE,
+                    List.of(), level.getGameTime());
+            return;
+        }
         TrackTargeting.Target target = TrackTargeting.target(level, selection, hit, player.getYRot());
         if (target == null) {
             shown = null;
@@ -191,8 +203,9 @@ public final class TrackGhost {
                 TrackConnection connection = build.connection();
                 if (connection != null) {
                     TrackMesher.Spec spec = TrackRenderGeometry.connection(connection);
-                    boolean[] overTrack = TrackRenderGeometry.tiesOverTrack(level, spec);
-                    meshes.add(TrackMesher.mesh(spec, origin, k -> !overTrack[k]));
+                    TrackRenderGeometry.Surroundings surroundings = TrackRenderGeometry.surroundings(level, connection, spec);
+                    boolean[] hidden = surroundings.hiddenTies();
+                    meshes.add(TrackMesher.mesh(spec, origin, k -> !hidden[k], surroundings.others()));
                 }
                 build.blocks().forEach(block -> meshes.add(TrackMesher.mesh(TrackRenderGeometry.block(block.pos(), block.shape()), origin)));
                 List<BlockPos> paving = build.paving() == null ? List.of() : build.paving().positions();

@@ -92,6 +92,7 @@ public final class CurveFit {
         OBSTRUCTED("obstructed"),
         CONNECTED("connected"),
         CROSSING("crossing"),
+        ON_CURVE("on_curve"),
         ITEMS("items"),
         PAVING("paving");
 

@@ -69,24 +69,25 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
 
     private record CrossKey(TrackShape shape, int phase) {}
 
-    // A curve's mesh, from its primary node's block corner, its tie lights, and which of its ties were left out for being
-    // over track (rechecked with the light, so the mesh follows track built or broken under the curve).
+    // A curve's mesh, from its primary node's block corner, its tie lights, and the surroundings it was meshed for: the
+    // ties it leaves out and the rails it gives way to (rechecked with the light, so the mesh follows track built or
+    // broken around the curve).
     private static final class Cached {
         final TrackMesher.Mesh mesh;
         final int[] lights;
-        final boolean[] overTrack;
+        final TrackRenderGeometry.Surroundings surroundings;
         long litAt = Long.MIN_VALUE;
 
-        Cached(TrackMesher.Mesh mesh, boolean[] overTrack) {
+        Cached(TrackMesher.Mesh mesh, TrackRenderGeometry.Surroundings surroundings) {
             this.mesh = mesh;
             this.lights = new int[mesh.lightPoints().length];
-            this.overTrack = overTrack;
+            this.surroundings = surroundings;
         }
 
-        static Cached of(Level level, TrackConnection connection) {
-            TrackMesher.Spec spec = TrackRenderGeometry.connection(connection);
-            boolean[] overTrack = TrackRenderGeometry.tiesOverTrack(level, spec);
-            return new Cached(TrackMesher.mesh(spec, TrackRenderGeometry.origin(connection.primary()), k -> !overTrack[k]), overTrack);
+        static Cached of(TrackConnection connection, TrackMesher.Spec spec, TrackRenderGeometry.Surroundings surroundings) {
+            boolean[] hidden = surroundings.hiddenTies();
+            return new Cached(TrackMesher.mesh(spec, TrackRenderGeometry.origin(connection.primary()), k -> !hidden[k], surroundings.others()),
+                    surroundings);
         }
     }
 
@@ -127,14 +128,13 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
                 continue;
             }
             Cached cached = connection.renderCache() instanceof Cached c ? c : null;
-            if (cached == null) {
-                cached = Cached.of(level, connection);
-                connection.setRenderCache(cached);
-            }
-            if (Math.abs(time - cached.litAt) >= LIGHT_INTERVAL
-                    && !Arrays.equals(cached.overTrack, TrackRenderGeometry.tiesOverTrack(level, TrackRenderGeometry.connection(connection)))) {
-                cached = Cached.of(level, connection);
-                connection.setRenderCache(cached);
+            if (cached == null || Math.abs(time - cached.litAt) >= LIGHT_INTERVAL) {
+                TrackMesher.Spec spec = TrackRenderGeometry.connection(connection);
+                TrackRenderGeometry.Surroundings surroundings = TrackRenderGeometry.surroundings(level, connection, spec);
+                if (cached == null || !cached.surroundings.equals(surroundings)) {
+                    cached = Cached.of(connection, spec, surroundings);
+                    connection.setRenderCache(cached);
+                }
             }
             if (Math.abs(time - cached.litAt) >= LIGHT_INTERVAL) {
                 cached.litAt = time;

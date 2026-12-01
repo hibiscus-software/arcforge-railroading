@@ -11,8 +11,11 @@ import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.block.Blocks;
+import net.zagdrath.arcforge.railroading.registry.ModBlocks;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
 import net.zagdrath.arcforge.railroading.track.TrackNodes;
+import net.zagdrath.arcforge.railroading.track.TrackPlacement;
 import net.zagdrath.arcforge.railroading.track.TrackShape;
 import net.zagdrath.arcforge.railroading.track.client.TrackMesher;
 import net.zagdrath.arcforge.railroading.track.client.TrackRenderGeometry;
@@ -142,6 +145,96 @@ final class TrackMesherGameTests {
         helper.assertTrue(over[0], Component.literal("the first tie is over the straight line"));
         helper.assertFalse(over[over.length - 1], Component.literal("the last tie is clear of it"));
         helper.succeed();
+    }
+
+    // A turnout: the junction's east curve gives way to the straight line it leaves. Its running surface never lies on
+    // the straight rails' heads (it grows out beside them as a blade), it has blade quads, and its tapered faces still
+    // wind the right way.
+    static void turnout(GameTestHelper helper) {
+        TrackConnection east = JunctionGameTests.layout(helper);
+        TrackMesher.Spec spec = TrackRenderGeometry.connection(east);
+        TrackRenderGeometry.Surroundings around = TrackRenderGeometry.surroundings(helper.getLevel(), east, spec);
+        helper.assertFalse(around.others().isEmpty(), Component.literal("the straight line's rails are there to give way to"));
+        TrackMesher.Mesh mesh = TrackMesher.mesh(spec, Vec3d.ZERO, k -> !around.hiddenTies()[k], around.others());
+        BlockPos node = helper.absolutePos(JunctionGameTests.NODE);
+        double centre = node.getX() + 0.5, zFrom = node.getZ() + 1, zTo = node.getZ() + 9;
+        float[] v = mesh.vertices();
+        boolean blades = false;
+        for (int q = 0; q < mesh.quadCount(); q++) {
+            blades |= mesh.blades()[q];
+            if (mesh.textures()[q] != TrackMesher.Texture.RUNNING) {
+                continue;
+            }
+            for (int corner = 0; corner < 4; corner++) {
+                Vec3d p = vertex(v, (q * 4 + corner) * TrackMesher.STRIDE);
+                if (p.z() < zFrom || p.z() > zTo) {
+                    continue;
+                }
+                for (int side : new int[] {-1, 1}) {
+                    double gap = Math.abs(p.x() - (centre + side * TrackMesher.GAUGE)) * 16;
+                    helper.assertTrue(gap >= 2 - 1e-3, Component.literal("running surface " + gap + " px from a straight rail's middle at " + p));
+                }
+            }
+        }
+        helper.assertTrue(blades, Component.literal("blade quads"));
+        assertWinding(helper, mesh);
+        helper.succeed();
+    }
+
+    // Two curves leaving the same end: the later one (by curveOrder) leaves out its ties beside the earlier and gives way
+    // to its rails; the earlier draws in full.
+    static void curveOnCurve(GameTestHelper helper) {
+        for (int x = 0; x <= 20; x++) {
+            for (int z = 0; z <= 12; z++) {
+                helper.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+            }
+        }
+        BlockPos node = new BlockPos(8, 2, 0);
+        helper.setBlock(node, ModBlocks.TRACK.get().stateFor(helper.getLevel(), helper.absolutePos(node),
+                TrackShape.NORTH_SOUTH));
+        TrackConnection near = build(helper, node, new BlockPos(16, 2, 8));
+        TrackConnection far = build(helper, node, new BlockPos(20, 2, 12));
+        boolean nearFirst = TrackRenderGeometry.curveOrder(near, far) < 0;
+        TrackConnection earlier = nearFirst ? near : far, later = nearFirst ? far : near;
+        TrackMesher.Spec laterSpec = TrackRenderGeometry.connection(later);
+        TrackRenderGeometry.Surroundings laterAround = TrackRenderGeometry.surroundings(helper.getLevel(), later, laterSpec);
+        helper.assertTrue(laterAround.hiddenTies()[0], Component.literal("the later curve's first tie is left out"));
+        TrackMesher.Mesh laterMesh = TrackMesher.mesh(laterSpec, Vec3d.ZERO, k -> !laterAround.hiddenTies()[k], laterAround.others());
+        boolean blades = false;
+        for (boolean blade : laterMesh.blades()) {
+            blades |= blade;
+        }
+        helper.assertTrue(blades, Component.literal("the later curve has blades"));
+        assertWinding(helper, laterMesh);
+        TrackRenderGeometry.Surroundings earlierAround = TrackRenderGeometry.surroundings(helper.getLevel(), earlier, TrackRenderGeometry.connection(earlier));
+        for (boolean hidden : earlierAround.hiddenTies()) {
+            helper.assertFalse(hidden, Component.literal("the earlier curve keeps its ties"));
+        }
+        helper.succeed();
+    }
+
+    private static TrackConnection build(GameTestHelper helper, BlockPos start, BlockPos target) {
+        var plan = TrackPlacement.plan(helper.getLevel(), helper.absolutePos(start), Dir8.SOUTH,
+                helper.absolutePos(target), Dir8.EAST, CurveFit.Size.WIDE, CurveFit.Limits.DEFAULT, 1.0);
+        helper.assertTrue(plan instanceof TrackPlacement.Build build && build.connection() != null,
+                Component.literal("expected a curve, got " + plan));
+        TrackPlacement.build(helper.getLevel(), null,
+                (TrackPlacement.Build) plan);
+        return ((TrackPlacement.Build) plan).connection();
+    }
+
+    // Every quad winds counter-clockwise seen from the side its normal points to (its first three corners show it).
+    private static void assertWinding(GameTestHelper helper, TrackMesher.Mesh mesh) {
+        float[] v = mesh.vertices();
+        for (int q = 0; q < mesh.quadCount(); q++) {
+            int base = q * 4 * TrackMesher.STRIDE;
+            Vec3d p0 = vertex(v, base), p1 = vertex(v, base + TrackMesher.STRIDE), p2 = vertex(v, base + 2 * TrackMesher.STRIDE);
+            Vec3d e1 = p1.subtract(p0), e2 = p2.subtract(p0);
+            Vec3d cross = new Vec3d(e1.y() * e2.z() - e1.z() * e2.y(), e1.z() * e2.x() - e1.x() * e2.z(), e1.x() * e2.y() - e1.y() * e2.x());
+            Vec3d normal = new Vec3d(v[base + 5], v[base + 6], v[base + 7]);
+            double area = cross.length();
+            helper.assertTrue(area < 1e-9 || cross.dot(normal) > 0, Component.literal("quad " + q + " winds the wrong way"));
+        }
     }
 
     private static CurveFit.Curve quarterTurn(Vec3d from) {
