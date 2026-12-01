@@ -38,6 +38,7 @@ import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
 import net.zagdrath.arcforge.railroading.track.TrackBlock;
 import net.zagdrath.arcforge.railroading.track.TrackBlockEntity;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
+import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.TrackShape;
 import net.zagdrath.arcforge.railroading.track.TrackTurnouts;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
@@ -63,13 +64,11 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
     private static final Map<TrackShape, TrackMesher.Mesh> DIAGONALS = new EnumMap<>(TrackShape.class);
     // The same without its ties, next to a crossing of its line (see TrackBlock.TIES).
     private static final Map<TrackShape, TrackMesher.Mesh> DIAGONAL_RAILS = new EnumMap<>(TrackShape.class);
-    // A crossing's second line, from its block's corner, by shape and phase: its rails only, as the first line's ties
-    // carry it.
-    private static final Map<CrossKey, TrackMesher.Mesh> CROSSES = new HashMap<>();
-    // How far a crossing's second line sits above the first, so their ties and rails don't fight where they overlap.
-    private static final float CROSS_LIFT = 1 / 512F;
+    // A crossing's diamond, from its block's corner, by its lines, the first line's phase, and which neighbours it
+    // draws: its shape depends on nothing else.
+    private static final Map<DiamondKey, TrackMesher.Mesh> DIAMONDS = new HashMap<>();
 
-    private record CrossKey(TrackShape shape, int phase) {}
+    private record DiamondKey(TrackShape first, TrackShape second, int phase, int firstBack, int firstAhead, int secondBack, int secondAhead) {}
 
     // A curve's mesh, from its primary node's block corner, its tie lights, and the surroundings it was meshed for: the
     // ties it leaves out and the rails it gives way to (rechecked with the light, so the mesh follows track built or
@@ -209,11 +208,14 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
         }
         TrackShape cross = track.getBlockState().getValue(TrackBlock.CROSS).shape();
         if (cross != null) {
-            TrackMesher.Mesh mesh = CROSSES.computeIfAbsent(new CrossKey(cross, cross.phaseAt(pos)),
-                    key -> TrackMesher.mesh(TrackRenderGeometry.block(pos, cross), TrackRenderGeometry.origin(pos), k -> false));
+            TrackShape first = track.shape();
+            DiamondKey key = new DiamondKey(first, cross, first.phaseAt(pos), along(level, pos, first, -1), along(level, pos, first, 1),
+                    along(level, pos, cross, -1), along(level, pos, cross, 1));
+            TrackMesher.Mesh mesh = DIAMONDS.computeIfAbsent(key, k -> DiamondMesher.mesh(new DiamondMesher.Spec(pos, k.first(), k.second(),
+                    k.firstBack(), k.firstAhead(), k.secondBack(), k.secondAhead()), TrackRenderGeometry.origin(pos)));
             int[] lights = new int[mesh.lightPoints().length];
             Arrays.fill(lights, LightCoordsUtil.getLightCoords(level, pos));
-            state.parts.add(new Part(mesh, lights, 0, CROSS_LIFT, 0));
+            state.parts.add(new Part(mesh, lights, 0, 0, 0));
         }
         if (!state.parts.isEmpty()) {
             var atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
@@ -221,6 +223,12 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
                 state.sprites[texture.ordinal()] = atlas.getSprite(TEXTURES.get(texture));
             }
         }
+    }
+
+    // 1 when the block next to pos along line (sign -1 back, 1 ahead) carries it, otherwise 0.
+    private static int along(Level level, BlockPos pos, TrackShape line, int sign) {
+        Dir8 dir = sign > 0 ? line.positive() : line.positive().opposite();
+        return TrackNodes.runsAlong(level, TrackNodes.step(pos, dir, 1), line) ? 1 : 0;
     }
 
     // Samples a mesh's tie lights.

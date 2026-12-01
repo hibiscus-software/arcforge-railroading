@@ -58,7 +58,8 @@ public class TrackBlock extends BaseEntityBlock implements SimpleWaterloggedBloc
     // False for a block of a crossing's second line next to the crossing: the track is three blocks wide, so this block
     // lies in the square where the two lines overlap, and only the first line's ties belong there. It draws its rails.
     public static final BooleanProperty TIES = BooleanProperty.create("ties");
-    // True for a straight block inside a turnout (TrackTurnouts): the turnout's node draws it, so it draws nothing.
+    // True for a block another draws (TrackTurnouts): one inside a turnout, which its node draws; or a crossing, or a
+    // block next to one on either of its lines, which the crossing draws as one diamond. It draws nothing itself.
     public static final BooleanProperty TURNOUT = BooleanProperty.create("turnout");
 
     private static final VoxelShape OUTLINE = Block.box(0, 0, 0, 16, 2, 16);
@@ -128,6 +129,12 @@ public class TrackBlock extends BaseEntityBlock implements SimpleWaterloggedBloc
             TrackTurnouts.refresh(level, pos, state.getValue(SHAPE));
         } else if (oldState.getValue(SHAPE) != state.getValue(SHAPE) || oldState.getValue(CROSS) != state.getValue(CROSS)) {
             TrackGraphs.changed(level, pos);
+            // A line laid across makes a crossing, drawn as a diamond with its neighbours on both lines.
+            TrackTurnouts.refresh(level, pos, state.getValue(SHAPE));
+            TrackShape cross = state.getValue(CROSS).shape();
+            if (cross != null) {
+                TrackTurnouts.refresh(level, pos, cross);
+            }
         }
     }
 
@@ -163,6 +170,10 @@ public class TrackBlock extends BaseEntityBlock implements SimpleWaterloggedBloc
     protected void affectNeighborsAfterRemoval(BlockState state, ServerLevel level, BlockPos pos, boolean movedByPiston) {
         super.affectNeighborsAfterRemoval(state, level, pos, movedByPiston);
         TrackTurnouts.refresh(level, pos, state.getValue(SHAPE));
+        TrackShape cross = state.getValue(CROSS).shape();
+        if (cross != null) {
+            TrackTurnouts.refresh(level, pos, cross);
+        }
     }
 
     // Rail to mobs, as vanilla rails are: one that isn't on track already won't step onto it, so animals keep off the line.

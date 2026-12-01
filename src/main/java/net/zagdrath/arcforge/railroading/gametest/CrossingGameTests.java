@@ -6,7 +6,6 @@
 package net.zagdrath.arcforge.railroading.gametest;
 
 import java.util.List;
-
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
@@ -24,8 +23,12 @@ import net.zagdrath.arcforge.railroading.track.TrackCross;
 import net.zagdrath.arcforge.railroading.track.TrackPaths;
 import net.zagdrath.arcforge.railroading.track.TrackPlacement;
 import net.zagdrath.arcforge.railroading.track.TrackShape;
+import net.zagdrath.arcforge.railroading.track.client.DiamondMesher;
+import net.zagdrath.arcforge.railroading.track.client.TrackMesher;
+import net.zagdrath.arcforge.railroading.track.client.TrackRenderGeometry;
 import net.zagdrath.arcforge.railroading.track.geom.CurveFit;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
+import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // Crossings: a straight run laid across track running another way. The layout is a north-south line from (5, 2, 0) to
 // (5, 2, 10), then an east-west run from (0, 2, 5) to (10, 2, 5) laid across it at (5, 2, 5).
@@ -49,6 +52,35 @@ final class CrossingGameTests {
         for (BlockPos pos : new BlockPos[] {new BlockPos(3, 2, 5), new BlockPos(5, 2, 4), new BlockPos(5, 2, 6), CROSSING}) {
             helper.assertTrue(helper.getBlockState(pos).getValue(TrackBlock.TIES), Component.literal("ties at " + pos));
         }
+        // The crossing draws itself and its neighbours on both lines as one diamond; the blocks beyond draw themselves.
+        for (BlockPos pos : new BlockPos[] {CROSSING, new BlockPos(4, 2, 5), new BlockPos(6, 2, 5), new BlockPos(5, 2, 4), new BlockPos(5, 2, 6)}) {
+            helper.assertTrue(helper.getBlockState(pos).getValue(TrackBlock.TURNOUT), Component.literal("drawn by the crossing: " + pos));
+        }
+        for (BlockPos pos : new BlockPos[] {new BlockPos(3, 2, 5), new BlockPos(7, 2, 5), new BlockPos(5, 2, 3), new BlockPos(5, 2, 7)}) {
+            helper.assertFalse(helper.getBlockState(pos).getValue(TrackBlock.TURNOUT), Component.literal("draws itself: " + pos));
+        }
+        // Its rails stop short of each other where they cross, leaving flangeways: no running surface near the four
+        // points where the two lines' rails meet.
+        BlockPos at = helper.absolutePos(CROSSING);
+        Vec3d origin = TrackRenderGeometry.origin(at);
+        TrackMesher.Mesh mesh = DiamondMesher.mesh(new DiamondMesher.Spec(at, TrackShape.NORTH_SOUTH, TrackShape.EAST_WEST, 1, 1, 1, 1), origin);
+        float[] v = mesh.vertices();
+        for (int q = 0; q < mesh.quadCount(); q++) {
+            if (mesh.textures()[q] != TrackMesher.Texture.RUNNING) {
+                continue;
+            }
+            for (int corner = 0; corner < 4; corner++) {
+                int i = (q * 4 + corner) * TrackMesher.STRIDE;
+                double x = v[i] + origin.x(), z = v[i + 2] + origin.z();
+                for (int sx : new int[] {-1, 1}) {
+                    for (int sz : new int[] {-1, 1}) {
+                        double dx = x - (at.getX() + 0.5 + sx * TrackMesher.GAUGE), dz = z - (at.getZ() + 0.5 + sz * TrackMesher.GAUGE);
+                        helper.assertTrue(Math.hypot(dx, dz) * 16 > 2.5, Component.literal("running surface in a crossing's gap at " + x + ", " + z));
+                    }
+                }
+            }
+        }
+        TrackMesherGameTests.assertWinding(helper, mesh);
         var level = helper.getLevel();
         helper.assertTrue(Math.abs(TrackPaths.straight(level, helper.absolutePos(new BlockPos(5, 2, 0)), Dir8.SOUTH).length() - 10) < 1e-9,
                 Component.literal("north-south runs through"));

@@ -204,11 +204,24 @@ public final class TrackTurnouts {
             if (!(state.getBlock() instanceof TrackBlock) || state.getValue(TrackBlock.SHAPE) != line) {
                 continue;
             }
-            boolean covered = !TrackNodes.isCrossing(level, at) && !along.isNode(i) && along.covered(i);
+            // A crossing and its neighbours on both lines are drawn by the crossing as one diamond; turnouts draw the
+            // blocks they cover.
+            boolean covered = TrackNodes.isCrossing(level, at) || besideCrossing(level, at, line) || !along.isNode(i) && along.covered(i);
             if (state.getValue(TrackBlock.TURNOUT) != covered) {
                 level.setBlock(at, state.setValue(TrackBlock.TURNOUT, covered), Block.UPDATE_CLIENTS);
             }
         }
+    }
+
+    // Whether the block at pos, on line, is next along it to a crossing that carries the line (as either of its two).
+    public static boolean besideCrossing(BlockGetter level, BlockPos pos, TrackShape line) {
+        for (Dir8 dir : new Dir8[] {line.positive(), line.positive().opposite()}) {
+            BlockPos next = TrackNodes.step(pos, dir, 1);
+            if (TrackNodes.isCrossing(level, next) && TrackNodes.runsAlong(level, next, line)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // A stretch of a line of track, in order along its positive direction, with the turnouts at its nodes worked out

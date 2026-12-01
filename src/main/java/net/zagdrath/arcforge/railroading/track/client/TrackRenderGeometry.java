@@ -15,10 +15,15 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.phys.AABB;
 import net.zagdrath.arcforge.railroading.track.TrackBlockEntity;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
 import net.zagdrath.arcforge.railroading.track.TrackNodes;
+import net.zagdrath.arcforge.railroading.track.TrackSettings;
 import net.zagdrath.arcforge.railroading.track.TrackShape;
 import net.zagdrath.arcforge.railroading.track.TrackTurnouts;
 import net.zagdrath.arcforge.railroading.track.geom.Bezier;
@@ -145,18 +150,29 @@ public final class TrackRenderGeometry {
                 }
             }
         }
+        // Other curves: those sharing its nodes (where it's built second, it gives way to them) and those crossing it
+        // anywhere (its rails are cut where theirs cross; where it comes second, its ties make way for theirs).
         List<List<Vec3d>> earlier = new ArrayList<>();
+        Set<TrackConnection> nearby = new LinkedHashSet<>();
         for (BlockPos node : new BlockPos[] {connection.a(), connection.b()}) {
             if (TrackNodes.nodeAt(level, node) instanceof TrackBlockEntity entity) {
-                for (TrackConnection other : entity.connections()) {
-                    if (!other.equals(connection) && curveOrder(other, connection) < 0) {
-                        List<Vec3d> centre = sample(other.path());
-                        earlier.add(centre);
-                        for (int side : new int[] {-1, 1}) {
-                            curveRails(others, other.path(), side);
-                        }
-                    }
+                nearby.addAll(entity.connections());
+            }
+        }
+        nearby.addAll(crossingCurves(level, connection));
+        for (TrackConnection other : nearby) {
+            if (other.equals(connection)) {
+                continue;
+            }
+            boolean shares = other.a().equals(connection.a()) || other.a().equals(connection.b()) || other.b().equals(connection.a())
+                    || other.b().equals(connection.b());
+            if (curveOrder(other, connection) < 0 || !shares) {
+                for (int side : new int[] {-1, 1}) {
+                    curveRails(others, other.path(), side);
                 }
+            }
+            if (curveOrder(other, connection) < 0) {
+                earlier.add(sample(other.path()));
             }
         }
         boolean[] hidden = tiesOverTrack(level, spec);
@@ -172,6 +188,37 @@ public final class TrackRenderGeometry {
             }
         }
         return new Surroundings(hidden, List.copyOf(others));
+    }
+
+    // The curves whose bounds meet this one's, held by nodes in loaded chunks around it (on a level, which can be asked
+    // which chunks it has loaded; none otherwise).
+    private static List<TrackConnection> crossingCurves(BlockGetter level, TrackConnection connection) {
+        List<TrackConnection> found = new ArrayList<>();
+        if (!(level instanceof Level world)) {
+            return found;
+        }
+        // Nodes holding a curve that reaches this one's box lie within the longest curve's length of it.
+        AABB box = connection.bounds();
+        AABB search = box.inflate(TrackSettings.limits().maxLength());
+        int x0 = SectionPos.blockToSectionCoord(search.minX), x1 = SectionPos.blockToSectionCoord(search.maxX);
+        int z0 = SectionPos.blockToSectionCoord(search.minZ), z1 = SectionPos.blockToSectionCoord(search.maxZ);
+        for (int cx = x0; cx <= x1; cx++) {
+            for (int cz = z0; cz <= z1; cz++) {
+                if (!world.hasChunk(cx, cz)) {
+                    continue;
+                }
+                for (BlockEntity entity : world.getChunk(cx, cz).getBlockEntities().values()) {
+                    if (entity instanceof TrackBlockEntity node) {
+                        for (TrackConnection other : node.connections()) {
+                            if (!other.equals(connection) && other.bounds().intersects(box) && !found.contains(other)) {
+                                found.add(other);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return found;
     }
 
     // Which of two curves sharing a node end comes first: that one draws in full, and the other gives way to it. Any

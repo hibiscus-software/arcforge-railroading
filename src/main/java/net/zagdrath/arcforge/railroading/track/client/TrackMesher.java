@@ -55,6 +55,8 @@ public final class TrackMesher {
     private static final double ALONGSIDE = Math.cos(Math.toRadians(35));
     // Half the rail head's width, px.
     static final double HEAD = 2;
+    // The gap beside a rail's head that a wheel's flange runs in, px.
+    static final double FLANGEWAY = 1.5;
     // How far a chord's width may stray from changing steadily, px.
     private static final double MAX_WIDTH_DEVIATION = 0.1;
 
@@ -161,7 +163,7 @@ public final class TrackMesher {
             }
             Vec3d at = centre.add(across(dir).scale(side * GAUGE));
             double offset = lateral(at, dir, others, 4);
-            double[] head = giveWay(offset);
+            double[] head = crossed(at, dir, others) ? new double[] {0, 0} : giveWay(offset);
             points.add(new RailPoint(at, dir, head[0], head[1]));
             lights[i] = spec.ties().nearest(s);
         }
@@ -181,6 +183,36 @@ public final class TrackMesher {
         }
         double b = Math.max(Math.min(HEAD, offset - HEAD), -HEAD);
         return new double[] {-HEAD, b};
+    }
+
+    // Whether a point on a rail is where another rail crosses it at a steep angle (35 degrees or more): within that
+    // rail's head and a flangeway of its centre line, measured square to it, plus however far this rail's own head reaches
+    // across it at that angle. The rail is cut there, leaving the gap a wheel's flange runs through.
+    static boolean crossed(Vec3d point, Vec3d dir, List<RailLine> rails) {
+        Vec3d f = dir.normalize();
+        for (RailLine line : rails) {
+            Vec3d along = line.to().subtract(line.from());
+            double length = along.length();
+            if (length < 1e-9) {
+                continue;
+            }
+            along = along.scale(1 / length);
+            double cos = Math.abs(along.dot(f));
+            if (cos >= ALONGSIDE) {
+                continue;
+            }
+            double reach = (HEAD + FLANGEWAY + HEAD * cos) * PX;
+            Vec3d rel = point.subtract(line.from());
+            double t = rel.dot(along);
+            if (t < -reach || t > length + reach || Math.abs(rel.y()) > 2 * PX) {
+                continue;
+            }
+            Vec3d square = rel.subtract(along.scale(t));
+            if (Math.hypot(square.x(), square.z()) < reach) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // How far across (px, along the right of dir) the nearest of some rails runs alongside a point: within 35 degrees
