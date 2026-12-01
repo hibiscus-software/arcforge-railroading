@@ -40,6 +40,7 @@ public final class RailroadingGameTests {
         TESTS.put("track_shape_from_facing", TrackBlockGameTests::shapeFromFacing);
         TESTS.put("track_needs_sturdy_floor", TrackBlockGameTests::needsSturdyFloor);
         TESTS.put("track_has_block_entity", TrackBlockGameTests::hasBlockEntity);
+        TESTS.put("track_rail_to_mobs", TrackBlockGameTests::railToMobs);
         TESTS.put("fit_quarter_turn", CurveFitGameTests::quarterTurn);
         TESTS.put("fit_unequal_legs", CurveFitGameTests::unequalLegs);
         TESTS.put("fit_diagonal_extension", CurveFitGameTests::diagonalExtension);

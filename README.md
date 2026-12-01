@@ -16,7 +16,7 @@ Track is three blocks wide, with wooden ties and steel rails. It's carried as **
 
 Use Track on the ground to place one block. It runs the way you're facing, snapped to the nearest of eight directions:
 along a block axis, or diagonally when you face within 22.5° of a diagonal. Track needs a solid block beneath it, and
-breaks if that block goes.
+breaks if that block goes. Mobs treat track like vanilla rails: one that isn't on track already won't step onto it.
 
 ### Building curves
 

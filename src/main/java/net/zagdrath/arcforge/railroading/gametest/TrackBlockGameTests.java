@@ -14,7 +14,11 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.animal.cow.Cow;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.pathfinder.PathType;
+import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -97,6 +101,18 @@ final class TrackBlockGameTests {
         place(helper, player(helper, 0.0F), pos);
         TrackBlockEntity track = helper.getBlockEntity(pos, TrackBlockEntity.class);
         helper.assertFalse(track.hasConnections(), Component.literal("a new track has no connections"));
+        helper.succeed();
+    }
+
+    // Mobs see track as rail, so one that isn't on track already won't path onto it.
+    static void railToMobs(GameTestHelper helper) {
+        BlockPos pos = new BlockPos(1, 2, 1);
+        for (int x = 0; x <= 4; x++) {
+            helper.setBlock(new BlockPos(x, 1, 1), Blocks.STONE);
+        }
+        place(helper, player(helper, 0.0F), pos);
+        Cow cow = helper.spawn(EntityTypes.COW, new BlockPos(3, 2, 1));
+        helper.assertValueEqual(WalkNodeEvaluator.getPathTypeStatic(cow, helper.absolutePos(pos)), PathType.RAIL, Component.literal("path type"));
         helper.succeed();
     }
 
