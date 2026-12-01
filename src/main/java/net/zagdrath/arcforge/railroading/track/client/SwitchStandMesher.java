@@ -10,7 +10,8 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // A switch stand: the hand-thrown kind that sits beside a switch's points on its two head ties, which reach out from
 // under the track to carry it (TurnoutMesher draws those, and the throw rod from the stand to the blades). As a real low
 // stand is built:
-// - a bed laid like a # on the head ties: a flange along each tie and two bars across both, bolted where they cross;
+// - a bed on the head ties: a flange along each tie and three bars across both (one right under the pedestal), bolted
+//   where they cross;
 // - standing on them, a round cast pedestal (the gearbox), flared at its foot, with a stepped cap and the collar the
 //   spindle comes out of;
 // - on its outer side the lever's round hub; the yellow hand lever, one bent frame (a straight bar with a hand hold loop
@@ -27,8 +28,10 @@ public final class SwitchStandMesher {
     private static final double PX = 1 / 16.0;
     private static final double TIE_TOP = 1.9;
     private static final double FLANGE_TOP = TIE_TOP + 0.8;
-    // The bed's two bars across the ties: how far out from the middle each is, and how wide, px.
-    private static final double BED_BAR = 4.7, BED_BAR_WIDTH = 1.6;
+    // The bed's bars across the ties, where each is (out from the middle, in order), and how wide, px: one either side and
+    // one down the middle, right under the pedestal.
+    private static final double[] BED_BARS = {-4.7, 0, 4.7};
+    private static final double BED_BAR_WIDTH = 1.6;
     // The pedestal: its flared foot's top, its body's radius and top, and its cap's top.
     private static final double FOOT_TOP = FLANGE_TOP + 1.0, BODY = 3.2, BODY_TOP = 9.4, CAP_TOP = 11.0;
     // The lever's pivot, how far it reaches and how far below level it rests at either end of its swing (degrees).
@@ -59,16 +62,18 @@ public final class SwitchStandMesher {
         TrackMesher.Frame frame = left ? new TrackMesher.Frame(ground.origin(), ground.a().scale(-1), ground.u(), ground.f().scale(-1)) : ground;
         Vec3d x = frame.a(), y = frame.u(), z = frame.f();
 
-        // The bed it stands on, laid like a #: a flange along each head tie, and two bars across both ties (bridging the
-        // gap between them under the pedestal), bolted through where they cross. Each flange is laid in pieces between
+        // The bed it stands on: a flange along each head tie, and three bars across both ties (bridging the gap between them
+        // under the pedestal), bolted through where they cross. Each flange is laid in pieces between
         // the bars, so nothing overlaps.
         for (double tie : new double[] {-6, 6}) {
-            double[] cuts = {-6.5, -BED_BAR - BED_BAR_WIDTH / 2, -BED_BAR + BED_BAR_WIDTH / 2, BED_BAR - BED_BAR_WIDTH / 2, BED_BAR + BED_BAR_WIDTH / 2, 7.5};
-            for (int k = 0; k + 1 < cuts.length; k += 2) {
-                box(builder, frame, cuts[k], cuts[k + 1], TIE_TOP, FLANGE_TOP, tie - 1.8, tie + 1.8, TrackMesher.Texture.IRON);
+            double from = -6.5;
+            for (double bar : BED_BARS) {
+                box(builder, frame, from, bar - BED_BAR_WIDTH / 2, TIE_TOP, FLANGE_TOP, tie - 1.8, tie + 1.8, TrackMesher.Texture.IRON);
+                from = bar + BED_BAR_WIDTH / 2;
             }
+            box(builder, frame, from, 7.5, TIE_TOP, FLANGE_TOP, tie - 1.8, tie + 1.8, TrackMesher.Texture.IRON);
         }
-        for (double bar : new double[] {-BED_BAR, BED_BAR}) {
+        for (double bar : BED_BARS) {
             box(builder, frame, bar - BED_BAR_WIDTH / 2, bar + BED_BAR_WIDTH / 2, TIE_TOP, FLANGE_TOP, -8.6, 8.6, TrackMesher.Texture.IRON);
             for (double tie : new double[] {-6, 6}) {
                 cylinder(builder, frame.point(bar, FLANGE_TOP, tie), y, x, z, 0.75, 0.7, 6, TrackMesher.Texture.STEEL);
