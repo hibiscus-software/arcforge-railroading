@@ -42,22 +42,25 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 // A track block. Its shape is the axis it runs along, and its phase picks which of the three straight model slices it
 // shows (see TrackShape.phaseAt). The models reach a block to either side, as the track is 3 blocks wide, but the block
 // itself is a 2 px slab for collision and the outline. Every track has a TrackBlockEntity, which holds the curves that
-// leave it.
+// leave it. A crossing is a track block with a second line laid across it (CROSS); the block entity renderer draws that
+// line.
 public class TrackBlock extends BaseEntityBlock implements SimpleWaterloggedBlock {
     public static final EnumProperty<TrackShape> SHAPE = EnumProperty.create("shape", TrackShape.class);
     public static final IntegerProperty PHASE = IntegerProperty.create("phase", 0, 2);
     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
+    public static final EnumProperty<TrackCross> CROSS = EnumProperty.create("cross", TrackCross.class);
 
     private static final VoxelShape OUTLINE = Block.box(0, 0, 0, 16, 2, 16);
 
     public TrackBlock(BlockBehaviour.Properties properties) {
         super(properties);
-        registerDefaultState(stateDefinition.any().setValue(SHAPE, TrackShape.NORTH_SOUTH).setValue(PHASE, 0).setValue(WATERLOGGED, false));
+        registerDefaultState(stateDefinition.any().setValue(SHAPE, TrackShape.NORTH_SOUTH).setValue(PHASE, 0).setValue(WATERLOGGED, false)
+                .setValue(CROSS, TrackCross.NONE));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(SHAPE, PHASE, WATERLOGGED);
+        builder.add(SHAPE, PHASE, WATERLOGGED, CROSS);
     }
 
     // The state for a track of this shape at pos, with its phase and whether the water there waterlogs it.
@@ -71,15 +74,21 @@ public class TrackBlock extends BaseEntityBlock implements SimpleWaterloggedBloc
         return stateFor(context.getLevel(), context.getClickedPos(), TrackShape.fromYaw(context.getRotation()));
     }
 
-    // Structures turn and mirror the shape; the phase is set again by updateShape once the block is in place.
+    // Structures turn and mirror the lines; the phase is set again by updateShape once the block is in place.
     @Override
     protected BlockState rotate(BlockState state, Rotation rotation) {
-        return state.setValue(SHAPE, TrackTransform.of(Mirror.NONE, rotation).apply(state.getValue(SHAPE)));
+        return transform(state, TrackTransform.of(Mirror.NONE, rotation));
     }
 
     @Override
     protected BlockState mirror(BlockState state, Mirror mirror) {
-        return state.setValue(SHAPE, TrackTransform.of(mirror, Rotation.NONE).apply(state.getValue(SHAPE)));
+        return transform(state, TrackTransform.of(mirror, Rotation.NONE));
+    }
+
+    private static BlockState transform(BlockState state, TrackTransform transform) {
+        TrackShape cross = state.getValue(CROSS).shape();
+        return state.setValue(SHAPE, transform.apply(state.getValue(SHAPE)))
+                .setValue(CROSS, TrackCross.of(cross == null ? null : transform.apply(cross)));
     }
 
     // A track that arrives with curves (a structure, a schematic) checks them a tick later, once the blocks around it

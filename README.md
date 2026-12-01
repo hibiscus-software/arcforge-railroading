@@ -43,6 +43,9 @@ instead; then only the longer side of a turn gets straight track. The ghost chan
 A track end can take more than one curve, which makes a junction: pick an end that already has a curve, or carries on
 as straight track, and build another from it. A curve may pass over other track, so it can branch off a line.
 
+A straight run laid across track running another way makes a crossing, which carries straight track both ways and
+breaks for both lines' Track. Curves can't start or end on a crossing, and track with curves can't be crossed.
+
 A curve can't be built when:
 
 | Reason | Limit (default) |

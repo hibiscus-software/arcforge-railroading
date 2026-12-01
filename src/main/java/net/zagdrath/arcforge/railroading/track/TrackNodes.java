@@ -45,6 +45,21 @@ public final class TrackNodes {
         return state.getBlock() instanceof TrackBlock ? state.getValue(TrackBlock.SHAPE) : null;
     }
 
+    // The line laid across the track at pos, or null when it isn't a crossing (or isn't track).
+    public static @Nullable TrackShape crossAt(BlockGetter level, BlockPos pos) {
+        BlockState state = level.getBlockState(pos);
+        return state.getBlock() instanceof TrackBlock ? state.getValue(TrackBlock.CROSS).shape() : null;
+    }
+
+    public static boolean isCrossing(BlockGetter level, BlockPos pos) {
+        return crossAt(level, pos) != null;
+    }
+
+    // Whether the track at pos carries a line of this shape: its own, or the one crossing it.
+    public static boolean runsAlong(BlockGetter level, BlockPos pos, TrackShape shape) {
+        return shapeAt(level, pos) == shape || crossAt(level, pos) == shape;
+    }
+
     public static @Nullable TrackBlockEntity nodeAt(BlockGetter level, BlockPos pos) {
         return level.getBlockEntity(pos) instanceof TrackBlockEntity node ? node : null;
     }

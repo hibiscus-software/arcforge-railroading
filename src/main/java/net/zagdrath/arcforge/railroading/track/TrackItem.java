@@ -72,6 +72,10 @@ public class TrackItem extends BlockItem {
         if (level.isClientSide() || !(TrackNodes.nodeAt(level, pos) instanceof TrackBlockEntity node)) {
             return InteractionResult.SUCCESS;
         }
+        if (TrackNodes.isCrossing(level, pos)) {
+            player.sendOverlayMessage(TrackMessages.message("crossing"));
+            return InteractionResult.FAIL;
+        }
         Dir8 positive = node.shape().positive();
         var look = player.getLookAngle();
         Dir8 dir = positive.unit().x() * look.x + positive.unit().z() * look.z >= 0 ? positive : positive.opposite();

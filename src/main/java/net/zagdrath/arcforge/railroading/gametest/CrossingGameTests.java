@@ -1,0 +1,99 @@
+/*
+ * Copyright (c) 2026 Zagdrath
+ * SPDX-License-Identifier: MIT
+ */
+
+package net.zagdrath.arcforge.railroading.gametest;
+
+import java.util.List;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.zagdrath.arcforge.railroading.registry.ModBlocks;
+import net.zagdrath.arcforge.railroading.registry.ModItems;
+import net.zagdrath.arcforge.railroading.track.TrackBlock;
+import net.zagdrath.arcforge.railroading.track.TrackCross;
+import net.zagdrath.arcforge.railroading.track.TrackPaths;
+import net.zagdrath.arcforge.railroading.track.TrackPlacement;
+import net.zagdrath.arcforge.railroading.track.TrackShape;
+import net.zagdrath.arcforge.railroading.track.geom.CurveFit;
+import net.zagdrath.arcforge.railroading.track.geom.Dir8;
+
+// Crossings: a straight run laid across track running another way. The layout is a north-south line from (5, 2, 0) to
+// (5, 2, 10), then an east-west run from (0, 2, 5) to (10, 2, 5) laid across it at (5, 2, 5).
+final class CrossingGameTests {
+    private static final BlockPos CROSSING = new BlockPos(5, 2, 5);
+
+    private CrossingGameTests() {}
+
+    // The run crosses the line instead of being refused; the crossing costs a track like any block of the run, and
+    // straight paths go through it both ways.
+    static void crossLine(GameTestHelper helper) {
+        TrackPlacement.Build build = layout(helper);
+        helper.assertValueEqual(build.items(), 10, Component.literal("the run's cost, crossing included"));
+        BlockState state = helper.getBlockState(CROSSING);
+        helper.assertValueEqual(state.getValue(TrackBlock.SHAPE), TrackShape.NORTH_SOUTH, Component.literal("first line"));
+        helper.assertValueEqual(state.getValue(TrackBlock.CROSS), TrackCross.EAST_WEST, Component.literal("second line"));
+        var level = helper.getLevel();
+        helper.assertTrue(Math.abs(TrackPaths.straight(level, helper.absolutePos(new BlockPos(5, 2, 0)), Dir8.SOUTH).length() - 10) < 1e-9,
+                Component.literal("north-south runs through"));
+        helper.assertTrue(Math.abs(TrackPaths.straight(level, helper.absolutePos(new BlockPos(0, 2, 5)), Dir8.EAST).length() - 10) < 1e-9,
+                Component.literal("east-west runs through"));
+        helper.succeed();
+    }
+
+    // Breaking a crossing drops both lines' track.
+    static void breakCrossing(GameTestHelper helper) {
+        layout(helper);
+        ServerPlayer player = FakePlayerFactory.getMinecraft(helper.getLevel());
+        player.setGameMode(GameType.SURVIVAL);
+        player.gameMode.destroyBlock(helper.absolutePos(CROSSING));
+        AABB area = new AABB(helper.absolutePos(CROSSING)).inflate(2);
+        List<ItemEntity> items = helper.getLevel().getEntitiesOfClass(ItemEntity.class, area, item -> item.getItem().is(ModItems.TRACK.get()));
+        helper.assertValueEqual(items.stream().mapToInt(item -> item.getItem().getCount()).sum(), 2, Component.literal("track dropped"));
+        helper.succeed();
+    }
+
+    // A curve can't end on a crossing.
+    static void noCurveOnCrossing(GameTestHelper helper) {
+        layout(helper);
+        BlockPos start = new BlockPos(1, 2, 1);
+        helper.setBlock(start, ModBlocks.TRACK.get().stateFor(helper.getLevel(), helper.absolutePos(start), TrackShape.NORTH_SOUTH));
+        CurveFit.Limits limits = new CurveFit.Limits(2, 64, 0.25, 8);
+        TrackPlacement.Plan plan = TrackPlacement.plan(helper.getLevel(), helper.absolutePos(start), Dir8.SOUTH, helper.absolutePos(CROSSING),
+                Dir8.EAST, CurveFit.Size.WIDE, limits, 1.0);
+        helper.assertTrue(plan instanceof TrackPlacement.Refused refused && refused.invalid().reason() == CurveFit.Reason.CROSSING
+                && helper.absolutePos(CROSSING).equals(refused.at()), Component.literal("refused at the crossing, got " + plan));
+        helper.succeed();
+    }
+
+    // Lays the layout and returns the crossing run's build.
+    private static TrackPlacement.Build layout(GameTestHelper helper) {
+        for (int x = 0; x <= 10; x++) {
+            for (int z = 0; z <= 10; z++) {
+                helper.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+            }
+        }
+        BlockPos north = new BlockPos(5, 2, 0), west = new BlockPos(0, 2, 5);
+        helper.setBlock(north, ModBlocks.TRACK.get().stateFor(helper.getLevel(), helper.absolutePos(north), TrackShape.NORTH_SOUTH));
+        helper.setBlock(west, ModBlocks.TRACK.get().stateFor(helper.getLevel(), helper.absolutePos(west), TrackShape.EAST_WEST));
+        build(helper, north, Dir8.SOUTH, new BlockPos(5, 2, 10));
+        return build(helper, west, Dir8.EAST, new BlockPos(10, 2, 5));
+    }
+
+    private static TrackPlacement.Build build(GameTestHelper helper, BlockPos start, Dir8 dir, BlockPos target) {
+        TrackPlacement.Plan plan = TrackPlacement.plan(helper.getLevel(), helper.absolutePos(start), dir, helper.absolutePos(target), dir,
+                CurveFit.Size.WIDE, CurveFit.Limits.DEFAULT, 1.0);
+        helper.assertTrue(plan instanceof TrackPlacement.Build, Component.literal("expected a build, got " + plan));
+        TrackPlacement.build(helper.getLevel(), null, (TrackPlacement.Build) plan);
+        return (TrackPlacement.Build) plan;
+    }
+}

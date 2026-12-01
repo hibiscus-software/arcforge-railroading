@@ -42,7 +42,7 @@ public final class TrackPlacement {
 
     private TrackPlacement() {}
 
-    // A track block to place.
+    // A track block to place, or where there's track already, the line to lay across it (making a crossing).
     public record NewBlock(BlockPos pos, TrackShape shape) {}
 
     public sealed interface Plan permits Build, Refused {}
@@ -72,6 +72,9 @@ public final class TrackPlacement {
         if (startShape == null || startShape != TrackShape.of(startDir)) {
             return new Refused(Reason.NO_START);
         }
+        if (TrackNodes.isCrossing(level, start)) {
+            return new Refused(new Invalid(Reason.CROSSING), start);
+        }
         if (target.equals(start)) {
             return new Refused(Reason.BEHIND);
         }
@@ -81,7 +84,7 @@ public final class TrackPlacement {
             if (!canPlace(level, target)) {
                 return new Refused(new Invalid(Reason.OBSTRUCTED), target);
             }
-        } else if (targetShape != TrackShape.of(targetDir)) {
+        } else if (!TrackNodes.runsAlong(level, target, TrackShape.of(targetDir))) {
             return new Refused(Reason.MISS);
         }
 
@@ -124,6 +127,12 @@ public final class TrackPlacement {
             a = TrackNodes.step(start, startDir, extension.start());
             b = TrackNodes.step(target, targetDir, -extension.end());
         }
+        // A crossing can't hold a curve, nor can track that this build lays a line across.
+        for (BlockPos end : new BlockPos[] {a, b}) {
+            if (TrackNodes.isCrossing(level, end) || TrackNodes.shapeAt(level, end) != null && containsPos(blocks, end)) {
+                return new Refused(new Invalid(Reason.CROSSING), end, curve);
+            }
+        }
         // The fit moves the extended end along its direction by whole block steps, so the curve's ends are the nodes'
         // anchors.
         if (curve.bezier().p0().distanceTo(TrackNodes.anchor(a)) > 1e-6 || curve.bezier().p3().distanceTo(TrackNodes.anchor(b)) > 1e-6) {
@@ -143,21 +152,28 @@ public final class TrackPlacement {
     }
 
     // Adds track blocks along dir from steps first to last out of from: a step that already has track along dir is
-    // kept; any other must be free to place track on. Returns why not when one isn't.
+    // kept, and track running another way is crossed (a NewBlock there lays the line across it) if it can be; any other
+    // step must be free to place track on. Returns why not when one isn't.
     private static @Nullable Refused addRun(LevelReader level, BlockPos from, Dir8 dir, int first, int last, List<NewBlock> blocks) {
         TrackShape shape = TrackShape.of(dir);
         for (int k = first; k <= last; k++) {
             BlockPos pos = TrackNodes.step(from, dir, k);
-            TrackShape existing = TrackNodes.shapeAt(level, pos);
-            if (existing == shape || containsPos(blocks, pos)) {
+            if (TrackNodes.runsAlong(level, pos, shape) || containsPos(blocks, pos)) {
                 continue;
             }
-            if (existing != null || !canPlace(level, pos)) {
+            boolean track = TrackNodes.shapeAt(level, pos) != null;
+            if (track ? !canCross(level, pos) : !canPlace(level, pos)) {
                 return new Refused(new Invalid(Reason.OBSTRUCTED), pos);
             }
             blocks.add(new NewBlock(pos, shape));
         }
         return null;
+    }
+
+    // Whether a line can be laid across the track at pos: it isn't a crossing already, and has no curves.
+    private static boolean canCross(LevelReader level, BlockPos pos) {
+        TrackBlockEntity node = TrackNodes.nodeAt(level, pos);
+        return !TrackNodes.isCrossing(level, pos) && (node == null || !node.hasConnections());
     }
 
     // The first block in the curve's way: sampling its centre line, the block at each point and the one above must
@@ -229,7 +245,10 @@ public final class TrackPlacement {
         }
         Block track = ModBlocks.TRACK.get();
         for (NewBlock block : build.blocks()) {
-            level.setBlock(block.pos(), ModBlocks.TRACK.get().stateFor(level, block.pos(), block.shape()), Block.UPDATE_ALL);
+            BlockState existing = level.getBlockState(block.pos());
+            BlockState state = existing.is(track) ? existing.setValue(TrackBlock.CROSS, TrackCross.of(block.shape()))
+                    : ModBlocks.TRACK.get().stateFor(level, block.pos(), block.shape());
+            level.setBlock(block.pos(), state, Block.UPDATE_ALL);
         }
         TrackConnection connection = build.connection();
         if (connection != null) {

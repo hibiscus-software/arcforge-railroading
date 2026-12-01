@@ -91,6 +91,7 @@ public final class CurveFit {
         NOT_ALLOWED("not_allowed"),
         OBSTRUCTED("obstructed"),
         CONNECTED("connected"),
+        CROSSING("crossing"),
         ITEMS("items");
 
         private final String key;

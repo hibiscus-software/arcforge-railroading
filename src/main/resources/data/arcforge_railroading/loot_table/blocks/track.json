@@ -2,18 +2,32 @@
   "type": "minecraft:block",
   "pools": [
     {
-      "rolls": 1,
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      },
       "entries": [
         {
           "type": "minecraft:item",
+          "modifier": [
+            {
+              "type": "minecraft:set_count",
+              "condition": {
+                "type": "minecraft:inverted",
+                "term": {
+                  "type": "minecraft:match_block",
+                  "blocks": "arcforge_railroading:track",
+                  "state": {
+                    "cross": "none"
+                  }
+                }
+              },
+              "count": 2
+            }
+          ],
           "name": "arcforge_railroading:track"
         }
       ],
-      "conditions": [
-        {
-          "condition": "minecraft:survives_explosion"
-        }
-      ]
+      "rolls": 1
     }
   ],
   "random_sequence": "arcforge_railroading:blocks/track"

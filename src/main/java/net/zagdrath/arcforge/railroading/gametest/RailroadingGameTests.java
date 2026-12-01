@@ -81,6 +81,9 @@ public final class RailroadingGameTests {
         TESTS.put("junction_no_duplicates", JunctionGameTests::noDuplicates);
         TESTS.put("junction_break_one_branch", JunctionGameTests::breakOneBranch);
         TESTS.put("junction_loads_old_format", JunctionGameTests::loadsOldFormat);
+        TESTS.put("crossing_cross_line", CrossingGameTests::crossLine);
+        TESTS.put("crossing_break", CrossingGameTests::breakCrossing);
+        TESTS.put("crossing_no_curve", CrossingGameTests::noCurveOnCrossing);
         TESTS.forEach((name, test) -> FUNCTIONS.register(name, () -> test));
     }
 

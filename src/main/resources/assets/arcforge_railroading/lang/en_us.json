@@ -18,6 +18,7 @@
   "message.arcforge_railroading.track.over_90": "Turns more than 90°",
   "message.arcforge_railroading.track.obstructed": "Something's in the way at %s",
   "message.arcforge_railroading.track.connected": "That curve is already built",
+  "message.arcforge_railroading.track.crossing": "Curves can't start or end on a crossing",
   "message.arcforge_railroading.track.items": "Not enough track: needs %s",
   "message.arcforge_railroading.track.no_start": "The start track is gone",
   "message.arcforge_railroading.track.not_allowed": "You can't build here",

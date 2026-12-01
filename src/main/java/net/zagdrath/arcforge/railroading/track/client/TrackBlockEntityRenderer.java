@@ -8,6 +8,7 @@ package net.zagdrath.arcforge.railroading.track.client;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -34,6 +35,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
+import net.zagdrath.arcforge.railroading.track.TrackBlock;
 import net.zagdrath.arcforge.railroading.track.TrackBlockEntity;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
 import net.zagdrath.arcforge.railroading.track.TrackShape;
@@ -57,6 +59,12 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
 
     // A diagonal block's segment is the same at every position, relative to its block: one mesh per diagonal shape.
     private static final Map<TrackShape, TrackMesher.Mesh> DIAGONALS = new EnumMap<>(TrackShape.class);
+    // A crossing's second line, from its block's corner, by shape and phase (its ties depend on nothing else).
+    private static final Map<CrossKey, TrackMesher.Mesh> CROSSES = new HashMap<>();
+    // How far a crossing's second line sits above the first, so their ties and rails don't fight where they overlap.
+    private static final float CROSS_LIFT = 1 / 512F;
+
+    private record CrossKey(TrackShape shape, int phase) {}
 
     // A curve's mesh, from its primary node's block corner, and its tie lights.
     private static final class Cached {
@@ -127,6 +135,14 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
             int[] lights = new int[mesh.lightPoints().length];
             Arrays.fill(lights, LightCoordsUtil.getLightCoords(level, pos));
             state.parts.add(new Part(mesh, lights, 0, 0, 0));
+        }
+        TrackShape cross = track.getBlockState().getValue(TrackBlock.CROSS).shape();
+        if (cross != null) {
+            TrackMesher.Mesh mesh = CROSSES.computeIfAbsent(new CrossKey(cross, cross.phaseAt(pos)),
+                    key -> TrackMesher.mesh(TrackRenderGeometry.block(pos, cross), TrackRenderGeometry.origin(pos)));
+            int[] lights = new int[mesh.lightPoints().length];
+            Arrays.fill(lights, LightCoordsUtil.getLightCoords(level, pos));
+            state.parts.add(new Part(mesh, lights, 0, CROSS_LIFT, 0));
         }
         if (!state.parts.isEmpty()) {
             var atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);

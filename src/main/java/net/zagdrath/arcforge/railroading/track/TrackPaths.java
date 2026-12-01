@@ -57,7 +57,8 @@ public final class TrackPaths {
         TrackShape shape = TrackNodes.shapeAt(level, pos);
         NodeEnd end = shape == null ? null : NodeEnd.facing(shape, dir);
         if (end == null) {
-            return null;
+            // Along a crossing's second line there are no curves, only straight track.
+            return TrackNodes.crossAt(level, pos) == TrackShape.of(dir) ? List.of() : null;
         }
         TrackBlockEntity node = TrackNodes.nodeAt(level, pos);
         if (node == null) {
@@ -68,12 +69,12 @@ public final class TrackPaths {
                 .toList();
     }
 
-    // The straight run of track blocks of the same shape from pos along dir, to the anchor of the last one (empty when
-    // the next block isn't track).
+    // The straight run of track blocks carrying dir's line from pos along dir, through crossings, to the anchor of the
+    // last one (empty when the next block isn't track along it).
     public static StraightPath straight(BlockGetter level, BlockPos pos, Dir8 dir) {
-        TrackShape shape = TrackNodes.shapeAt(level, pos);
+        TrackShape shape = TrackShape.of(dir);
         int steps = 0;
-        while (steps < MAX_RUN && TrackNodes.shapeAt(level, TrackNodes.step(pos, dir, steps + 1)) == shape) {
+        while (steps < MAX_RUN && TrackNodes.runsAlong(level, TrackNodes.step(pos, dir, steps + 1), shape)) {
             steps++;
         }
         return new StraightPath(TrackNodes.anchor(pos), dir.unit(), steps * dir.stepLength());
