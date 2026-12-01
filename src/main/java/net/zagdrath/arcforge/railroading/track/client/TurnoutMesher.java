@@ -63,8 +63,18 @@ public final class TurnoutMesher {
     public record Track(TrackPath path, double from, double to) {}
 
     // A toe: the tracks that leave it together (by index), each from its from end (atStart) or its to end, and which of
-    // them the switch is set for (by index into tracks).
-    public record Toe(List<Integer> tracks, List<Boolean> atStart, int set) {}
+    // them the switch is set for (by index into tracks). While the switch is being thrown, the route it's leaving (from)
+    // and how far it's got (progress, 0 to 1): its blades move together, the closed ones opening as the others close.
+    public record Toe(List<Integer> tracks, List<Boolean> atStart, int set, int from, double progress) {
+        public Toe(List<Integer> tracks, List<Boolean> atStart, int set) {
+            this(tracks, atStart, set, set, 1);
+        }
+
+        // How far route k's blades are closed against their stock rails, 0 to 1.
+        double closure(int k) {
+            return (k == from ? 1 - progress : 0) + (k == set ? progress : 0);
+        }
+    }
 
     // A timber: its middle on the reference line, the direction it lies square to, and how far across (blocks) it looks
     // for rails to carry.
@@ -74,7 +84,17 @@ public final class TurnoutMesher {
         }
     }
 
-    public record Spec(List<Track> tracks, List<Toe> toes, List<Timber> timbers) {}
+    public record Spec(List<Track> tracks, List<Toe> toes, List<Timber> timbers) {
+        // The same with its switches being thrown: toe k's from the route from[k], progress of the way to where it's set.
+        public Spec moving(int[] from, double progress) {
+            List<Toe> moving = new ArrayList<>();
+            for (int k = 0; k < toes.size(); k++) {
+                Toe toe = toes.get(k);
+                moving.add(new Toe(toe.tracks(), toe.atStart(), toe.set(), k < from.length ? from[k] : toe.set(), progress));
+            }
+            return new Spec(tracks, moving, timbers);
+        }
+    }
 
     // A single turnout: routes from its toe, left to right; how far along them it reaches; its timbers every pitch from
     // first along the reference route; and the route the switch is set for.
@@ -159,7 +179,11 @@ public final class TurnoutMesher {
 
     // A blade at one end of a rail: the stock rail it lies against, on which side of the blade (across its own
     // direction), and whether it's closed.
-    private record Blade(Rail stock, int stockSide, boolean closed) {}
+    private record Blade(Rail stock, int stockSide, double closure) {
+        boolean closed() {
+            return closure >= 0.5;
+        }
+    }
 
     // Where a rail crosses another at a shallow angle: at its point index, the other rail, and the side (-1, 1, across
     // its own direction) the other was on before. Acute when the tracks' insides lie in the narrow angle between the
@@ -346,7 +370,8 @@ public final class TurnoutMesher {
         int leftmost = order.getFirst(), rightmost = order.getLast();
         Rail leftStock = leavingRail(rails, toe, leftmost, -1), rightStock = leavingRail(rails, toe, rightmost, 1);
         for (int k : order) {
-            boolean start = toe.atStart().get(k), closed = k == toe.set();
+            boolean start = toe.atStart().get(k);
+            double closed = toe.closure(k);
             int end = start ? 0 : 1;
             if (k != leftmost) {
                 Rail blade = leavingRail(rails, toe, k, -1);
@@ -639,7 +664,7 @@ public final class TurnoutMesher {
     private static TrackMesher.RailPoint blade(Rail rail, int i, Blade blade, double fraction) {
         double toStock = rail.offset(i, blade.stock(), 24);
         int stockSide = blade.stockSide();
-        double width = TIP + (2 * HEAD - TIP) * fraction, gap = (blade.closed() ? 0 : OPEN) * (1 - fraction);
+        double width = TIP + (2 * HEAD - TIP) * fraction, gap = OPEN * (1 - blade.closure()) * (1 - fraction);
         double face = Double.isNaN(toStock) ? stockSide * -HEAD : toStock - stockSide * HEAD;
         double lo, hi;
         if (stockSide < 0) {

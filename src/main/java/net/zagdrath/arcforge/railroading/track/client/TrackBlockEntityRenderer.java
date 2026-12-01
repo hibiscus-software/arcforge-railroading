@@ -112,17 +112,65 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
         }
     }
 
+    // How long a switch takes to throw, in ticks.
+    private static final double THROW_TICKS = 10;
+
     private static final class CachedTurnout {
         final List<TurnoutKey> key;
+        final TurnoutMesher.Spec spec;
         final TrackMesher.Mesh mesh;
         final int[] lights;
+        // The switches it was meshed for, to see at once when one is thrown.
+        final List<TrackBlockEntity.@Nullable SwitchSet> switches;
+        // While its switches are being thrown: the routes they're leaving, and when they started (in ticks).
+        final int @Nullable [] from;
+        final double start;
         long litAt = Long.MIN_VALUE;
 
-        CachedTurnout(List<TurnoutKey> key, TrackMesher.Mesh mesh) {
+        CachedTurnout(List<TurnoutKey> key, TurnoutMesher.Spec spec, TrackMesher.Mesh mesh, List<TrackBlockEntity.@Nullable SwitchSet> switches,
+                int @Nullable [] from, double start) {
             this.key = key;
+            this.spec = spec;
             this.mesh = mesh;
             this.lights = new int[mesh.lightPoints().length];
+            this.switches = switches;
+            this.from = from;
+            this.start = start;
         }
+
+        // The mesh to draw now: while the switches are being thrown, their blades part way, eased in and out.
+        TrackMesher.Mesh meshAt(double now, Vec3d origin) {
+            double t = from == null ? 1 : (now - start) / THROW_TICKS;
+            if (t >= 1 || t < 0) {
+                return mesh;
+            }
+            double eased = t * t * (3 - 2 * t);
+            return TurnoutMesher.mesh(spec.moving(from, eased), origin);
+        }
+    }
+
+    // The switch settings at the turnouts' ends.
+    private static List<TrackBlockEntity.@Nullable SwitchSet> switches(Level level, List<TurnoutKey> turnouts) {
+        List<TrackBlockEntity.@Nullable SwitchSet> switches = new ArrayList<>();
+        for (TurnoutKey turnout : turnouts) {
+            TrackBlockEntity node = TrackNodes.nodeAt(level, turnout.node());
+            switches.add(node == null || node.endFacing(turnout.dir()) == null ? null : node.switchAt(node.endFacing(turnout.dir())));
+        }
+        return switches;
+    }
+
+    // Whether two turnouts' keys differ only in how they're set.
+    private static boolean onlyThrown(List<TurnoutKey> a, List<TurnoutKey> b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (int k = 0; k < a.size(); k++) {
+            TurnoutKey p = a.get(k), q = b.get(k);
+            if (!p.node().equals(q.node()) || p.dir() != q.dir() || !p.routes().equals(q.routes()) || p.length() != q.length()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // A mesh to draw, its tie lights, and where its origin is from this block.
@@ -181,7 +229,8 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
         // The turnouts at this node's ends.
         for (Dir8 dir : new Dir8[] {track.shape().positive(), track.shape().positive().opposite()}) {
             CachedTurnout cached = track.turnoutCache().get(dir) instanceof CachedTurnout c ? c : null;
-            if (cached == null || Math.abs(time - cached.litAt) >= LIGHT_INTERVAL) {
+            boolean thrown = cached != null && !cached.switches.equals(switches(level, cached.key));
+            if (cached == null || thrown || Math.abs(time - cached.litAt) >= LIGHT_INTERVAL) {
                 TrackTurnouts.Turnout turnout = track.hasConnections() ? TrackTurnouts.at(level, pos, dir) : null;
                 // Joined with others (a crossover, a scissors), the first of them draws the lot.
                 TrackRenderGeometry.Complex complex = turnout == null ? null : TrackRenderGeometry.complex(level, turnout);
@@ -191,13 +240,23 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
                 }
                 List<TurnoutKey> key = complex.turnouts().stream().map(TurnoutKey::of).toList();
                 if (cached == null || !cached.key.equals(key)) {
-                    cached = new CachedTurnout(key, TurnoutMesher.mesh(complex.spec(), TrackRenderGeometry.origin(pos)));
+                    // Only thrown: the blades move over from where they were.
+                    int[] from = null;
+                    if (cached != null && onlyThrown(cached.key, key)) {
+                        from = new int[key.size()];
+                        for (int k = 0; k < key.size(); k++) {
+                            from[k] = cached.key.get(k).set();
+                        }
+                    }
+                    TurnoutMesher.Spec spec = complex.spec();
+                    cached = new CachedTurnout(key, spec, TurnoutMesher.mesh(spec, TrackRenderGeometry.origin(pos)), switches(level, key), from,
+                            time + partialTicks);
                     track.turnoutCache().put(dir, cached);
                 }
                 cached.litAt = time;
                 light(level, cached.mesh, cached.lights);
             }
-            state.parts.add(new Part(cached.mesh, cached.lights, 0, 0, 0));
+            state.parts.add(new Part(cached.meshAt(time + partialTicks, TrackRenderGeometry.origin(pos)), cached.lights, 0, 0, 0));
         }
         TrackShape shape = track.shape();
         if (shape.isDiagonal() && !track.getBlockState().getValue(TrackBlock.TURNOUT)) {
