@@ -20,7 +20,7 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // profile meets that rail's exactly. The parts and their
 // sizes are the straight block models' (px; across from the centre line, y up from the block's floor):
 //
-//   ties 48 across x 2 tall x 4 along; tie plates 6 x 1 x 2 at y 1.5, centred on each rail; rails 34 px apart, each a
+//   ties 48 across x 1.9 tall x 4 along; tie plates 6 x 1 x 2 at y 1.5, centred on each rail; rails 34 px apart, each a
 //   base 4 wide at y 1-2, a web 2 wide at y 2-4 and a head 4 wide at y 4-5, its top's middle 2 px the running surface.
 //
 // No face is longer than 16 px: longer ones are cut into pieces, and each piece's UV is its own extent inside its 16 x 16
@@ -34,6 +34,9 @@ public final class TrackMesher {
     public static final int STRIDE = 8;
 
     private static final double PX = 1 / 16.0;
+    // The ties' top: a tenth of a pixel under the rail bottom, so where a rail crosses a tie beside its plate the two
+    // faces aren't in one plane (they'd flicker).
+    private static final double TIE_TOP_PX = 1.9;
     // The rail bottom, where the path runs, above the floor the part sizes are measured from.
     private static final double RAIL_BOTTOM_PX = 2;
     // Rails are cut into chords no longer than a block and no further than 0.2 px off the curve.
@@ -107,7 +110,7 @@ public final class TrackMesher {
                 continue;
             }
             Frame frame = Frame.at(p, spec.path().tangentAt(s));
-            builder.box(frame, -24, 24, 0, 2, -2, 2, Texture.TIE, Texture.TIE, k);
+            builder.box(frame, -24, 24, 0, TIE_TOP_PX, -2, 2, Texture.TIE, Texture.TIE, k);
             for (double rail : new double[] {-17, 17}) {
                 builder.box(frame, rail - 3, rail + 3, 1.5, 2.5, -1, 1, Texture.PLATE, Texture.PLATE, k);
             }

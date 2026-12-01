@@ -5,10 +5,15 @@
 
 package net.zagdrath.arcforge.railroading.track;
 
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
@@ -38,11 +43,26 @@ public class TrackItem extends BlockItem {
         return stack.get(ModDataComponents.TRACK_SELECTION.get());
     }
 
+    // When each player last built from a selection (server side, by game time). The client sends what to build
+    // (PlaceTrackPayload) while it handles the click, so that arrives first; the click itself comes after, finds the
+    // selection gone and, aiming at track, would select it as a new start (or, on the ground, place a block).
+    private static final Map<UUID, Long> builtAt = new HashMap<>();
+    // How long after a build its click is ignored, in ticks.
+    private static final int BUILT_GRACE = 5;
+
+    public static void built(ServerPlayer player) {
+        builtAt.put(player.getUUID(), player.level().getGameTime());
+    }
+
     @Override
     public InteractionResult useOn(UseOnContext context) {
         Player player = context.getPlayer();
         if (player == null) {
             return super.useOn(context);
+        }
+        Long built = context.getLevel().isClientSide() ? null : builtAt.get(player.getUUID());
+        if (built != null && Math.abs(context.getLevel().getGameTime() - built) <= BUILT_GRACE) {
+            return InteractionResult.SUCCESS;
         }
         ItemStack stack = context.getItemInHand();
         TrackSelection selection = selection(stack);

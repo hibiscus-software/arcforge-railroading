@@ -42,6 +42,13 @@ final class CrossingGameTests {
         BlockState state = helper.getBlockState(CROSSING);
         helper.assertValueEqual(state.getValue(TrackBlock.SHAPE), TrackShape.NORTH_SOUTH, Component.literal("first line"));
         helper.assertValueEqual(state.getValue(TrackBlock.CROSS), TrackCross.EAST_WEST, Component.literal("second line"));
+        // The second line's blocks either side of the crossing lie in its square, and leave their ties to the first line.
+        for (BlockPos pos : new BlockPos[] {new BlockPos(4, 2, 5), new BlockPos(6, 2, 5)}) {
+            helper.assertFalse(helper.getBlockState(pos).getValue(TrackBlock.TIES), Component.literal("no ties at " + pos));
+        }
+        for (BlockPos pos : new BlockPos[] {new BlockPos(3, 2, 5), new BlockPos(5, 2, 4), new BlockPos(5, 2, 6), CROSSING}) {
+            helper.assertTrue(helper.getBlockState(pos).getValue(TrackBlock.TIES), Component.literal("ties at " + pos));
+        }
         var level = helper.getLevel();
         helper.assertTrue(Math.abs(TrackPaths.straight(level, helper.absolutePos(new BlockPos(5, 2, 0)), Dir8.SOUTH).length() - 10) < 1e-9,
                 Component.literal("north-south runs through"));

@@ -18,6 +18,7 @@ import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
 import net.zagdrath.arcforge.railroading.registry.ModDataComponents;
 import net.zagdrath.arcforge.railroading.registry.ModItems;
 import net.zagdrath.arcforge.railroading.track.TrackPlacement;
+import net.zagdrath.arcforge.railroading.track.TrackItem;
 import net.zagdrath.arcforge.railroading.track.TrackSelection;
 import net.zagdrath.arcforge.railroading.track.geom.CurveFit;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
@@ -55,6 +56,7 @@ public record PlaceTrackPayload(BlockPos start, Dir8 startDir, BlockPos target, 
         TrackPlacement.Plan plan = TrackPlacement.place(player, payload.start(), payload.startDir(), payload.target(), payload.targetDir(), payload.size());
         if (plan instanceof TrackPlacement.Build) {
             held.remove(ModDataComponents.TRACK_SELECTION.get());
+            TrackItem.built(player);
         }
     }
 

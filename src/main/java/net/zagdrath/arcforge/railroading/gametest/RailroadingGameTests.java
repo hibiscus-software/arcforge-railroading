@@ -72,6 +72,7 @@ public final class RailroadingGameTests {
         TESTS.put("select_and_clear", TrackSelectionGameTests::selectAndClear);
         TESTS.put("select_connected_end", TrackSelectionGameTests::selectConnectedEnd);
         TESTS.put("selection_cleared_when_broken", TrackSelectionGameTests::clearedWhenBroken);
+        TESTS.put("no_select_after_build", TrackSelectionGameTests::noSelectAfterBuild);
         TESTS.put("target_from_aim", TrackSelectionGameTests::target);
         TESTS.put("ghost_block_ties", TrackSelectionGameTests::ghostBlockTies);
         TESTS.put("curve_raycast", CurveHitGameTests::raycast);

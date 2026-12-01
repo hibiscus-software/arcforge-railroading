@@ -38,6 +38,7 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.zagdrath.arcforge.railroading.track.geom.Dir8;
 import net.zagdrath.arcforge.railroading.track.graph.TrackGraphs;
 
 // A track block. Its shape is the axis it runs along, and its phase picks which of the three straight model slices it
@@ -50,24 +51,39 @@ public class TrackBlock extends BaseEntityBlock implements SimpleWaterloggedBloc
     public static final IntegerProperty PHASE = IntegerProperty.create("phase", 0, 2);
     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
     public static final EnumProperty<TrackCross> CROSS = EnumProperty.create("cross", TrackCross.class);
+    // False for a block of a crossing's second line next to the crossing: the track is three blocks wide, so this block
+    // lies in the square where the two lines overlap, and only the first line's ties belong there. It draws its rails.
+    public static final BooleanProperty TIES = BooleanProperty.create("ties");
 
     private static final VoxelShape OUTLINE = Block.box(0, 0, 0, 16, 2, 16);
 
     public TrackBlock(BlockBehaviour.Properties properties) {
         super(properties);
         registerDefaultState(stateDefinition.any().setValue(SHAPE, TrackShape.NORTH_SOUTH).setValue(PHASE, 0).setValue(WATERLOGGED, false)
-                .setValue(CROSS, TrackCross.NONE));
+                .setValue(CROSS, TrackCross.NONE).setValue(TIES, true));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(SHAPE, PHASE, WATERLOGGED, CROSS);
+        builder.add(SHAPE, PHASE, WATERLOGGED, CROSS, TIES);
     }
 
-    // The state for a track of this shape at pos, with its phase and whether the water there waterlogs it.
+    // The state for a track of this shape at pos, with its phase, its ties, and whether the water there waterlogs it.
     public BlockState stateFor(LevelReader level, BlockPos pos, TrackShape shape) {
         return defaultBlockState().setValue(SHAPE, shape).setValue(PHASE, shape.phaseAt(pos))
-                .setValue(WATERLOGGED, level.getFluidState(pos).is(Fluids.WATER));
+                .setValue(WATERLOGGED, level.getFluidState(pos).is(Fluids.WATER)).setValue(TIES, !besideCrossing(level, pos, shape));
+    }
+
+    // Whether the block at pos, carrying a line of this shape, is next along that line to a crossing whose second line
+    // it is (so it lies in the crossing's square, see TIES).
+    public static boolean besideCrossing(BlockGetter level, BlockPos pos, TrackShape shape) {
+        for (Dir8 dir : new Dir8[] {shape.positive(), shape.positive().opposite()}) {
+            BlockState next = level.getBlockState(TrackNodes.step(pos, dir, 1));
+            if (next.getBlock() instanceof TrackBlock && next.getValue(CROSS).shape() == shape) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -127,7 +143,9 @@ public class TrackBlock extends BaseEntityBlock implements SimpleWaterloggedBloc
         return level.getBlockState(below).isFaceSturdy(level, below, Direction.UP);
     }
 
-    // Track without a sturdy face below breaks. The phase is set again too, so it is right however the block got here.
+    // Track without a sturdy face below breaks. The phase and the ties are set again too, so they're right however the
+    // block got here and whatever its neighbours become (a diagonal's neighbours along it are corner ones, which don't
+    // update it; the renderer checks those itself).
     @Override
     protected BlockState updateShape(BlockState state, LevelReader level, ScheduledTickAccess ticks, BlockPos pos, Direction direction,
             BlockPos neighbourPos, BlockState neighbourState, RandomSource random) {
@@ -137,7 +155,8 @@ public class TrackBlock extends BaseEntityBlock implements SimpleWaterloggedBloc
         if (state.getValue(WATERLOGGED)) {
             ticks.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
         }
-        return state.setValue(PHASE, state.getValue(SHAPE).phaseAt(pos));
+        TrackShape shape = state.getValue(SHAPE);
+        return state.setValue(PHASE, shape.phaseAt(pos)).setValue(TIES, !besideCrossing(level, pos, shape));
     }
 
     @Override

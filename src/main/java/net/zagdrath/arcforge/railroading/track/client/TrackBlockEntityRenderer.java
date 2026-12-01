@@ -59,6 +59,8 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
 
     // A diagonal block's segment is the same at every position, relative to its block: one mesh per diagonal shape.
     private static final Map<TrackShape, TrackMesher.Mesh> DIAGONALS = new EnumMap<>(TrackShape.class);
+    // The same without its ties, next to a crossing of its line (see TrackBlock.TIES).
+    private static final Map<TrackShape, TrackMesher.Mesh> DIAGONAL_RAILS = new EnumMap<>(TrackShape.class);
     // A crossing's second line, from its block's corner, by shape and phase: its rails only, as the first line's ties
     // carry it.
     private static final Map<CrossKey, TrackMesher.Mesh> CROSSES = new HashMap<>();
@@ -145,8 +147,9 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
         }
         TrackShape shape = track.shape();
         if (shape.isDiagonal()) {
-            TrackMesher.Mesh mesh = DIAGONALS.computeIfAbsent(shape,
-                    s -> TrackMesher.mesh(TrackRenderGeometry.diagonal(BlockPos.ZERO, s), TrackRenderGeometry.origin(BlockPos.ZERO)));
+            boolean ties = !TrackBlock.besideCrossing(level, pos, shape);
+            TrackMesher.Mesh mesh = (ties ? DIAGONALS : DIAGONAL_RAILS).computeIfAbsent(shape,
+                    s -> TrackMesher.mesh(TrackRenderGeometry.diagonal(BlockPos.ZERO, s), TrackRenderGeometry.origin(BlockPos.ZERO), k -> ties));
             int[] lights = new int[mesh.lightPoints().length];
             Arrays.fill(lights, LightCoordsUtil.getLightCoords(level, pos));
             state.parts.add(new Part(mesh, lights, 0, 0, 0));

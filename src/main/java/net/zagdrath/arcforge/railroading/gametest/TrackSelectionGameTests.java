@@ -5,6 +5,10 @@
 
 package net.zagdrath.arcforge.railroading.gametest;
 
+import java.util.UUID;
+
+import com.mojang.authlib.GameProfile;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -143,6 +147,22 @@ final class TrackSelectionGameTests {
                 }
             }
         }
+        helper.succeed();
+    }
+
+    // The click that follows a build (it reaches the server after the build) doesn't start a new selection on the track
+    // it lands on. Its own fake player, as the others share one and this marks it as having just built.
+    static void noSelectAfterBuild(GameTestHelper helper) {
+        BlockPos node = new BlockPos(1, 2, 1);
+        helper.setBlock(node.below(), Blocks.STONE);
+        helper.setBlock(node, ModBlocks.TRACK.get().stateFor(helper.getLevel(), helper.absolutePos(node), TrackShape.NORTH_SOUTH));
+        ServerPlayer player = FakePlayerFactory.get(helper.getLevel(), new GameProfile(UUID.randomUUID(), "track_builder"));
+        player.setGameMode(GameType.SURVIVAL);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.TRACK.get(), 8));
+        TrackItem.built(player);
+        use(helper, player, node);
+        helper.assertTrue(TrackItem.selection(player.getMainHandItem()) == null, Component.literal("no new selection"));
+        helper.assertValueEqual(player.getMainHandItem().getCount(), 8, Component.literal("nothing placed"));
         helper.succeed();
     }
 
