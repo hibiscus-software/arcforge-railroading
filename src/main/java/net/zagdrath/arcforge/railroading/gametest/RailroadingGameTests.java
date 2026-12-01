@@ -69,6 +69,8 @@ public final class RailroadingGameTests {
         TESTS.put("curve_raycast", CurveHitGameTests::raycast);
         TESTS.put("curve_break_by_aim", CurveHitGameTests::breakByAim);
         TESTS.put("curve_break_needs_aim", CurveHitGameTests::breakNeedsAim);
+        TESTS.put("structure_rotated_copy", StructureGameTests::rotatedCopy);
+        TESTS.put("structure_partial_copy", StructureGameTests::partialCopy);
         TESTS.forEach((name, test) -> FUNCTIONS.register(name, () -> test));
     }
 

@@ -20,7 +20,8 @@ import net.zagdrath.arcforge.railroading.track.geom.TrackPath;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // A curve between two track nodes, saved on both. It leaves node a along aDir and arrives at node b travelling bDir,
-// so it uses a's end facing aDir and b's end facing the opposite of bDir. The Bezier is in world coordinates. cost is
+// so it uses a's end facing aDir and b's end facing the opposite of bDir. The Bezier is in world coordinates (saved
+// relative to the block holding it). cost is
 // the track items paid for the curve itself (not the blocks placed with it, which drop as blocks), refunded when it's
 // broken. The node with the smaller BlockPos.asLong() is its primary node, the one that renders it.
 //
@@ -130,24 +131,49 @@ public final class TrackConnection implements TrackPath {
         return path().tangentAt(s);
     }
 
-    public void save(ValueOutput output) {
-        output.putLong("a", a.asLong());
+    // This curve with a structure's mirror and rotation applied about the block at pivot: the nodes and control points
+    // move with the blocks, and the directions turn with them.
+    public TrackConnection transformed(TrackTransform transform, BlockPos pivot) {
+        if (transform.isIdentity()) {
+            return this;
+        }
+        Vec3d centre = TrackNodes.anchor(pivot);
+        Bezier moved = new Bezier(transformPoint(transform, centre, bezier.p0()), transformPoint(transform, centre, bezier.p1()),
+                transformPoint(transform, centre, bezier.p2()), transformPoint(transform, centre, bezier.p3()));
+        return new TrackConnection(pivot.offset(transform.apply(a.subtract(pivot))), transform.apply(aDir),
+                pivot.offset(transform.apply(b.subtract(pivot))), transform.apply(bDir), moved, cost);
+    }
+
+    private static Vec3d transformPoint(TrackTransform transform, Vec3d centre, Vec3d p) {
+        return centre.add(transform.apply(p.subtract(centre)));
+    }
+
+    // Saved relative to origin, the block holding it, so it still fits when the block is copied somewhere else (a
+    // structure, a schematic). Version 1 saved world positions and has no "v".
+    public void save(ValueOutput output, BlockPos origin) {
+        Vec3d corner = new Vec3d(origin.getX(), origin.getY(), origin.getZ());
+        output.putInt("v", 2);
+        output.putLong("a", a.subtract(origin).asLong());
         output.putInt("a_dir", aDir.ordinal());
-        output.putLong("b", b.asLong());
+        output.putLong("b", b.subtract(origin).asLong());
         output.putInt("b_dir", bDir.ordinal());
-        savePoint(output.child("p0"), bezier.p0());
-        savePoint(output.child("p1"), bezier.p1());
-        savePoint(output.child("p2"), bezier.p2());
-        savePoint(output.child("p3"), bezier.p3());
+        savePoint(output.child("p0"), bezier.p0().subtract(corner));
+        savePoint(output.child("p1"), bezier.p1().subtract(corner));
+        savePoint(output.child("p2"), bezier.p2().subtract(corner));
+        savePoint(output.child("p3"), bezier.p3().subtract(corner));
         output.putInt("cost", cost);
     }
 
-    public static TrackConnection load(ValueInput input) {
+    public static TrackConnection load(ValueInput input, BlockPos origin) {
+        boolean relative = input.getIntOr("v", 1) >= 2;
+        BlockPos base = relative ? origin : BlockPos.ZERO;
+        Vec3d corner = new Vec3d(base.getX(), base.getY(), base.getZ());
         Dir8[] dirs = Dir8.values();
-        Bezier bezier = new Bezier(loadPoint(input.childOrEmpty("p0")), loadPoint(input.childOrEmpty("p1")),
-                loadPoint(input.childOrEmpty("p2")), loadPoint(input.childOrEmpty("p3")));
-        return new TrackConnection(BlockPos.of(input.getLongOr("a", 0)), dirs[Math.floorMod(input.getIntOr("a_dir", 0), 8)],
-                BlockPos.of(input.getLongOr("b", 0)), dirs[Math.floorMod(input.getIntOr("b_dir", 0), 8)], bezier, input.getIntOr("cost", 0));
+        Bezier bezier = new Bezier(loadPoint(input.childOrEmpty("p0")).add(corner), loadPoint(input.childOrEmpty("p1")).add(corner),
+                loadPoint(input.childOrEmpty("p2")).add(corner), loadPoint(input.childOrEmpty("p3")).add(corner));
+        return new TrackConnection(BlockPos.of(input.getLongOr("a", 0)).offset(base), dirs[Math.floorMod(input.getIntOr("a_dir", 0), 8)],
+                BlockPos.of(input.getLongOr("b", 0)).offset(base), dirs[Math.floorMod(input.getIntOr("b_dir", 0), 8)], bezier,
+                input.getIntOr("cost", 0));
     }
 
     private static void savePoint(ValueOutput output, Vec3d p) {

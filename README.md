@@ -58,6 +58,11 @@ mode builds for free.
 Breaking either end block of a curve removes the curve and drops the Track it cost, plus the block itself. You can also
 aim at a curve directly: it's outlined like a block. Left-click breaks it, with the same refund. Middle-click picks Track.
 
+### Structures
+
+Track and its curves can be saved with structure blocks and placed elsewhere, mirrored or rotated: the curves turn with
+the blocks. A copy that leaves out one end of a curve drops that curve when it's placed.
+
 ## Config
 
 `config/arcforge_railroading-common.toml`, section `track`. Changes apply straight away.

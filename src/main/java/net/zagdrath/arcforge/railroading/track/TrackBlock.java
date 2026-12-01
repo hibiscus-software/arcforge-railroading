@@ -20,7 +20,9 @@ import net.minecraft.world.level.ScheduledTickAccess;
 import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.SimpleWaterloggedBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -65,6 +67,34 @@ public class TrackBlock extends BaseEntityBlock implements SimpleWaterloggedBloc
     @Override
     public @Nullable BlockState getStateForPlacement(BlockPlaceContext context) {
         return stateFor(context.getLevel(), context.getClickedPos(), TrackShape.fromYaw(context.getRotation()));
+    }
+
+    // Structures turn and mirror the shape; the phase is set again by updateShape once the block is in place.
+    @Override
+    protected BlockState rotate(BlockState state, Rotation rotation) {
+        return state.setValue(SHAPE, TrackTransform.of(Mirror.NONE, rotation).apply(state.getValue(SHAPE)));
+    }
+
+    @Override
+    protected BlockState mirror(BlockState state, Mirror mirror) {
+        return state.setValue(SHAPE, TrackTransform.of(mirror, Rotation.NONE).apply(state.getValue(SHAPE)));
+    }
+
+    // A track that arrives with curves (a structure, a schematic) checks them a tick later, once the blocks around it
+    // and its block entity's data are in place.
+    @Override
+    protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
+        super.onPlace(state, level, pos, oldState, movedByPiston);
+        if (!level.isClientSide() && !oldState.is(this)) {
+            level.scheduleTick(pos, this, 1);
+        }
+    }
+
+    @Override
+    protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+        if (TrackNodes.nodeAt(level, pos) instanceof TrackBlockEntity node) {
+            node.validateConnections(level);
+        }
     }
 
     @Override

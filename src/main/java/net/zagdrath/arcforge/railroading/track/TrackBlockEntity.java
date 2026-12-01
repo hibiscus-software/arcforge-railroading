@@ -20,6 +20,8 @@ import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
@@ -104,7 +106,7 @@ public class TrackBlockEntity extends BlockEntity {
         for (NodeEnd end : NodeEnd.values()) {
             TrackConnection connection = connections.get(end);
             if (connection != null) {
-                connection.save(output.child(end.getSerializedName()));
+                connection.save(output.child(end.getSerializedName()), worldPosition);
             }
         }
     }
@@ -114,9 +116,52 @@ public class TrackBlockEntity extends BlockEntity {
         super.loadAdditional(input);
         connections.clear();
         for (NodeEnd end : NodeEnd.values()) {
-            input.child(end.getSerializedName()).ifPresent(child -> connections.put(end, TrackConnection.load(child)));
+            input.child(end.getSerializedName()).ifPresent(child -> connections.put(end, TrackConnection.load(child, worldPosition)));
         }
         renderBox = null;
+    }
+
+    // A structure placed this block mirrored and rotated (the block state has been already): turn the curves with it.
+    // The ends are found again from the turned directions, as FRONT may now be the other way. Called during world
+    // generation too, so it only changes this block entity's own data.
+    @Override
+    public void applyStructureRotation(Mirror mirror, Rotation rotation) {
+        TrackTransform transform = TrackTransform.of(mirror, rotation);
+        if (transform.isIdentity() || connections.isEmpty()) {
+            return;
+        }
+        List<TrackConnection> turned = connections.values().stream().map(c -> c.transformed(transform, worldPosition)).toList();
+        connections.clear();
+        for (TrackConnection connection : turned) {
+            Dir8 leaving = connection.leavingDir(worldPosition);
+            connections.put(NodeEnd.facing(TrackShape.of(leaving), leaving), connection);
+        }
+        renderBox = null;
+    }
+
+    // Drops curves that no longer fit: this node's shape doesn't run along them, or their other node is loaded but
+    // doesn't hold the same curve (a structure or schematic copied only part of it). Nothing is refunded, as nothing
+    // was paid for the copy. Curves whose other node isn't loaded are kept.
+    public void validateConnections(ServerLevel level) {
+        boolean changed = connections.entrySet().removeIf(entry -> {
+            TrackConnection connection = entry.getValue();
+            BlockPos other = connection.other(worldPosition);
+            if (!connection.a().equals(worldPosition) && !connection.b().equals(worldPosition)) {
+                return true;
+            }
+            if (endFacing(connection.leavingDir(worldPosition)) != entry.getKey()) {
+                return true;
+            }
+            if (!level.isLoaded(other)) {
+                return false;
+            }
+            TrackBlockEntity node = TrackNodes.nodeAt(level, other);
+            return node == null || !node.connections.containsValue(connection);
+        });
+        if (changed) {
+            renderBox = null;
+            sync();
+        }
     }
 
     // What the renderer may draw from this block: the track's three-block width, and the curves leaving it.
