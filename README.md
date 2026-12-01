@@ -3,7 +3,7 @@
 An addon to [Arcforge](https://github.com/zagdrath/arcforge) for Minecraft 26.3 on NeoForge. It adds railway track that
 you lay in straight runs or as smooth curves, picked out with a live preview before you build.
 
-Trains, switches and signals aren't in yet; the track is built so they can follow it later.
+Trains and signals aren't in yet; the track and its graph are built so they can follow it later.
 
 **Requires:** Arcforge 2.6.0 or later, on NeoForge 26.3.
 
@@ -105,6 +105,13 @@ disagree with what the server allows.
 that end, in the order they were built, then the straight run of track blocks if there is one. `TrackPaths.at` returns
 just one: the first curve, or the straight run. Each `TrackPath` gives its `length()`, and its `positionAt(s)` and
 `tangentAt(s)` at any distance `s` along it.
+
+`TrackGraph.get(serverLevel)` is the dimension's track graph, saved with it, so routes can be found without the track's
+chunks loaded. Its vertices are the track blocks where curves leave, lines cross or a line ends; its edges are the
+straight runs between them and the curves. `routes(pos, dir)` lists the ways on from a node end (or from anywhere along a
+straight edge), each with the vertex it reaches; `route(pos, dir)` is the one its switch is set to (`setSwitch`), the
+first until it's set; `network(pos)` is every vertex joined to it. The graph follows every change to the track, and track
+from before it joins as its chunk loads.
 
 ## Building
 

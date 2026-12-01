@@ -87,6 +87,11 @@ public final class RailroadingGameTests {
         TESTS.put("paving_gap", PavingGameTests::paveGap);
         TESTS.put("paving_not_enough", PavingGameTests::notEnoughPaving);
         TESTS.put("paving_under_curve", PavingGameTests::paveUnderCurve);
+        TESTS.put("graph_line", GraphGameTests::line);
+        TESTS.put("graph_split_and_merge", GraphGameTests::splitAndMerge);
+        TESTS.put("graph_from_scratch", GraphGameTests::fromScratch);
+        TESTS.put("graph_junction", GraphGameTests::junction);
+        TESTS.put("graph_saves", GraphGameTests::saves);
         TESTS.forEach((name, test) -> FUNCTIONS.register(name, () -> test));
     }
 

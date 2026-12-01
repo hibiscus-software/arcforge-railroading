@@ -34,10 +34,10 @@ import net.zagdrath.arcforge.railroading.track.geom.TrackPath;
 // Junctions: an end with more than one way on. The layout is a north-south node at (8, 2, 0) with three routes south:
 // a straight run to (8, 2, 8), and quarter circles of radius 8 turning east to (16, 2, 8) and west to (0, 2, 8).
 final class JunctionGameTests {
-    private static final BlockPos NODE = new BlockPos(8, 2, 0);
-    private static final BlockPos STRAIGHT_END = new BlockPos(8, 2, 8);
-    private static final BlockPos EAST = new BlockPos(16, 2, 8);
-    private static final BlockPos WEST = new BlockPos(0, 2, 8);
+    static final BlockPos NODE = new BlockPos(8, 2, 0);
+    static final BlockPos STRAIGHT_END = new BlockPos(8, 2, 8);
+    static final BlockPos EAST = new BlockPos(16, 2, 8);
+    static final BlockPos WEST = new BlockPos(0, 2, 8);
 
     private JunctionGameTests() {}
 
@@ -115,7 +115,7 @@ final class JunctionGameTests {
     }
 
     // Lays the junction and returns the east curve.
-    private static TrackConnection layout(GameTestHelper helper) {
+    static TrackConnection layout(GameTestHelper helper) {
         for (int x = 0; x <= 16; x++) {
             for (int z = 0; z <= 8; z++) {
                 helper.setBlock(new BlockPos(x, 1, z), Blocks.STONE);

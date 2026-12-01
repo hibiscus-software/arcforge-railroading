@@ -14,6 +14,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
+import net.neoforged.neoforge.common.NeoForge;
 import net.zagdrath.arcforge.railroading.config.RailroadingConfig;
 import net.zagdrath.arcforge.railroading.gametest.RailroadingGameTests;
 import net.zagdrath.arcforge.railroading.network.RailroadingNetwork;
@@ -22,6 +23,7 @@ import net.zagdrath.arcforge.railroading.registry.ModBlocks;
 import net.zagdrath.arcforge.railroading.registry.ModCreativeTabs;
 import net.zagdrath.arcforge.railroading.registry.ModDataComponents;
 import net.zagdrath.arcforge.railroading.registry.ModItems;
+import net.zagdrath.arcforge.railroading.track.graph.TrackGraphs;
 
 // Arcforge: Railroading by Zagdrath, an Arcforge addon. Must match the modId in META-INF/neoforge.mods.toml.
 @Mod(ArcforgeRailroading.MODID)
@@ -37,6 +39,7 @@ public class ArcforgeRailroading {
         ModCreativeTabs.register(modEventBus);
         RailroadingNetwork.register(modEventBus);
         RailroadingGameTests.register(modEventBus);
+        TrackGraphs.register(NeoForge.EVENT_BUS);
 
         // The file name is fixed so it stays arcforge_railroading-common.toml whichever name the type has.
         modContainer.registerConfig(localConfigType(), RailroadingConfig.SPEC, MODID + "-common.toml");

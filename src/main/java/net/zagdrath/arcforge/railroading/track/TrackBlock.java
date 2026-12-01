@@ -38,6 +38,7 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.zagdrath.arcforge.railroading.track.graph.TrackGraphs;
 
 // A track block. Its shape is the axis it runs along, and its phase picks which of the three straight model slices it
 // shows (see TrackShape.phaseAt). The models reach a block to either side, as the track is 3 blocks wide, but the block
@@ -92,12 +93,18 @@ public class TrackBlock extends BaseEntityBlock implements SimpleWaterloggedBloc
     }
 
     // A track that arrives with curves (a structure, a schematic) checks them a tick later, once the blocks around it
-    // and its block entity's data are in place.
+    // and its block entity's data are in place. New track, or a line laid across it, changes the track graph.
     @Override
     protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
         super.onPlace(state, level, pos, oldState, movedByPiston);
-        if (!level.isClientSide() && !oldState.is(this)) {
+        if (level.isClientSide()) {
+            return;
+        }
+        if (!oldState.is(this)) {
             level.scheduleTick(pos, this, 1);
+            TrackGraphs.changed(level, pos);
+        } else if (oldState.getValue(SHAPE) != state.getValue(SHAPE) || oldState.getValue(CROSS) != state.getValue(CROSS)) {
+            TrackGraphs.changed(level, pos);
         }
     }
 

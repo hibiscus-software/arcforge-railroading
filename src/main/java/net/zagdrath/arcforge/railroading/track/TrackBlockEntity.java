@@ -28,6 +28,7 @@ import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.AABB;
 import net.zagdrath.arcforge.railroading.registry.ModBlockEntityTypes;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
+import net.zagdrath.arcforge.railroading.track.graph.TrackGraphs;
 
 // The block entity of every track block. It holds the curves (connections) that leave the node, on either end: FRONT
 // along the shape's +axis and BACK the other way. An end can take any number of curves, which makes it a junction. Each
@@ -99,6 +100,16 @@ public class TrackBlockEntity extends BlockEntity {
         super.preRemoveSideEffects(pos, state);
         if (level instanceof ServerLevel serverLevel) {
             removeAll(serverLevel, true);
+            TrackGraphs.changed(serverLevel, pos);
+        }
+    }
+
+    // Track from before the graph, or placed by world generation, joins it as its chunk loads.
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        if (level != null && !level.isClientSide()) {
+            TrackGraphs.loaded(level, worldPosition);
         }
     }
 
@@ -176,11 +187,13 @@ public class TrackBlockEntity extends BlockEntity {
         return renderBox;
     }
 
-    // Saves the block entity and sends it to the clients tracking it, for the curve renderer.
+    // Saves the block entity and sends it to the clients tracking it, for the curve renderer. Its curves changed, so
+    // the track graph has to know.
     protected void sync() {
         setChanged();
         if (level != null && !level.isClientSide()) {
             level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+            TrackGraphs.changed(level, worldPosition);
         }
     }
 
