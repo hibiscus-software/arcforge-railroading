@@ -38,6 +38,8 @@ import net.zagdrath.arcforge.railroading.track.graph.TrackGraphs;
 public class TrackBlockEntity extends BlockEntity {
     private final List<TrackConnection> connections = new ArrayList<>();
     private @Nullable AABB renderBox;
+    // What each end's switch is set for, where the end is a turnout (TrackTurnouts); an end not set takes the default.
+    private final Map<NodeEnd, SwitchSet> switches = new EnumMap<>(NodeEnd.class);
     // The client renderer's meshes of the turnouts at this node's ends.
     private final Map<Dir8, Object> turnoutCache = new EnumMap<>(Dir8.class);
 
@@ -60,6 +62,33 @@ public class TrackBlockEntity extends BlockEntity {
 
     public boolean has(TrackConnection connection) {
         return connections.contains(connection);
+    }
+
+    // A switch setting: the curve a route takes, by the node it reaches and the way it leaves that node, or straight on
+    // (both null).
+    public record SwitchSet(@Nullable BlockPos other, @Nullable Dir8 otherDir) {
+        public static final SwitchSet STRAIGHT = new SwitchSet(null, null);
+
+        public boolean straight() {
+            return other == null;
+        }
+
+        public static SwitchSet of(@Nullable TrackConnection curve, BlockPos node) {
+            if (curve == null) {
+                return STRAIGHT;
+            }
+            BlockPos other = curve.other(node);
+            return new SwitchSet(other, curve.leavingDir(other));
+        }
+    }
+
+    public @Nullable SwitchSet switchAt(NodeEnd end) {
+        return switches.get(end);
+    }
+
+    public void setSwitch(NodeEnd end, SwitchSet set) {
+        switches.put(end, set);
+        sync();
     }
 
     public Map<Dir8, Object> turnoutCache() {
@@ -139,6 +168,17 @@ public class TrackBlockEntity extends BlockEntity {
             ValueOutput.ValueOutputList list = output.childrenList("connections");
             connections.forEach(connection -> connection.save(list.addChild(), worldPosition));
         }
+        if (!switches.isEmpty()) {
+            ValueOutput.ValueOutputList list = output.childrenList("switches");
+            switches.forEach((end, set) -> {
+                ValueOutput child = list.addChild();
+                child.putString("end", end.getSerializedName());
+                if (!set.straight()) {
+                    child.putLong("other", set.other().subtract(worldPosition).asLong());
+                    child.putInt("other_dir", set.otherDir().ordinal());
+                }
+            });
+        }
     }
 
     // Before junctions a node saved at most one connection per end, under "front" and "back"; those load too.
@@ -152,6 +192,13 @@ public class TrackBlockEntity extends BlockEntity {
         for (NodeEnd end : NodeEnd.values()) {
             input.child(end.getSerializedName()).ifPresent(child -> connections.add(TrackConnection.load(child, worldPosition)));
         }
+        switches.clear();
+        for (ValueInput child : input.childrenListOrEmpty("switches")) {
+            NodeEnd end = child.getStringOr("end", "").equals(NodeEnd.BACK.getSerializedName()) ? NodeEnd.BACK : NodeEnd.FRONT;
+            long other = child.getLongOr("other", Long.MIN_VALUE);
+            switches.put(end, other == Long.MIN_VALUE ? SwitchSet.STRAIGHT
+                    : new SwitchSet(BlockPos.of(other).offset(worldPosition), Dir8.values()[Math.floorMod(child.getIntOr("other_dir", 0), 8)]));
+        }
         renderBox = null;
     }
 
@@ -164,6 +211,8 @@ public class TrackBlockEntity extends BlockEntity {
             return;
         }
         connections.replaceAll(connection -> connection.transformed(transform, worldPosition));
+        // Switch settings name nodes and ends that have moved; the copy starts with them at their defaults.
+        switches.clear();
         renderBox = null;
     }
 

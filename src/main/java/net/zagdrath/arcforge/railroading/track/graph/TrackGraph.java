@@ -235,6 +235,20 @@ public final class TrackGraph extends SavedData {
         return false;
     }
 
+    // Sets the switch at the node end at pos facing dir to the route along this curve, or straight on when it's null.
+    public boolean setSwitchTo(BlockPos pos, Dir8 dir, @Nullable TrackConnection curve) {
+        for (Route route : routes(pos, dir)) {
+            boolean match = curve == null ? route.path() instanceof StraightPath
+                    : route.far().equals(curve.other(pos)) && route.farDir() == curve.leavingDir(curve.other(pos));
+            if (match) {
+                switches.put(new SwitchKey(pos.immutable(), dir), new RouteKey(route.far().immutable(), route.farDir()));
+                setDirty();
+                return true;
+            }
+        }
+        return false;
+    }
+
     // The vertices joined to the track at pos, by any route: the network a train on it could reach. Empty when the graph
     // doesn't have track there.
     public Set<BlockPos> network(BlockPos pos) {

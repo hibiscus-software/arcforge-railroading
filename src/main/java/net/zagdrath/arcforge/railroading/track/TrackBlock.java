@@ -12,6 +12,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
@@ -36,6 +39,7 @@ import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.pathfinder.PathType;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
@@ -133,6 +137,25 @@ public class TrackBlock extends BaseEntityBlock implements SimpleWaterloggedBloc
             node.validateConnections(level);
             TrackTurnouts.refresh(level, pos, state.getValue(SHAPE));
         }
+    }
+
+    // Using a turnout with an empty hand flips its switch.
+    @Override
+    protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+        if (!(level instanceof ServerLevel serverLevel)) {
+            return state.getValue(TURNOUT) || TrackNodes.nodeAt(level, pos) instanceof TrackBlockEntity node && node.hasConnections()
+                    ? InteractionResult.SUCCESS : InteractionResult.PASS;
+        }
+        if (!player.mayBuild() || !level.mayInteract(player, pos)) {
+            return InteractionResult.PASS;
+        }
+        String set = TrackTurnouts.flip(serverLevel, pos, TrackNodes.toVec3d(hit.getLocation()));
+        if (set == null) {
+            return InteractionResult.PASS;
+        }
+        level.playSound(null, pos, SoundEvents.LEVER_CLICK, SoundSource.BLOCKS, 0.6F, 0.8F);
+        player.sendOverlayMessage(TrackMessages.message("switch", TrackMessages.message("route." + set)));
+        return InteractionResult.SUCCESS;
     }
 
     // Track gone from a line can shorten a turnout on it, or end one.

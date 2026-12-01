@@ -11,6 +11,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -20,6 +21,7 @@ import net.zagdrath.arcforge.railroading.track.geom.ReversedPath;
 import net.zagdrath.arcforge.railroading.track.geom.StraightPath;
 import net.zagdrath.arcforge.railroading.track.geom.TrackPath;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
+import net.zagdrath.arcforge.railroading.track.graph.TrackGraph;
 
 // Turnouts: a node end where the track splits two ways (the straight line carrying on and a curve leaving it, or two
 // curves: a wye). From its toe, the edge of the node's block, to where the two routes are far enough apart to have their
@@ -45,8 +47,18 @@ public final class TrackTurnouts {
     }
 
     // A turnout at the end of node facing dir: its toe, its two routes (the one diverging to the left first, seen
-    // leaving the toe), its length along the routes, and how many straight blocks past the node it covers.
-    public record Turnout(BlockPos node, Dir8 dir, Vec3d toe, Route left, Route right, double length, int blocks) {}
+    // leaving the toe), its length along the routes, how many straight blocks past the node it covers, and whether its
+    // switch is set for the left route (otherwise the right). Unset, it's set for the straight route, or on a wye the
+    // left.
+    public record Turnout(BlockPos node, Dir8 dir, Vec3d toe, Route left, Route right, double length, int blocks, boolean leftSet) {
+        public Route set() {
+            return leftSet ? left : right;
+        }
+
+        public Route other() {
+            return leftSet ? right : left;
+        }
+    }
 
     // The turnout at the end of the node at pos facing dir, or null when that end doesn't split exactly two ways.
     public static @Nullable Turnout at(BlockGetter level, BlockPos pos, Dir8 dir) {
@@ -93,7 +105,52 @@ public final class TrackTurnouts {
             blocks = Math.min(available, (int) Math.ceil(length / step - 1e-9));
             length = Math.min(blocks * step, limit);
         }
-        return new Turnout(pos.immutable(), dir, toe, leftRoute, rightRoute, length, blocks);
+        TrackBlockEntity.SwitchSet set = node.switchAt(node.endFacing(dir));
+        boolean leftSet = set != null && takes(set, leftRoute, pos) ? true : set != null && takes(set, rightRoute, pos) ? false : !rightRoute.straight();
+        return new Turnout(pos.immutable(), dir, toe, leftRoute, rightRoute, length, blocks, leftSet);
+    }
+
+    // Whether a switch setting names this route.
+    private static boolean takes(TrackBlockEntity.SwitchSet set, Route route, BlockPos node) {
+        return set.straight() ? route.straight() : route.curve() != null && TrackBlockEntity.SwitchSet.of(route.curve(), node).equals(set);
+    }
+
+    // Flips the switch of the turnout a player clicked: at a node, the end on the side they clicked (with a turnout); on
+    // a block a turnout covers, that turnout. Sets the track graph's switch too, for trains. Returns which way it's set
+    // now ("straight", "left" or "right"), or null when there's no turnout there.
+    public static @Nullable String flip(ServerLevel level, BlockPos pos, Vec3d hit) {
+        Turnout turnout = clicked(level, pos, hit);
+        if (turnout == null || !(TrackNodes.nodeAt(level, turnout.node()) instanceof TrackBlockEntity node)) {
+            return null;
+        }
+        Route to = turnout.other();
+        node.setSwitch(node.endFacing(turnout.dir()), TrackBlockEntity.SwitchSet.of(to.curve(), turnout.node()));
+        TrackGraph.get(level).setSwitchTo(turnout.node(), turnout.dir(), to.curve());
+        return to.straight() ? "straight" : to == turnout.left() ? "left" : "right";
+    }
+
+    // The turnout a click at pos is on, or null.
+    public static @Nullable Turnout clicked(BlockGetter level, BlockPos pos, Vec3d hit) {
+        TrackShape line = TrackNodes.shapeAt(level, pos);
+        if (line == null) {
+            return null;
+        }
+        if (TrackNodes.nodeAt(level, pos) instanceof TrackBlockEntity node && node.hasConnections()) {
+            Dir8 toward = hit.subtract(TrackNodes.anchor(pos)).dot(line.positive().unit()) >= 0 ? line.positive() : line.positive().opposite();
+            Turnout near = at(level, pos, toward);
+            return near != null ? near : at(level, pos, toward.opposite());
+        }
+        Line along = Line.around(level, pos, line, MAX_BLOCKS);
+        int i = along.index(pos);
+        for (int d = 1; i >= 0 && d <= MAX_BLOCKS; d++) {
+            if (i - d >= 0 && along.coversForward()[i - d] >= d) {
+                return at(level, along.blocks().get(i - d), line.positive());
+            }
+            if (i + d < along.blocks().size() && along.coversBack()[i + d] >= d) {
+                return at(level, along.blocks().get(i + d), line.positive().opposite());
+            }
+        }
+        return null;
     }
 
     // How far along a curve the turnout at its end at node takes over, or 0 when that end isn't a turnout.

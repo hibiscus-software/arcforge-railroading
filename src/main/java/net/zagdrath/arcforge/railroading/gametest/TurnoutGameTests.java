@@ -7,13 +7,18 @@ package net.zagdrath.arcforge.railroading.gametest;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.zagdrath.arcforge.railroading.registry.ModBlocks;
+import net.zagdrath.arcforge.railroading.track.NodeEnd;
 import net.zagdrath.arcforge.railroading.track.TrackBlock;
+import net.zagdrath.arcforge.railroading.track.TrackBlockEntity;
 import net.zagdrath.arcforge.railroading.track.TrackBreaking;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
+import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.TrackPlacement;
 import net.zagdrath.arcforge.railroading.track.TrackShape;
 import net.zagdrath.arcforge.railroading.track.TrackTurnouts;
@@ -22,6 +27,9 @@ import net.zagdrath.arcforge.railroading.track.client.TrackRenderGeometry;
 import net.zagdrath.arcforge.railroading.track.client.TurnoutMesher;
 import net.zagdrath.arcforge.railroading.track.geom.CurveFit;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
+import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
+import net.zagdrath.arcforge.railroading.track.graph.TrackGraph;
+import net.zagdrath.arcforge.railroading.track.graph.TrackGraphs;
 
 // Turnouts. The layout is a north-south node at (8, 2, 0) with a straight line south to (8, 2, 10) and a curve leaving
 // it the same way, turning east to (16, 2, 8).
@@ -61,6 +69,30 @@ final class TurnoutGameTests {
         for (int z = 1; z <= 10; z++) {
             helper.assertFalse(helper.getBlockState(new BlockPos(8, 2, z)).getValue(TrackBlock.TURNOUT), Component.literal("no turnout at z " + z));
         }
+        helper.succeed();
+    }
+
+    // The switch: set for the straight line to start with; clicking a block the turnout covers sets it for the curve,
+    // which the turnout, the track graph and the saved node all agree on; clicking the node flips it back.
+    static void switchFlips(GameTestHelper helper) {
+        TrackConnection curve = layout(helper, true);
+        ServerLevel level = helper.getLevel();
+        BlockPos node = helper.absolutePos(NODE);
+        helper.assertTrue(TrackTurnouts.at(level, node, Dir8.SOUTH).set().straight(), Component.literal("set straight to start with"));
+        BlockPos covered = helper.absolutePos(new BlockPos(8, 2, 1));
+        String set = TrackTurnouts.flip(level, covered, TrackNodes.anchor(covered));
+        helper.assertTrue("left".equals(set) || "right".equals(set), Component.literal("set for the curve's side, got " + set));
+        helper.assertValueEqual(TrackTurnouts.at(level, node, Dir8.SOUTH).set().curve(), curve, Component.literal("the turnout is set for the curve"));
+        TrackGraphs.flush(level);
+        TrackGraph.Route route = TrackGraph.get(level).route(node, Dir8.SOUTH);
+        helper.assertTrue(route != null && route.far().equals(curve.other(node)), Component.literal("the graph's switch takes the curve"));
+        TrackBlockEntity entity = helper.getBlockEntity(NODE, TrackBlockEntity.class);
+        CompoundTag tag = entity.saveWithFullMetadata(level.registryAccess());
+        BlockEntity loaded = BlockEntity.loadStatic(node, level.getBlockState(node), tag, level.registryAccess());
+        helper.assertValueEqual(((TrackBlockEntity) loaded).switchAt(NodeEnd.FRONT), TrackBlockEntity.SwitchSet.of(curve, node),
+                Component.literal("saved"));
+        helper.assertValueEqual(TrackTurnouts.flip(level, node, TrackNodes.anchor(node).add(new Vec3d(0, 0, 0.3))), "straight",
+                Component.literal("clicking the node's south half flips it back"));
         helper.succeed();
     }
 

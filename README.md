@@ -52,6 +52,9 @@ across from it, and long timbers under both routes. The straight blocks it cover
 with three or more routes isn't a turnout yet; its curves just give way to the track they run over. Curves only join at
 track blocks: aiming the ghost at a curve says so.
 
+A turnout's switch is set for the straight route to start with (on a wye, the left). Use the turnout with an empty hand,
+on its node or any block it covers, to flip it: the blades swing across, and trains will take the route it's set for.
+
 A straight run laid across track running another way makes a crossing, which carries straight track both ways (the second line's rails on the first's ties) and
 breaks for both lines' Track. Curves can't start or end on a crossing, and track with curves can't be crossed.
 
