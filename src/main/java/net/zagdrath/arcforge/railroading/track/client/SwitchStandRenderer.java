@@ -63,7 +63,7 @@ public class SwitchStandRenderer implements BlockEntityRenderer<SwitchStandBlock
         Vec3d anchor = TrackNodes.anchor(pos);
         Vec3d at = new Vec3d(anchor.x(), pos.getY() + TrackNodes.RAIL_BOTTOM, anchor.z());
         Vec3d forward, out;
-        double lever = 0;
+        double lever = 0, target = 0;
         TrackTurnouts.Turnout turnout = SwitchStands.turnout(level, stand.node(), stand.dir());
         TurnoutMesher.StandPlace place = turnout == null ? null : TrackRenderGeometry.standPlace(turnout);
         if (place != null) {
@@ -74,6 +74,7 @@ public class SwitchStandRenderer implements BlockEntityRenderer<SwitchStandBlock
             out = place.across().scale(across >= 0 ? 1 : -1);
             int routes = turnout.routes().size();
             lever = routes < 2 ? 0 : (double) turnout.setIndex() / (routes - 1);
+            target = normal(turnout) ? 0 : 1;
         } else {
             forward = stand.dir() == null ? new Vec3d(0, 0, 1) : stand.dir().unit();
             out = TrackMesher.across(forward).scale(stand.out());
@@ -82,12 +83,18 @@ public class SwitchStandRenderer implements BlockEntityRenderer<SwitchStandBlock
         double now = level.getGameTime() + partialTicks;
         if (Double.isNaN(stand.leverTo)) {
             stand.leverFrom = stand.leverTo = lever;
-        } else if (stand.leverTo != lever) {
-            stand.leverFrom = shown(stand, now);
+            stand.targetFrom = stand.targetTo = target;
+        } else if (stand.leverTo != lever || stand.targetTo != target) {
+            double t = eased(stand, now);
+            stand.leverFrom = stand.leverFrom + (stand.leverTo - stand.leverFrom) * t;
+            stand.targetFrom = stand.targetFrom + (stand.targetTo - stand.targetFrom) * t;
             stand.leverTo = lever;
+            stand.targetTo = target;
             stand.leverStart = now;
         }
-        TrackMesher.Mesh mesh = SwitchStandMesher.mesh(at, forward, out, shown(stand, now), TrackRenderGeometry.origin(pos));
+        double t = eased(stand, now);
+        TrackMesher.Mesh mesh = SwitchStandMesher.mesh(at, forward, out, stand.leverFrom + (stand.leverTo - stand.leverFrom) * t,
+                stand.targetFrom + (stand.targetTo - stand.targetFrom) * t, TrackRenderGeometry.origin(pos));
         int[] lights = new int[mesh.lightPoints().length];
         Arrays.fill(lights, LightCoordsUtil.getLightCoords(level, pos));
         state.part = new TrackBlockEntityRenderer.Part(mesh, lights, 0, 0, 0);
@@ -97,10 +104,16 @@ public class SwitchStandRenderer implements BlockEntityRenderer<SwitchStandBlock
         }
     }
 
-    // How far over the lever is shown at time now, eased in and out.
-    private static double shown(SwitchStandBlockEntity stand, double now) {
+    // How far through its swing the stand is at time now, eased in and out.
+    private static double eased(SwitchStandBlockEntity stand, double now) {
         double t = Math.clamp((now - stand.leverStart) / THROW_TICKS, 0, 1);
-        return stand.leverFrom + (stand.leverTo - stand.leverFrom) * t * t * (3 - 2 * t);
+        return t * t * (3 - 2 * t);
+    }
+
+    // Whether the turnout is set for its normal route: straight on, or with no straight route its first.
+    static boolean normal(TrackTurnouts.Turnout turnout) {
+        boolean straight = turnout.routes().stream().anyMatch(TrackTurnouts.Route::straight);
+        return straight ? turnout.set().straight() : turnout.setIndex() == 0;
     }
 
     @Override

@@ -103,7 +103,7 @@ public final class StandGhost {
         int routes = current.turnout().routes().size();
         double lever = routes < 2 ? 0 : (double) current.turnout().setIndex() / (routes - 1);
         TrackMesher.Mesh mesh = SwitchStandMesher.mesh(at, place.forward(), place.across().scale(out >= 0 ? 1 : -1), lever,
-                TrackRenderGeometry.origin(target));
+                SwitchStandRenderer.normal(current.turnout()) ? 0 : 1, TrackRenderGeometry.origin(target));
         var atlas = minecraft.getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
         TextureAtlasSprite[] sprites = new TextureAtlasSprite[TrackMesher.Texture.values().length];
         for (TrackMesher.Texture texture : TrackMesher.Texture.values()) {

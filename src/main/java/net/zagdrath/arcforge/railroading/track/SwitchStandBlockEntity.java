@@ -31,6 +31,8 @@ public class SwitchStandBlockEntity extends BlockEntity {
 
     // The lever's swing (client only): from where, to where, and when it started, in ticks.
     public double leverFrom = Double.NaN, leverTo = Double.NaN, leverStart;
+    // The target's turn (0 green, 1 red), likewise.
+    public double targetFrom, targetTo;
 
     public SwitchStandBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlockEntityTypes.SWITCH_STAND.get(), pos, state);

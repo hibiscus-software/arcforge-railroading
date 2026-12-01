@@ -84,6 +84,8 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
         final TrackMesher.@Nullable Mesh mesh;
         final int[] lights;
         final TrackRenderGeometry.CurveParts parts;
+        // The track changes it was worked out after (TrackBlockEntity.changes).
+        long changes = -1;
         long litAt = Long.MIN_VALUE;
 
         Cached(TrackMesher.@Nullable Mesh mesh, TrackRenderGeometry.CurveParts parts) {
@@ -122,49 +124,90 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
 
     // How long a switch takes to throw, in ticks.
     private static final double THROW_TICKS = 10;
-    // How many in-between positions a throw shows.
+    // How many in-between positions a throw shows (each built once, off the render thread).
     private static final int THROW_STEPS = 5;
+
+    // Where throws are meshed: off the render thread, so throwing a switch never holds up a frame.
+    private static final java.util.concurrent.ExecutorService MESHER = java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "Railroading turnout mesher");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     private static final class CachedTurnout {
         final List<TurnoutKey> key;
         final TurnoutMesher.Spec spec;
-        final TrackMesher.Mesh mesh;
+        // Its mesh, once built; and what's shown until then (where its switches were before they were thrown).
+        final java.util.concurrent.CompletableFuture<TrackMesher.Mesh> mesh;
+        final TrackMesher.@Nullable Mesh before;
+        final Vec3d[] lightPoints;
         final int[] lights;
         // The switches it was meshed for, to see at once when one is thrown.
         final List<TrackBlockEntity.@Nullable SwitchSet> switches;
-        // While its switches are being thrown: the routes they're leaving, and when they started (in ticks).
+        // While its switches are being thrown: the routes they're leaving, when they started (in ticks), and the
+        // throw's in-between positions as they're built.
         final int @Nullable [] from;
         final double start;
+        final List<java.util.concurrent.CompletableFuture<TrackMesher.Mesh>> steps = new ArrayList<>();
+        long changes = -1;
         long litAt = Long.MIN_VALUE;
 
-        CachedTurnout(List<TurnoutKey> key, TurnoutMesher.Spec spec, TrackMesher.Mesh mesh, List<TrackBlockEntity.@Nullable SwitchSet> switches,
-                int @Nullable [] from, double start) {
+        // Built now (it's new, or the track changed).
+        CachedTurnout(List<TurnoutKey> key, TurnoutMesher.Spec spec, Vec3d origin, List<TrackBlockEntity.@Nullable SwitchSet> switches) {
+            this(key, spec, java.util.concurrent.CompletableFuture.completedFuture(TurnoutMesher.mesh(spec, origin)), null, switches, null, 0);
+        }
+
+        // Thrown from where before shows: the in-between positions, then the new one, built off the render thread.
+        CachedTurnout(List<TurnoutKey> key, TurnoutMesher.Spec spec, Vec3d origin, List<TrackBlockEntity.@Nullable SwitchSet> switches,
+                TrackMesher.Mesh before, int[] from, double start) {
+            this(key, spec, new java.util.concurrent.CompletableFuture<>(), before, switches, from, start);
+            for (int step = 0; step < THROW_STEPS; step++) {
+                double at = (step + 1.0) / (THROW_STEPS + 1), eased = at * at * (3 - 2 * at);
+                steps.add(java.util.concurrent.CompletableFuture.supplyAsync(() -> TurnoutMesher.mesh(spec.moving(from, eased), origin), MESHER));
+            }
+            java.util.concurrent.CompletableFuture.supplyAsync(() -> TurnoutMesher.mesh(spec, origin), MESHER).whenComplete((done, error) -> {
+                if (error != null) {
+                    mesh.completeExceptionally(error);
+                } else {
+                    mesh.complete(done);
+                }
+            });
+        }
+
+        private CachedTurnout(List<TurnoutKey> key, TurnoutMesher.Spec spec, java.util.concurrent.CompletableFuture<TrackMesher.Mesh> mesh,
+                TrackMesher.@Nullable Mesh before, List<TrackBlockEntity.@Nullable SwitchSet> switches, int @Nullable [] from, double start) {
             this.key = key;
             this.spec = spec;
             this.mesh = mesh;
-            this.lights = new int[mesh.lightPoints().length];
+            this.before = before;
+            this.lightPoints = TurnoutMesher.lightPoints(spec);
+            // Every position has the same timbers, so the same lights.
+            this.lights = new int[lightPoints.length];
             this.switches = switches;
-            // The steps have the same ties (only blades move), so the same lights.
             this.from = from;
             this.start = start;
         }
 
-        // The throw's steps, meshed as they're first shown.
-        final TrackMesher.Mesh[] steps = new TrackMesher.Mesh[THROW_STEPS];
+        // The newest mesh built: its final one, or where it was thrown from.
+        TrackMesher.Mesh latest() {
+            TrackMesher.Mesh done = mesh.getNow(null);
+            return done != null ? done : before != null ? before : mesh.join();
+        }
 
-        // The mesh to draw now: while the switches are being thrown, their blades part way, eased in and out, in
-        // THROW_STEPS steps.
-        TrackMesher.Mesh meshAt(double now, Vec3d origin) {
+        // The mesh to draw now: while the switches are being thrown, their blades part way (the latest position built
+        // by then), eased in and out over THROW_STEPS steps.
+        TrackMesher.Mesh meshAt(double now) {
             double t = from == null ? 1 : (now - start) / THROW_TICKS;
             if (t >= 1 || t < 0) {
-                return mesh;
+                return latest();
             }
-            int step = Math.min(THROW_STEPS - 1, (int) (t * THROW_STEPS));
-            if (steps[step] == null) {
-                double at = (step + 1.0) / (THROW_STEPS + 1);
-                steps[step] = TurnoutMesher.mesh(spec.moving(from, at * at * (3 - 2 * at)), origin);
+            for (int step = Math.min(THROW_STEPS - 1, (int) (t * THROW_STEPS)); step >= 0; step--) {
+                TrackMesher.Mesh done = steps.get(step).getNow(null);
+                if (done != null) {
+                    return done;
+                }
             }
-            return steps[step];
+            return before != null ? before : latest();
         }
     }
 
@@ -230,12 +273,14 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
                 continue;
             }
             Cached cached = connection.renderCache() instanceof Cached c ? c : null;
-            if (cached == null || Math.abs(time - cached.litAt) >= LIGHT_INTERVAL) {
+            long changes = TrackBlockEntity.changes();
+            if (cached == null || cached.changes != changes) {
                 TrackRenderGeometry.CurveParts parts = TrackRenderGeometry.parts(level, connection);
                 if (cached == null || !cached.parts.equals(parts)) {
                     cached = Cached.of(connection, parts);
                     connection.setRenderCache(cached);
                 }
+                cached.changes = changes;
             }
             if (Math.abs(time - cached.litAt) >= LIGHT_INTERVAL) {
                 cached.litAt = time;
@@ -250,7 +295,13 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
         for (Dir8 dir : new Dir8[] {track.shape().positive(), track.shape().positive().opposite()}) {
             CachedTurnout cached = track.turnoutCache().get(dir) instanceof CachedTurnout c ? c : null;
             boolean thrown = cached != null && !cached.switches.equals(switches(level, cached.key));
-            if (cached == null || thrown || Math.abs(time - cached.litAt) >= LIGHT_INTERVAL) {
+            long changes = TrackBlockEntity.changes();
+            if (cached != null && !thrown && cached.changes == changes) {
+                if (Math.abs(time - cached.litAt) >= LIGHT_INTERVAL) {
+                    cached.litAt = time;
+                    light(level, cached.lightPoints, cached.lights);
+                }
+            } else {
                 TrackTurnouts.Turnout turnout = track.hasConnections() ? TrackTurnouts.at(level, pos, dir) : null;
                 // Joined with others (a crossover, a scissors), the first of them draws the lot.
                 TrackRenderGeometry.Complex complex = turnout == null ? null : TrackRenderGeometry.complex(level, turnout);
@@ -269,14 +320,16 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
                         }
                     }
                     TurnoutMesher.Spec spec = complex.spec();
-                    cached = new CachedTurnout(key, spec, TurnoutMesher.mesh(spec, TrackRenderGeometry.origin(pos)), switches(level, key), from,
-                            time + partialTicks);
+                    Vec3d origin = TrackRenderGeometry.origin(pos);
+                    cached = from == null ? new CachedTurnout(key, spec, origin, switches(level, key))
+                            : new CachedTurnout(key, spec, origin, switches(level, key), cached.meshAt(time + partialTicks), from, time + partialTicks);
                     track.turnoutCache().put(dir, cached);
                 }
+                cached.changes = changes;
                 cached.litAt = time;
-                light(level, cached.mesh, cached.lights);
+                light(level, cached.lightPoints, cached.lights);
             }
-            state.parts.add(new Part(cached.meshAt(time + partialTicks, TrackRenderGeometry.origin(pos)), cached.lights, 0, 0, 0));
+            state.parts.add(new Part(cached.meshAt(time + partialTicks), cached.lights, 0, 0, 0));
         }
         TrackShape shape = track.shape();
         if (shape.isDiagonal() && !track.getBlockState().getValue(TrackBlock.TURNOUT)) {
@@ -315,6 +368,13 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
             k++;
         }
         return k;
+    }
+
+    // Samples the light at these points.
+    private static void light(Level level, Vec3d[] points, int[] lights) {
+        for (int i = 0; i < points.length && i < lights.length; i++) {
+            lights[i] = LightCoordsUtil.getLightCoords(level, BlockPos.containing(points[i].x(), points[i].y(), points[i].z()));
+        }
     }
 
     // Samples a mesh's tie lights.

@@ -55,6 +55,11 @@ public final class SwitchStandMesher {
     // The stand on the ground at at (at rail-bottom height, as track paths are), along the track (forward) and out from
     // it (out, square to forward); its lever thrown lever of the way over (0 to 1), its target turned the same.
     public static TrackMesher.Mesh mesh(Vec3d at, Vec3d forward, Vec3d out, double lever, Vec3d origin) {
+        return mesh(at, forward, out, lever, lever, origin);
+    }
+
+    // The same with the target turned target of the way (0: green along the track, 1: red), apart from the lever.
+    public static TrackMesher.Mesh mesh(Vec3d at, Vec3d forward, Vec3d out, double lever, double target, Vec3d origin) {
         TrackMesher.Builder builder = new TrackMesher.Builder(origin);
         TrackMesher.Frame ground = TrackMesher.Frame.at(at, forward);
         // Built in a frame whose x is out from the track: the track frame's across, turned round when it's on the left.
@@ -97,7 +102,7 @@ public final class SwitchStandMesher {
         cylinder(builder, frame.point(-CRANK, 0.4, 0), y, x, z, 0.45, FOOT_TOP + 1.3 - 0.4, 6, TrackMesher.Texture.STEEL);
 
         // The spindle, turning with the target, and its cap.
-        double turn = Math.toRadians(90 * lever);
+        double turn = Math.toRadians(90 * target);
         Vec3d spinA = x.scale(Math.cos(turn)).add(z.scale(Math.sin(turn)));
         Vec3d spinF = x.scale(-Math.sin(turn)).add(z.scale(Math.cos(turn)));
         cylinder(builder, frame.point(0, CAP_TOP, 0), y, spinA, spinF, 0.6, SPINDLE_TOP - CAP_TOP, 8, TrackMesher.Texture.STEEL);
@@ -116,8 +121,8 @@ public final class SwitchStandMesher {
         // hand hold), and a straight brace back to the eye.
         cylinder(builder, frame.point(PIVOT_X, PIVOT_Y, 0), x, y, z.scale(-1), 1.3, 1.6, 12, TrackMesher.Texture.PAINT_YELLOW);
         Vec3d outward = x;
-        // (Its corner at the eye is cut short, a flat inside the eye, so it doesn't come to a needle there.)
-        double[][] path = {{0, 0.4}, {0, LEVER}, {4.8, LEVER}, {1.2, 0.4}};
+        // (The brace meets the eye clear of the bar, so the frame's inside never folds over itself.)
+        double[][] path = {{0, 0.4}, {0, LEVER}, {4.8, LEVER}, {2.6, 1.2}};
         Vec3d[] points = new Vec3d[path.length];
         for (int k = 0; k < path.length; k++) {
             points[k] = pivot.add(outward.scale(path[k][0] * PX)).add(along.scale(path[k][1] * PX));

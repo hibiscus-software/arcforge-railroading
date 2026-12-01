@@ -156,17 +156,11 @@ public class TrackBlock extends BaseEntityBlock implements SimpleWaterloggedBloc
         if (!player.mayBuild() || !level.mayInteract(player, pos)) {
             return InteractionResult.PASS;
         }
-        TrackTurnouts.Turnout clicked = TrackTurnouts.clicked(level, pos, TrackNodes.toVec3d(hit.getLocation()));
-        if (clicked != null && clicked.stand() != null && level.getBlockEntity(clicked.stand()) instanceof SwitchStandBlockEntity) {
-            player.sendOverlayMessage(TrackMessages.message("stand.use"));
-            return InteractionResult.FAIL;
-        }
-        String set = TrackTurnouts.flip(serverLevel, pos, TrackNodes.toVec3d(hit.getLocation()));
-        if (set == null) {
+        // Switches are thrown at their stands (SwitchStandBlock), not by hand.
+        if (TrackTurnouts.clicked(level, pos, TrackNodes.toVec3d(hit.getLocation())) == null) {
             return InteractionResult.PASS;
         }
-        level.playSound(null, pos, SoundEvents.LEVER_CLICK, SoundSource.BLOCKS, 0.6F, 0.8F);
-        player.sendOverlayMessage(TrackMessages.message("switch", TrackMessages.message("route." + set)));
+        player.sendOverlayMessage(TrackMessages.message("stand.use"));
         return InteractionResult.SUCCESS;
     }
 

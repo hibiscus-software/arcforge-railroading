@@ -34,6 +34,8 @@ public final class TrackTurnouts {
     // How far apart (blocks) the two routes' centre lines are where the turnout ends: then each route's ties clear the
     // other's.
     public static final double SEPARATION = 3.0;
+    // A rail's offset from its track's middle, and how far a turnout runs past its last frog, blocks.
+    private static final double RAIL_OFFSET = 17 / 16.0, FROG_CLEARANCE = 1.6;
     // How far back along a line a block looks for a turnout covering it, in blocks.
     private static final int MAX_BLOCKS = 32;
     // A rail's offset from its track's centre line, and how far a diamond's guard rails run past its corners, in blocks
@@ -124,10 +126,9 @@ public final class TrackTurnouts {
         // Left to right as seen leaving the toe: by which side of the line along dir, and how far, each ends up.
         Vec3d right = new Vec3d(dir.unit().z(), 0, -dir.unit().x());
         routes.sort(Comparator.comparingDouble(route -> route.path().positionAt(route.path().length()).subtract(toe).dot(right)));
-        // A turnout takes at most half of each curve: the other half may be a turnout's at its far end (a crossover
-        // between two lines close together, where the routes never get 3 blocks apart before the next line).
-        double limit = routes.stream().mapToDouble(route -> route.straight() || !splitsAtFarEnd(level, route.curve()
-                , pos) ? route.path().length() : route.path().length() / 2).min().orElse(0);
+        // Turnouts that meet along a curve (a crossover between lines close together) are built as one piece
+        // (TrackRenderGeometry.complex), so each may reach as far as its routes need.
+        double limit = routes.stream().mapToDouble(route -> route.path().length()).min().orElse(0);
         double length = limit;
         for (double s = 0; s <= limit; s += STEP) {
             boolean apart = true;
@@ -137,6 +138,18 @@ public final class TrackTurnouts {
             if (apart) {
                 length = s;
                 break;
+            }
+        }
+        // And far enough past its last frog (where one route's rail crosses another's: their middles a gauge apart) for
+        // the wing and guard rails there.
+        for (int i = 0; i < routes.size(); i++) {
+            for (int j = i + 1; j < routes.size(); j++) {
+                for (double s = 0; s <= limit; s += STEP) {
+                    if (routes.get(i).path().positionAt(s).subtract(routes.get(j).path().positionAt(s)).horizontalLength() >= 2 * RAIL_OFFSET) {
+                        length = Math.max(length, Math.min(limit, s + FROG_CLEARANCE));
+                        break;
+                    }
+                }
             }
         }
         // On a straight line the turnout covers whole blocks, so the line's own blocks pick up where it stops.
@@ -160,18 +173,6 @@ public final class TrackTurnouts {
         }
         BlockPos stand = node == null ? null : node.standAt(node.endFacing(dir));
         return new Turnout(pos.immutable(), dir, toe, List.copyOf(routes), length, blocks, setIndex, stand);
-    }
-
-    // Whether a curve's other end from node is a junction too (more curves leave it that way, or the straight line
-    // carries on there), so a turnout there may take the other half of it.
-    private static boolean splitsAtFarEnd(BlockGetter level, TrackConnection curve, BlockPos node) {
-        BlockPos far = curve.other(node);
-        Dir8 dir = curve.leavingDir(far);
-        TrackBlockEntity entity = TrackNodes.nodeAt(level, far);
-        if (entity != null && entity.endFacing(dir) != null && entity.connections(entity.endFacing(dir)).size() > 1) {
-            return true;
-        }
-        return TrackPaths.straight(level, far, dir).length() > 1e-6;
     }
 
     // Whether a switch setting names this route.

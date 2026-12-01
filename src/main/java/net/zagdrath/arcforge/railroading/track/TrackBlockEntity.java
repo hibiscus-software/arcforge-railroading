@@ -40,6 +40,21 @@ public class TrackBlockEntity extends BlockEntity {
     private @Nullable AABB renderBox;
     // What each end's switch is set for, where the end is a turnout (TrackTurnouts); an end not set takes the default.
     private final Map<NodeEnd, SwitchSet> switches = new EnumMap<>(NodeEnd.class);
+    // How many times track has changed on this client (built, broken, its curves or stands, or a block's state): the
+    // renderer works out the curves' and turnouts' pieces again only when it has. A switch thrown isn't a change: the
+    // renderer sees that itself.
+    private static volatile long changes;
+
+    public static long changes() {
+        return changes;
+    }
+
+    private void changed() {
+        if (level != null && level.isClientSide()) {
+            changes++;
+        }
+    }
+
     // The switch stand (SwitchStandBlock) beside each end's points, if it has one.
     private final Map<NodeEnd, BlockPos> stands = new EnumMap<>(NodeEnd.class);
     // The client renderer's meshes of the turnouts at this node's ends.
@@ -110,6 +125,20 @@ public class TrackBlockEntity extends BlockEntity {
         sync();
     }
 
+    @Override
+    public void setBlockState(BlockState state) {
+        if (state != getBlockState()) {
+            changed();
+        }
+        super.setBlockState(state);
+    }
+
+    @Override
+    public void setRemoved() {
+        super.setRemoved();
+        changed();
+    }
+
     public Map<Dir8, Object> turnoutCache() {
         return turnoutCache;
     }
@@ -170,6 +199,7 @@ public class TrackBlockEntity extends BlockEntity {
     @Override
     public void onLoad() {
         super.onLoad();
+        changed();
         if (level != null && !level.isClientSide()) {
             TrackGraphs.loaded(level, worldPosition);
             // Its turnouts are checked a tick later (TrackBlock.tick), once loading is done: for junctions built before
@@ -218,6 +248,8 @@ public class TrackBlockEntity extends BlockEntity {
     @Override
     protected void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
+        List<TrackConnection> before = List.copyOf(connections);
+        Map<NodeEnd, BlockPos> standsBefore = new EnumMap<>(stands);
         connections.clear();
         for (ValueInput child : input.childrenListOrEmpty("connections")) {
             connections.add(TrackConnection.load(child, worldPosition));
@@ -236,6 +268,9 @@ public class TrackBlockEntity extends BlockEntity {
             long other = child.getLongOr("other", Long.MIN_VALUE);
             switches.put(end, other == Long.MIN_VALUE ? SwitchSet.STRAIGHT
                     : new SwitchSet(BlockPos.of(other).offset(worldPosition), Dir8.values()[Math.floorMod(child.getIntOr("other_dir", 0), 8)]));
+        }
+        if (!connections.equals(before) || !stands.equals(standsBefore)) {
+            changed();
         }
         renderBox = null;
     }
