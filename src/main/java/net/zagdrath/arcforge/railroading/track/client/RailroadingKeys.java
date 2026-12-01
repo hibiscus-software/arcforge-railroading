@@ -1,0 +1,29 @@
+/*
+ * Copyright (c) 2026 Zagdrath
+ * SPDX-License-Identifier: MIT
+ */
+
+package net.zagdrath.arcforge.railroading.track.client;
+
+import com.mojang.blaze3d.platform.InputConstants;
+
+import net.minecraft.client.KeyMapping;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.neoforged.neoforge.client.settings.KeyConflictContext;
+import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
+
+// The mod's key bindings, in their own category of the controls screen.
+public final class RailroadingKeys {
+    public static final KeyMapping.Category CATEGORY = new KeyMapping.Category(ArcforgeRailroading.id("railroading"));
+    // Held while building to lay the widest curve instead of the tightest (CurveFit.Size). Left Alt, which vanilla
+    // leaves free, so it doesn't clash with sprint or sneak (sneak-use clears the selection).
+    public static final KeyMapping WIDE_CURVE = new KeyMapping("key." + ArcforgeRailroading.MODID + ".wide_curve", KeyConflictContext.IN_GAME,
+            InputConstants.Type.KEYBOARD, InputConstants.KEY_LALT, CATEGORY);
+
+    private RailroadingKeys() {}
+
+    public static void register(RegisterKeyMappingsEvent event) {
+        event.registerCategory(CATEGORY);
+        event.register(WIDE_CURVE);
+    }
+}

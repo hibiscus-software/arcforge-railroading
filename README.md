@@ -40,13 +40,13 @@ When the start and end line up, the build is a straight run of track blocks. Oth
 leaves and joins the track at both ends in a straight line. Curves can climb, levelling out at both ends.
 
 The arc is as tight as the limits allow (the minimum radius, or wider when it climbs), and the rest of the way is laid as
-straight track before and after it, so curves of the same turn look alike. Hold sprint to build the widest arc that fits
+straight track before and after it, so curves of the same turn look alike. Hold the **Widest Curve** key (Left Alt unless you change it in Controls) to build the widest arc that fits
 instead; then only the longer side of a turn gets straight track. The ghost changes as you press it.
 
 A track end can take more than one curve, which makes a junction: pick an end that already has a curve, or carries on
-as straight track, and build another from it. A curve may pass over other track, so it can branch off a line.
+as straight track, and build another from it. A curve may pass over other track, so it can branch off a line; where it runs over a line, it leaves its ties out and rests on the line's own.
 
-A straight run laid across track running another way makes a crossing, which carries straight track both ways and
+A straight run laid across track running another way makes a crossing, which carries straight track both ways (the second line's rails on the first's ties) and
 breaks for both lines' Track. Curves can't start or end on a crossing, and track with curves can't be crossed.
 
 A curve can't be built when:

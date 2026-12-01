@@ -59,22 +59,32 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
 
     // A diagonal block's segment is the same at every position, relative to its block: one mesh per diagonal shape.
     private static final Map<TrackShape, TrackMesher.Mesh> DIAGONALS = new EnumMap<>(TrackShape.class);
-    // A crossing's second line, from its block's corner, by shape and phase (its ties depend on nothing else).
+    // A crossing's second line, from its block's corner, by shape and phase: its rails only, as the first line's ties
+    // carry it.
     private static final Map<CrossKey, TrackMesher.Mesh> CROSSES = new HashMap<>();
     // How far a crossing's second line sits above the first, so their ties and rails don't fight where they overlap.
     private static final float CROSS_LIFT = 1 / 512F;
 
     private record CrossKey(TrackShape shape, int phase) {}
 
-    // A curve's mesh, from its primary node's block corner, and its tie lights.
+    // A curve's mesh, from its primary node's block corner, its tie lights, and which of its ties were left out for being
+    // over track (rechecked with the light, so the mesh follows track built or broken under the curve).
     private static final class Cached {
         final TrackMesher.Mesh mesh;
         final int[] lights;
+        final boolean[] overTrack;
         long litAt = Long.MIN_VALUE;
 
-        Cached(TrackMesher.Mesh mesh) {
+        Cached(TrackMesher.Mesh mesh, boolean[] overTrack) {
             this.mesh = mesh;
             this.lights = new int[mesh.lightPoints().length];
+            this.overTrack = overTrack;
+        }
+
+        static Cached of(Level level, TrackConnection connection) {
+            TrackMesher.Spec spec = TrackRenderGeometry.connection(connection);
+            boolean[] overTrack = TrackRenderGeometry.tiesOverTrack(level, spec);
+            return new Cached(TrackMesher.mesh(spec, TrackRenderGeometry.origin(connection.primary()), k -> !overTrack[k]), overTrack);
         }
     }
 
@@ -116,7 +126,12 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
             }
             Cached cached = connection.renderCache() instanceof Cached c ? c : null;
             if (cached == null) {
-                cached = new Cached(TrackMesher.mesh(TrackRenderGeometry.connection(connection), TrackRenderGeometry.origin(primary)));
+                cached = Cached.of(level, connection);
+                connection.setRenderCache(cached);
+            }
+            if (Math.abs(time - cached.litAt) >= LIGHT_INTERVAL
+                    && !Arrays.equals(cached.overTrack, TrackRenderGeometry.tiesOverTrack(level, TrackRenderGeometry.connection(connection)))) {
+                cached = Cached.of(level, connection);
                 connection.setRenderCache(cached);
             }
             if (Math.abs(time - cached.litAt) >= LIGHT_INTERVAL) {
@@ -139,7 +154,7 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
         TrackShape cross = track.getBlockState().getValue(TrackBlock.CROSS).shape();
         if (cross != null) {
             TrackMesher.Mesh mesh = CROSSES.computeIfAbsent(new CrossKey(cross, cross.phaseAt(pos)),
-                    key -> TrackMesher.mesh(TrackRenderGeometry.block(pos, cross), TrackRenderGeometry.origin(pos)));
+                    key -> TrackMesher.mesh(TrackRenderGeometry.block(pos, cross), TrackRenderGeometry.origin(pos), k -> false));
             int[] lights = new int[mesh.lightPoints().length];
             Arrays.fill(lights, LightCoordsUtil.getLightCoords(level, pos));
             state.parts.add(new Part(mesh, lights, 0, CROSS_LIFT, 0));

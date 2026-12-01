@@ -53,7 +53,7 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // draws the result see-through, green when it can be built and red with the reason when not, the block in the way
 // outlined. The plan and mesh are kept while the aim stays on the same target, and planned again now and then in case
 // the world changed. Using the item sends exactly what the ghost shows. The curve is the tightest the limits allow, with
-// straight track filling the rest; holding sprint shows the widest instead (CurveFit.Size). Aiming at the ground, a
+// straight track filling the rest; holding the Widest Curve key (RailroadingKeys) shows the widest instead (CurveFit.Size). Aiming at the ground, a
 // grid of the blocks around the aim shows which would be valid ends too, green or red, as Create's placement hints do.
 // A paving block in the offhand (TrackPaving) shows as see-through boxes where it would be laid.
 public final class TrackGhost {
@@ -134,7 +134,7 @@ public final class TrackGhost {
             shown = null;
             return;
         }
-        CurveFit.Size size = minecraft.options.keySprint.isDown() ? CurveFit.Size.WIDE : CurveFit.Size.TIGHT;
+        CurveFit.Size size = RailroadingKeys.WIDE_CURVE.isDown() ? CurveFit.Size.WIDE : CurveFit.Size.TIGHT;
         Shown current = shown;
         long time = level.getGameTime();
         boolean same = current != null && current.selection().equals(selection) && current.target().equals(target) && current.size() == size;
@@ -190,11 +190,13 @@ public final class TrackGhost {
             case TrackPlacement.Build build -> {
                 TrackConnection connection = build.connection();
                 if (connection != null) {
-                    meshes.add(TrackMesher.mesh(TrackRenderGeometry.connection(connection), origin));
+                    TrackMesher.Spec spec = TrackRenderGeometry.connection(connection);
+                    boolean[] overTrack = TrackRenderGeometry.tiesOverTrack(level, spec);
+                    meshes.add(TrackMesher.mesh(spec, origin, k -> !overTrack[k]));
                 }
                 build.blocks().forEach(block -> meshes.add(TrackMesher.mesh(TrackRenderGeometry.block(block.pos(), block.shape()), origin)));
                 List<BlockPos> paving = build.paving() == null ? List.of() : build.paving().positions();
-                yield new Shown(selection, target, size, plan, true, meshes, null, TrackMessages.build(build, size), hints, paving, time);
+                yield new Shown(selection, target, size, plan, true, meshes, null, TrackMessages.build(build, size, RailroadingKeys.WIDE_CURVE.getTranslatedKeyMessage()), hints, paving, time);
             }
             case TrackPlacement.Refused refused -> {
                 if (refused.curve() != null) {

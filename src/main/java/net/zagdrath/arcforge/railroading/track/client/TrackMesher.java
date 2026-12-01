@@ -8,6 +8,7 @@ package net.zagdrath.arcforge.railroading.track.client;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.IntPredicate;
 
 import net.zagdrath.arcforge.railroading.track.geom.BezierPath;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
@@ -90,6 +91,11 @@ public final class TrackMesher {
 
     // Meshes spec in coordinates relative to origin (blocks).
     public static Mesh mesh(Spec spec, Vec3d origin) {
+        return mesh(spec, origin, k -> true);
+    }
+
+    // The same, with only the ties keepTie accepts (by index); the others are left out but still light the rails.
+    public static Mesh mesh(Spec spec, Vec3d origin, IntPredicate keepTie) {
         Builder builder = new Builder(origin);
         Ties ties = spec.ties();
         Vec3d[] lightPoints = new Vec3d[ties.count()];
@@ -97,6 +103,9 @@ public final class TrackMesher {
             double s = ties.at(k);
             Vec3d p = spec.path().positionAt(s);
             lightPoints[k] = p;
+            if (!keepTie.test(k)) {
+                continue;
+            }
             Frame frame = Frame.at(p, spec.path().tangentAt(s));
             builder.box(frame, -24, 24, 0, 2, -2, 2, Texture.TIE, Texture.TIE, k);
             for (double rail : new double[] {-17, 17}) {

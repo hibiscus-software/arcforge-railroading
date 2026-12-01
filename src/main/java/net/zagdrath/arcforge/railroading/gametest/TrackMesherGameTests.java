@@ -123,6 +123,27 @@ final class TrackMesherGameTests {
         }
     }
 
+    // Ties a filter leaves out have no ties or plates in the mesh, but still light the rails.
+    static void tieFilter(GameTestHelper helper) {
+        TrackMesher.Spec spec = TrackMesher.Spec.whole(quarterTurn(Vec3d.ZERO).path());
+        TrackMesher.Mesh mesh = TrackMesher.mesh(spec, Vec3d.ZERO, k -> false);
+        for (TrackMesher.Texture texture : mesh.textures()) {
+            helper.assertTrue(texture != TrackMesher.Texture.TIE && texture != TrackMesher.Texture.PLATE, Component.literal("a tie part was meshed"));
+        }
+        helper.assertValueEqual(mesh.lightPoints().length, spec.ties().count(), Component.literal("a light point per tie"));
+        helper.succeed();
+    }
+
+    // At a junction, the curve's ties over the straight line's blocks are the ones left out: its first, by the junction,
+    // and not its last, out by the far node.
+    static void junctionTies(GameTestHelper helper) {
+        TrackConnection east = JunctionGameTests.layout(helper);
+        boolean[] over = TrackRenderGeometry.tiesOverTrack(helper.getLevel(), TrackRenderGeometry.connection(east));
+        helper.assertTrue(over[0], Component.literal("the first tie is over the straight line"));
+        helper.assertFalse(over[over.length - 1], Component.literal("the last tie is clear of it"));
+        helper.succeed();
+    }
+
     private static CurveFit.Curve quarterTurn(Vec3d from) {
         return (CurveFit.Curve) CurveFit.fit(from, Dir8.SOUTH.unit(), from.add(new Vec3d(12, 0, 12)), Dir8.EAST.unit(), CurveFit.Limits.DEFAULT);
     }

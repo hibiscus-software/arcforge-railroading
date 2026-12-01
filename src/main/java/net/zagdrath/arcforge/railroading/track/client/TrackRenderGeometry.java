@@ -6,6 +6,7 @@
 package net.zagdrath.arcforge.railroading.track.client;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.BlockGetter;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
 import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.TrackShape;
@@ -39,6 +40,17 @@ public final class TrackRenderGeometry {
                 : new TrackMesher.Ties((int) Math.round((last - first) / TrackMesher.TIE_PITCH) + 1, first, last);
         Vec3d aDir = connection.aDir().unit(), bDir = connection.bDir().unit();
         return new TrackMesher.Spec(path, 0, length, ties, path.positionAt(0), aDir, path.positionAt(length), bDir);
+    }
+
+    // Which of a piece's ties sit over track blocks: where a curve runs over a line (at a junction), that line's own ties
+    // carry it, and the curve's would only overlap them.
+    public static boolean[] tiesOverTrack(BlockGetter level, TrackMesher.Spec spec) {
+        boolean[] over = new boolean[spec.ties().count()];
+        for (int k = 0; k < over.length; k++) {
+            Vec3d p = spec.path().positionAt(spec.ties().at(k));
+            over[k] = TrackNodes.shapeAt(level, BlockPos.containing(p.x(), p.y(), p.z())) != null;
+        }
+        return over;
     }
 
     // A diagonal track block's own segment: one diagonal step through its anchor, corner to corner, with two ties.

@@ -39,12 +39,14 @@ public final class TrackMessages {
     }
 
     // What a valid placement would build and cost.
-    // What a valid placement builds (for a curve, which size it is), and what it paves.
-    public static Component build(TrackPlacement.Build build, CurveFit.Size size) {
+    // What a valid placement builds (for a curve, which size it is, and the key that makes it the widest), and what it
+    // paves.
+    public static Component build(TrackPlacement.Build build, CurveFit.Size size, Component wideKey) {
         MutableComponent message;
         if (build.fit() instanceof CurveFit.Curve curve) {
             String radius = Double.isInfinite(curve.radius()) ? "-" : number(curve.radius());
-            message = message(size == CurveFit.Size.WIDE ? "curve_wide" : "curve", radius, number(curve.path().length()), build.items());
+            message = size == CurveFit.Size.WIDE ? message("curve_wide", radius, number(curve.path().length()), build.items())
+                    : message("curve", radius, number(curve.path().length()), build.items(), wideKey);
         } else {
             message = message("straight", build.blocks().size(), build.items());
         }

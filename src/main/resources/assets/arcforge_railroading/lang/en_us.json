@@ -5,7 +5,7 @@
 
   "message.arcforge_railroading.track.start": "Start selected. Click where the track should end.",
   "message.arcforge_railroading.track.cleared": "Selection cleared",
-  "message.arcforge_railroading.track.curve": "Curve: radius %s, length %s, %s track (sprint for the widest)",
+  "message.arcforge_railroading.track.curve": "Curve: radius %s, length %s, %s track (hold %s for the widest)",
   "message.arcforge_railroading.track.curve_wide": "Widest curve: radius %s, length %s, %s track",
   "message.arcforge_railroading.track.straight": "Straight: %s blocks, %s track",
   "message.arcforge_railroading.track.too_sharp": "Too sharp: radius %s, at least %s",
@@ -24,6 +24,9 @@
   "message.arcforge_railroading.track.paved": ", paved with %s %s",
   "message.arcforge_railroading.track.no_start": "The start track is gone",
   "message.arcforge_railroading.track.not_allowed": "You can't build here",
+
+  "key.arcforge_railroading.wide_curve": "Widest Curve",
+  "key.category.arcforge_railroading.railroading": "Arcforge: Railroading",
 
   "arcforge_railroading.configuration.title": "Arcforge: Railroading Configs",
   "arcforge_railroading.configuration.section.arcforge_railroading.common.toml": "Arcforge: Railroading Configs",
