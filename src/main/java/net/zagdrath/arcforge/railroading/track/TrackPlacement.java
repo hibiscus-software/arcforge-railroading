@@ -48,8 +48,9 @@ public final class TrackPlacement {
     public sealed interface Plan permits Build, Refused {}
 
     // What a valid placement builds: the new track blocks (each costs one track), and for a curve the connection
-    // (which costs its own cost). items is the total.
-    public record Build(CurveFit.Result fit, List<NewBlock> blocks, @Nullable TrackConnection connection, int items) implements Plan {}
+    // (which costs its own cost). items is the total track. paving is what's laid under it, if anything.
+    public record Build(CurveFit.Result fit, List<NewBlock> blocks, @Nullable TrackConnection connection, int items,
+            TrackPaving.@Nullable Paving paving) implements Plan {}
 
     // Why a placement isn't allowed, for an obstruction the block in the way, and the curve that was refused when one
     // was fitted (the ghost shows it in red).
@@ -68,6 +69,12 @@ public final class TrackPlacement {
     // a new one would go.
     public static Plan plan(LevelReader level, BlockPos start, Dir8 startDir, BlockPos target, Dir8 targetDir, CurveFit.Size size,
             CurveFit.Limits limits, double blocksPerTrack) {
+        return plan(level, start, startDir, target, targetDir, size, limits, blocksPerTrack, null);
+    }
+
+    // The same, paving with the given block (TrackPaving), or none when it's null.
+    public static Plan plan(LevelReader level, BlockPos start, Dir8 startDir, BlockPos target, Dir8 targetDir, CurveFit.Size size,
+            CurveFit.Limits limits, double blocksPerTrack, @Nullable BlockState paving) {
         TrackShape startShape = TrackNodes.shapeAt(level, start);
         if (startShape == null || startShape != TrackShape.of(startDir)) {
             return new Refused(Reason.NO_START);
@@ -81,7 +88,7 @@ public final class TrackPlacement {
         TrackShape targetShape = TrackNodes.shapeAt(level, target);
         boolean newTarget = targetShape == null;
         if (newTarget) {
-            if (!canPlace(level, target)) {
+            if (!canPlace(level, target, paving)) {
                 return new Refused(new Invalid(Reason.OBSTRUCTED), target);
             }
         } else if (!TrackNodes.runsAlong(level, target, TrackShape.of(targetDir))) {
@@ -91,24 +98,25 @@ public final class TrackPlacement {
         CurveFit.Result fit = CurveFit.fit(TrackNodes.anchor(start), startDir.unit(), TrackNodes.anchor(target), targetDir.unit(), limits, size);
         return switch (fit) {
             case Invalid invalid -> new Refused(invalid, null);
-            case CurveFit.Straight straight -> planStraight(level, start, startDir, target, straight);
-            case CurveFit.Curve curve -> planCurve(level, start, startDir, target, targetDir, newTarget, curve, blocksPerTrack);
+            case CurveFit.Straight straight -> planStraight(level, start, startDir, target, straight, paving);
+            case CurveFit.Curve curve -> planCurve(level, start, startDir, target, targetDir, newTarget, curve, blocksPerTrack, paving);
         };
     }
 
     // A straight run: a track block on every step from the start to the target, keeping the track already there.
-    private static Plan planStraight(LevelReader level, BlockPos start, Dir8 dir, BlockPos target, CurveFit.Straight straight) {
+    private static Plan planStraight(LevelReader level, BlockPos start, Dir8 dir, BlockPos target, CurveFit.Straight straight,
+            @Nullable BlockState paving) {
         int steps = (int) Math.round(straight.length() / dir.stepLength());
         if (!TrackNodes.step(start, dir, steps).equals(target)) {
             return new Refused(Reason.MISS);
         }
         List<NewBlock> blocks = new ArrayList<>();
-        Refused refused = addRun(level, start, dir, 1, steps, blocks);
-        return refused != null ? refused : new Build(straight, blocks, null, blocks.size());
+        Refused refused = addRun(level, start, dir, 1, steps, blocks, paving);
+        return refused != null ? refused : new Build(straight, blocks, null, blocks.size(), paving(level, blocks, null, paving));
     }
 
     private static Plan planCurve(LevelReader level, BlockPos start, Dir8 startDir, BlockPos target, Dir8 targetDir, boolean newTarget,
-            CurveFit.Curve curve, double blocksPerTrack) {
+            CurveFit.Curve curve, double blocksPerTrack, @Nullable BlockState paving) {
         List<NewBlock> blocks = new ArrayList<>();
         if (newTarget) {
             blocks.add(new NewBlock(target, TrackShape.of(targetDir)));
@@ -117,9 +125,9 @@ public final class TrackPlacement {
         BlockPos a = start, b = target;
         CurveFit.Extension extension = curve.extension();
         if (extension != null) {
-            Refused refused = addRun(level, start, startDir, 1, extension.start(), blocks);
+            Refused refused = addRun(level, start, startDir, 1, extension.start(), blocks, paving);
             if (refused == null) {
-                refused = addRun(level, target, targetDir.opposite(), 1, extension.end(), blocks);
+                refused = addRun(level, target, targetDir.opposite(), 1, extension.end(), blocks, paving);
             }
             if (refused != null) {
                 return new Refused(refused.invalid(), refused.at(), curve);
@@ -148,13 +156,14 @@ public final class TrackPlacement {
         if (TrackNodes.nodeAt(level, a) instanceof TrackBlockEntity node && node.has(connection)) {
             return new Refused(new Invalid(Reason.CONNECTED), null, curve);
         }
-        return new Build(curve, blocks, connection, cost + blocks.size());
+        return new Build(curve, blocks, connection, cost + blocks.size(), paving(level, blocks, curve, paving));
     }
 
     // Adds track blocks along dir from steps first to last out of from: a step that already has track along dir is
     // kept, and track running another way is crossed (a NewBlock there lays the line across it) if it can be; any other
     // step must be free to place track on. Returns why not when one isn't.
-    private static @Nullable Refused addRun(LevelReader level, BlockPos from, Dir8 dir, int first, int last, List<NewBlock> blocks) {
+    private static @Nullable Refused addRun(LevelReader level, BlockPos from, Dir8 dir, int first, int last, List<NewBlock> blocks,
+            @Nullable BlockState paving) {
         TrackShape shape = TrackShape.of(dir);
         for (int k = first; k <= last; k++) {
             BlockPos pos = TrackNodes.step(from, dir, k);
@@ -162,7 +171,7 @@ public final class TrackPlacement {
                 continue;
             }
             boolean track = TrackNodes.shapeAt(level, pos) != null;
-            if (track ? !canCross(level, pos) : !canPlace(level, pos)) {
+            if (track ? !canCross(level, pos) : !canPlace(level, pos, paving)) {
                 return new Refused(new Invalid(Reason.OBSTRUCTED), pos);
             }
             blocks.add(new NewBlock(pos, shape));
@@ -200,9 +209,23 @@ public final class TrackPlacement {
         return state.canBeReplaced() || state.is(ModBlocks.TRACK.get());
     }
 
-    // Whether a new track block could go at pos: the block there is replaceable and the one below is sturdy.
-    public static boolean canPlace(LevelReader level, BlockPos pos) {
-        return level.getBlockState(pos).canBeReplaced() && ModBlocks.TRACK.get().defaultBlockState().canSurvive(level, pos);
+    // Whether a new track block could go at pos: the block there is replaceable and the one below is sturdy, or free for
+    // the paving to fill.
+    public static boolean canPlace(LevelReader level, BlockPos pos, @Nullable BlockState paving) {
+        return level.getBlockState(pos).canBeReplaced()
+                && (ModBlocks.TRACK.get().defaultBlockState().canSurvive(level, pos) || paving != null && TrackPaving.canPaveUnder(level, pos));
+    }
+
+    // What a build paves, or null when it isn't paving or there's nowhere free to.
+    private static TrackPaving.@Nullable Paving paving(LevelReader level, List<NewBlock> blocks, CurveFit.@Nullable Curve curve,
+            @Nullable BlockState paving) {
+        if (paving == null) {
+            return null;
+        }
+        Set<BlockPos> track = new HashSet<>();
+        blocks.forEach(block -> track.add(block.pos()));
+        List<BlockPos> positions = TrackPaving.footprint(level, blocks, curve, track);
+        return positions.isEmpty() ? null : new TrackPaving.Paving(paving, positions);
     }
 
     private static boolean containsPos(List<NewBlock> blocks, BlockPos pos) {
@@ -224,7 +247,8 @@ public final class TrackPlacement {
                 || player.position().distanceTo(TrackNodes.toVec3(TrackNodes.anchor(target))) > reach) {
             plan = new Refused(new Invalid(Reason.TOO_LONG, TrackNodes.anchor(start).distanceTo(TrackNodes.anchor(target)), limits.maxLength()), null);
         } else {
-            plan = plan(level, start, startDir, target, targetDir, size, limits, TrackSettings.blocksPerTrack());
+            plan = plan(level, start, startDir, target, targetDir, size, limits, TrackSettings.blocksPerTrack(),
+                    TrackPaving.from(player.getOffhandItem()));
             if (plan instanceof Build build) {
                 plan = build(level, player, build);
             }
@@ -240,8 +264,16 @@ public final class TrackPlacement {
     // short of track.
     public static Plan build(ServerLevel level, @Nullable Player payer, Build build) {
         boolean pays = payer != null && !payer.isCreative();
-        if (pays && countTrack(payer.getInventory()) < build.items()) {
-            return new Refused(new Invalid(Reason.ITEMS, build.items(), 0), null, build.fit() instanceof CurveFit.Curve curve ? curve : null);
+        Refused unpaid = payer == null ? null : payment(payer, build);
+        if (unpaid != null) {
+            return unpaid;
+        }
+        // The paving first, so new track has its floor.
+        TrackPaving.Paving paving = build.paving();
+        if (paving != null) {
+            for (BlockPos pos : paving.positions()) {
+                level.setBlock(pos, paving.state(), Block.UPDATE_ALL);
+            }
         }
         Block track = ModBlocks.TRACK.get();
         for (NewBlock block : build.blocks()) {
@@ -257,9 +289,29 @@ public final class TrackPlacement {
         }
         if (pays) {
             takeTrack(payer.getInventory(), build.items());
+            if (paving != null) {
+                TrackPaving.take(payer.getInventory(), paving.item(), paving.positions().size());
+            }
         }
         playSounds(level, build, track);
         return build;
+    }
+
+    // Why the player can't pay for a build (not enough track, or not enough of the paving block), or null when they can
+    // (always in creative mode).
+    public static @Nullable Refused payment(Player payer, Build build) {
+        if (payer.isCreative()) {
+            return null;
+        }
+        CurveFit.Curve curve = build.fit() instanceof CurveFit.Curve c ? c : null;
+        if (countTrack(payer.getInventory()) < build.items()) {
+            return new Refused(new Invalid(Reason.ITEMS, build.items(), 0), null, curve);
+        }
+        TrackPaving.Paving paving = build.paving();
+        if (paving != null && TrackPaving.count(payer.getInventory(), paving.item()) < paving.positions().size()) {
+            return new Refused(new Invalid(Reason.PAVING, paving.positions().size(), 0), null, curve);
+        }
+        return null;
     }
 
     private static void connect(ServerLevel level, BlockPos pos, TrackConnection connection) {

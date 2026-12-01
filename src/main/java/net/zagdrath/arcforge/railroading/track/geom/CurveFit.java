@@ -92,7 +92,8 @@ public final class CurveFit {
         OBSTRUCTED("obstructed"),
         CONNECTED("connected"),
         CROSSING("crossing"),
-        ITEMS("items");
+        ITEMS("items"),
+        PAVING("paving");
 
         private final String key;
 

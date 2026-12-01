@@ -84,6 +84,9 @@ public final class RailroadingGameTests {
         TESTS.put("crossing_cross_line", CrossingGameTests::crossLine);
         TESTS.put("crossing_break", CrossingGameTests::breakCrossing);
         TESTS.put("crossing_no_curve", CrossingGameTests::noCurveOnCrossing);
+        TESTS.put("paving_gap", PavingGameTests::paveGap);
+        TESTS.put("paving_not_enough", PavingGameTests::notEnoughPaving);
+        TESTS.put("paving_under_curve", PavingGameTests::paveUnderCurve);
         TESTS.forEach((name, test) -> FUNCTIONS.register(name, () -> test));
     }
 

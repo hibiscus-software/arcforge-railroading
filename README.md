@@ -62,6 +62,13 @@ A curve can't be built when:
 | The same curve is already built | — |
 | You don't have enough Track | — |
 
+### Paving
+
+Hold a full block (stone, planks, concrete and the like) in your offhand while you build, and it's laid under the new
+track: across its full width, under its new blocks and under the curve, following the curve as it climbs. It only fills
+free space (air, water, plants), never replacing anything solid, and each block laid costs one from your inventory. As
+the paving is a floor, track can cross a gap it fills. The ghost shows where it goes, and the action bar how much.
+
 ### Cost and breaking
 
 A curve costs one Track per block of its length, rounded up. Each track block placed with it costs one more. Creative

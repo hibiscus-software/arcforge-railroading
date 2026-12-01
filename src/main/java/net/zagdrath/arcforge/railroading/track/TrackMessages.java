@@ -9,6 +9,7 @@ import java.util.Locale;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
 import net.zagdrath.arcforge.railroading.track.geom.CurveFit;
 import net.zagdrath.arcforge.railroading.track.geom.CurveFit.Invalid;
@@ -19,7 +20,7 @@ public final class TrackMessages {
 
     private TrackMessages() {}
 
-    public static Component message(String key, Object... args) {
+    public static MutableComponent message(String key, Object... args) {
         return Component.translatable(PREFIX + key, args);
     }
 
@@ -32,19 +33,26 @@ public final class TrackMessages {
             // Grades read as "1 in n".
             case TOO_STEEP -> message(key, number(1 / invalid.value()), number(1 / invalid.limit()));
             case OBSTRUCTED -> message(key, refused.at() == null ? "?" : position(refused.at()));
-            case ITEMS -> message(key, (int) invalid.value());
+            case ITEMS, PAVING -> message(key, (int) invalid.value());
             default -> message(key);
         };
     }
 
     // What a valid placement would build and cost.
-    // What a valid placement builds; for a curve, which size it is.
+    // What a valid placement builds (for a curve, which size it is), and what it paves.
     public static Component build(TrackPlacement.Build build, CurveFit.Size size) {
+        MutableComponent message;
         if (build.fit() instanceof CurveFit.Curve curve) {
             String radius = Double.isInfinite(curve.radius()) ? "-" : number(curve.radius());
-            return message(size == CurveFit.Size.WIDE ? "curve_wide" : "curve", radius, number(curve.path().length()), build.items());
+            message = message(size == CurveFit.Size.WIDE ? "curve_wide" : "curve", radius, number(curve.path().length()), build.items());
+        } else {
+            message = message("straight", build.blocks().size(), build.items());
         }
-        return message("straight", build.blocks().size(), build.items());
+        TrackPaving.Paving paving = build.paving();
+        if (paving != null) {
+            message.append(message("paved", paving.positions().size(), paving.state().getBlock().getName()));
+        }
+        return message;
     }
 
     private static String number(double value) {

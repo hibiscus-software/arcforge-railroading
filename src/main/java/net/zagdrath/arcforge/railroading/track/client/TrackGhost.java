@@ -39,6 +39,7 @@ import net.zagdrath.arcforge.railroading.track.TrackConnection;
 import net.zagdrath.arcforge.railroading.track.TrackItem;
 import net.zagdrath.arcforge.railroading.track.TrackMessages;
 import net.zagdrath.arcforge.railroading.track.TrackNodes;
+import net.zagdrath.arcforge.railroading.track.TrackPaving;
 import net.zagdrath.arcforge.railroading.track.TrackPlacement;
 import net.zagdrath.arcforge.railroading.track.TrackSelection;
 import net.zagdrath.arcforge.railroading.track.TrackSettings;
@@ -54,6 +55,7 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // the world changed. Using the item sends exactly what the ghost shows. The curve is the tightest the limits allow, with
 // straight track filling the rest; holding sprint shows the widest instead (CurveFit.Size). Aiming at the ground, a
 // grid of the blocks around the aim shows which would be valid ends too, green or red, as Create's placement hints do.
+// A paving block in the offhand (TrackPaving) shows as see-through boxes where it would be laid.
 public final class TrackGhost {
     private static final int VALID = 0x6CFF8A;
     private static final int INVALID = 0xFF6464;
@@ -67,10 +69,13 @@ public final class TrackGhost {
     private static final int HINT_RADIUS = 2;
     private static final float HINT_INSET = 1 / 16F;
     private static final int HINT_ALPHA = Math.round(0.3F * 255);
+    private static final int PAVING = 0xFFFFFF;
+    private static final int PAVING_ALPHA = Math.round(0.2F * 255);
 
     // What the current aim builds, meshed from the start node's block corner, and the hint grid around it.
     private record Shown(TrackSelection selection, TrackTargeting.Target target, CurveFit.Size size, TrackPlacement.Plan plan, boolean valid,
-            List<TrackMesher.Mesh> meshes, @Nullable BlockPos obstruction, Component message, Hints hints, long plannedAt) {}
+            List<TrackMesher.Mesh> meshes, @Nullable BlockPos obstruction, Component message, Hints hints, List<BlockPos> paving,
+            long plannedAt) {}
 
     // The blocks around a ground aim that would be valid ends, and those that wouldn't, arriving the same way.
     private record Hints(List<BlockPos> valid, List<BlockPos> invalid) {
@@ -146,10 +151,12 @@ public final class TrackGhost {
     // so does the ghost, to go red before they click.
     private static TrackPlacement.Plan planTo(Level level, LocalPlayer player, TrackSelection selection, BlockPos pos, Dir8 dir, CurveFit.Size size) {
         TrackPlacement.Plan plan = TrackPlacement.plan(level, selection.pos(), selection.dir(), pos, dir, size, TrackSettings.limits(),
-                TrackSettings.blocksPerTrack());
-        if (plan instanceof TrackPlacement.Build build && !player.isCreative() && TrackPlacement.countTrack(player.getInventory()) < build.items()) {
-            plan = new TrackPlacement.Refused(new CurveFit.Invalid(CurveFit.Reason.ITEMS, build.items(), 0), null,
-                    build.fit() instanceof CurveFit.Curve curve ? curve : null);
+                TrackSettings.blocksPerTrack(), TrackPaving.from(player.getOffhandItem()));
+        if (plan instanceof TrackPlacement.Build build) {
+            TrackPlacement.Refused unpaid = TrackPlacement.payment(player, build);
+            if (unpaid != null) {
+                return unpaid;
+            }
         }
         return plan;
     }
@@ -186,19 +193,21 @@ public final class TrackGhost {
                     meshes.add(TrackMesher.mesh(TrackRenderGeometry.connection(connection), origin));
                 }
                 build.blocks().forEach(block -> meshes.add(TrackMesher.mesh(TrackRenderGeometry.block(block.pos(), block.shape()), origin)));
-                yield new Shown(selection, target, size, plan, true, meshes, null, TrackMessages.build(build, size), hints, time);
+                List<BlockPos> paving = build.paving() == null ? List.of() : build.paving().positions();
+                yield new Shown(selection, target, size, plan, true, meshes, null, TrackMessages.build(build, size), hints, paving, time);
             }
             case TrackPlacement.Refused refused -> {
                 if (refused.curve() != null) {
                     meshes.add(TrackMesher.mesh(TrackMesher.Spec.whole(refused.curve().path()), origin));
                 }
-                yield new Shown(selection, target, size, plan, false, meshes, refused.at(), TrackMessages.refused(refused), hints, time);
+                yield new Shown(selection, target, size, plan, false, meshes, refused.at(), TrackMessages.refused(refused), hints, List.of(),
+                        time);
             }
         };
     }
 
     private static void draw(SubmitCustomGeometryEvent event, Shown current) {
-        if (current.meshes().isEmpty() && current.obstruction() == null && current.hints().isEmpty()) {
+        if (current.meshes().isEmpty() && current.obstruction() == null && current.hints().isEmpty() && current.paving().isEmpty()) {
             return;
         }
         SubmitNodeCollector collector = event.getSubmitNodeCollector();
@@ -206,6 +215,9 @@ public final class TrackGhost {
         Vec3 camera = event.getLevelRenderState().cameraRenderState.pos;
         if (!current.hints().isEmpty()) {
             drawHints(collector, poseStack, camera, current.hints());
+        }
+        if (!current.paving().isEmpty()) {
+            drawPaving(collector, poseStack, camera, current.paving());
         }
         int color = ALPHA << 24 | (current.valid() ? VALID : INVALID);
         if (!current.meshes().isEmpty()) {
@@ -251,6 +263,34 @@ public final class TrackGhost {
             }
         });
         poseStack.popPose();
+    }
+
+    // A see-through box in each block the paving would fill.
+    private static void drawPaving(SubmitNodeCollector collector, PoseStack poseStack, Vec3 camera, List<BlockPos> paving) {
+        BlockPos origin = paving.getFirst();
+        int color = PAVING_ALPHA << 24 | PAVING;
+        poseStack.pushPose();
+        poseStack.translate(origin.getX() - camera.x, origin.getY() - camera.y, origin.getZ() - camera.z);
+        collector.submitCustomGeometry(poseStack, RenderTypes.debugQuads(), (pose, buffer) -> {
+            for (BlockPos pos : paving) {
+                BlockPos o = pos.subtract(origin);
+                float x0 = o.getX() + 0.02F, y0 = o.getY() + 0.02F, z0 = o.getZ() + 0.02F;
+                float x1 = o.getX() + 0.98F, y1 = o.getY() + 0.98F, z1 = o.getZ() + 0.98F;
+                quad(pose, buffer, color, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0);
+                quad(pose, buffer, color, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);
+                quad(pose, buffer, color, x0, y0, z0, x0, y1, z0, x1, y1, z0, x1, y0, z0);
+                quad(pose, buffer, color, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1);
+                quad(pose, buffer, color, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0);
+                quad(pose, buffer, color, x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1);
+            }
+        });
+        poseStack.popPose();
+    }
+
+    private static void quad(PoseStack.Pose pose, VertexConsumer buffer, int color, float... v) {
+        for (int i = 0; i < 12; i += 3) {
+            buffer.addVertex(pose, v[i], v[i + 1], v[i + 2]).setColor(color);
+        }
     }
 
     private static void tile(PoseStack.Pose pose, VertexConsumer buffer, BlockPos offset, int color) {
