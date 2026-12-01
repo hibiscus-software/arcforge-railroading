@@ -111,7 +111,9 @@ public final class TrackTurnouts {
         // Left to right as seen leaving the toe: by which side of the line along dir, and how far, each ends up.
         Vec3d right = new Vec3d(dir.unit().z(), 0, -dir.unit().x());
         routes.sort(Comparator.comparingDouble(route -> route.path().positionAt(route.path().length()).subtract(toe).dot(right)));
-        double limit = routes.stream().mapToDouble(route -> route.path().length()).min().orElse(0);
+        // A turnout takes at most half of each curve: the other half may be a turnout's at its far end (a crossover
+        // between two lines close together, where the routes never get 3 blocks apart before the next line).
+        double limit = routes.stream().mapToDouble(route -> route.straight() ? route.path().length() : route.path().length() / 2).min().orElse(0);
         double length = limit;
         for (double s = 0; s <= limit; s += STEP) {
             boolean apart = true;
