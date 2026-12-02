@@ -164,6 +164,15 @@ the coupler at the end of the locomotive you're looking towards; on foot, the co
 One that's coupled lets go, and the train parts there; one that's free couples to stock standing against it (within
 half a block). Stock left without a locomotive stands with its brakes on.
 
+### Throwing switches from the cab
+
+The **Throw Switch Ahead** key (X unless you change it in Controls) throws the next switch ahead of the train you're
+driving, as its stand would, to its next route, and the line above the hotbar says how far off it is and which way it's
+set now. Ahead is the way the train is moving; standing, the way the reverser is set; and in neutral, the way you're
+looking. It's the next switch the train's leading wheel will come to as a choice of routes, within 128 blocks along the
+track, with any switches before it followed as they're set: not one the train is standing over, and not one it will
+run through from one of its branches. The switch needn't have a stand.
+
 ### Taking it off
 
 Hit it a few times, as you would a minecart, and it drops as its item. In creative mode one hit removes it. Middle-click

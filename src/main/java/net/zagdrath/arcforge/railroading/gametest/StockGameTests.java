@@ -56,6 +56,7 @@ import net.zagdrath.arcforge.railroading.track.TrackConnection;
 import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.TrackPlacement;
 import net.zagdrath.arcforge.railroading.track.TrackShape;
+import net.zagdrath.arcforge.railroading.track.TrackTurnouts;
 import net.zagdrath.arcforge.railroading.track.geom.CurveFit;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
@@ -611,6 +612,93 @@ final class StockGameTests {
         locomotive.drive(LEFT);
         helper.assertValueEqual(vehicle.reverser(), -1, Component.literal("left twice puts the reverser in reverse"));
         player.stopRiding();
+        done(helper, vehicle);
+    }
+
+    // The switch key: from the cab of a locomotive standing on a line short of a turnout, it throws that turnout, the
+    // next switch ahead of the train's leading wheel, and the driver is told which way it's set and how far off it is.
+    // Ahead is the way the reverser is set, or in neutral the way the driver looks: behind this one there's no switch.
+    // Driven on, the locomotive takes the curve the switch was thrown for.
+    static void throwsSwitch(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        // A line south from (8, 2, 0) to (8, 2, 32), and a curve leaving it at (8, 2, 20), turning east to (16, 2, 28).
+        for (int x = 0; x <= 18; x++) {
+            for (int z = 0; z <= 34; z++) {
+                helper.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+            }
+        }
+        BlockPos node = new BlockPos(8, 2, 20);
+        for (int z = 0; z <= 20; z++) {
+            BlockPos pos = new BlockPos(8, 2, z);
+            helper.setBlock(pos, ModBlocks.TRACK.get().stateFor(level, helper.absolutePos(pos), TrackShape.NORTH_SOUTH));
+        }
+        TrackConnection curve = null;
+        for (BlockPos[] to : new BlockPos[][] {{new BlockPos(8, 2, 32)}, {new BlockPos(16, 2, 28)}}) {
+            boolean turns = to[0].getX() != 8;
+            TrackPlacement.Plan plan = TrackPlacement.plan(level, helper.absolutePos(node), Dir8.SOUTH, helper.absolutePos(to[0]),
+                    turns ? Dir8.EAST : Dir8.SOUTH, CurveFit.Size.WIDE, CurveFit.Limits.DEFAULT, 1.0);
+            helper.assertTrue(plan instanceof TrackPlacement.Build, Component.literal("expected a build to " + to[0] + ", got " + plan));
+            TrackPlacement.build(level, null, (TrackPlacement.Build) plan);
+            curve = turns ? ((TrackPlacement.Build) plan).connection() : curve;
+        }
+        TrackGraphs.flush(level);
+        TrackGraph graph = TrackGraph.get(level);
+        Trains trains = Trains.get(level);
+
+        Vehicle vehicle = place(helper, new BlockPos(8, 2, 8), new Vec3d(0, 0, 1));
+        Train train = vehicle.train();
+        TrackPosition lead = train.leading(graph, true), tail = train.leading(graph, false);
+        helper.assertTrue(lead != null && tail != null, Component.literal("the train's leading wheels are on the track"));
+        // Its front wheel is 105.5 px ahead of its middle, the turnout's node 12 blocks ahead of that.
+        TrackTurnouts.Ahead ahead = TrackTurnouts.ahead(level, lead, 128);
+        helper.assertTrue(ahead != null && ahead.turnout().node().equals(helper.absolutePos(node)) && ahead.turnout().dir() == Dir8.SOUTH,
+                Component.literal("the turnout is the switch ahead, got " + ahead));
+        helper.assertTrue(Math.abs(ahead.distance() - (12 - 105.5 / 16)) < 1e-6, Component.literal("how far ahead it is, got " + ahead.distance()));
+        helper.assertTrue(TrackTurnouts.ahead(level, lead, 4) == null, Component.literal("out of reach, it isn't found"));
+        helper.assertTrue(TrackTurnouts.ahead(level, tail, 128) == null, Component.literal("there's no switch behind"));
+
+        LocomotiveEntity locomotive = (LocomotiveEntity) entity(helper, vehicle);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        helper.assertTrue(locomotive.getParts()[6].interact(player, InteractionHand.MAIN_HAND, Vec3.ZERO).consumesAction() && player.getVehicle() == locomotive,
+                Component.literal("using it gets the player in"));
+        helper.assertTrue(TrackTurnouts.at(level, helper.absolutePos(node), Dir8.SOUTH).set().straight(), Component.literal("set straight to start with"));
+        // In neutral it's the way the driver looks, which is south, as the locomotive faces.
+        player.setYRot(0);
+        player.setXRot(0);
+        locomotive.throwSwitch(player);
+        TrackTurnouts.Turnout thrown = TrackTurnouts.at(level, helper.absolutePos(node), Dir8.SOUTH);
+        helper.assertValueEqual(thrown.set().curve(), curve, Component.literal("the switch is thrown for the curve"));
+        helper.assertValueEqual(LocomotiveEntity.SWITCH_ROUTES.get(locomotive.noticeCode() - LocomotiveEntity.NOTICE_SWITCH), thrown.name(thrown.set()),
+                Component.literal("the driver is told which way it's set"));
+        helper.assertValueEqual(locomotive.noticeDistance(), 5, Component.literal("and how far ahead it is, in blocks"));
+        TrackGraph.Route route = graph.route(helper.absolutePos(node), Dir8.SOUTH);
+        helper.assertTrue(route != null && route.far().equals(curve.other(helper.absolutePos(node))), Component.literal("the graph's switch takes the curve"));
+
+        // In reverse, ahead is behind it, where there's no switch: nothing is thrown.
+        vehicle.setControls(0, -1, Vehicle.NOTCHES);
+        int before = locomotive.notice();
+        locomotive.throwSwitch(player);
+        helper.assertTrue(locomotive.noticeCode() == LocomotiveEntity.NOTICE_NO_SWITCH && locomotive.notice() != before,
+                Component.literal("in reverse there's no switch ahead, got " + locomotive.noticeCode()));
+        helper.assertValueEqual(TrackTurnouts.at(level, helper.absolutePos(node), Dir8.SOUTH).set().curve(), curve, Component.literal("and the switch stays"));
+
+        // Forward again, another press throws it back; and one more for the curve, which the locomotive then takes.
+        vehicle.setControls(0, 1, Vehicle.NOTCHES);
+        locomotive.throwSwitch(player);
+        helper.assertTrue(TrackTurnouts.at(level, helper.absolutePos(node), Dir8.SOUTH).set().straight() && locomotive.noticeCode() == LocomotiveEntity.NOTICE_SWITCH,
+                Component.literal("thrown back, it's set straight on"));
+        locomotive.throwSwitch(player);
+        player.stopRiding();
+        vehicle.setControls(2, 1, 0);
+        Vec3d corner = TrackNodes.toVec3d(Vec3.atLowerCornerOf(helper.absolutePos(BlockPos.ZERO)));
+        for (int tick = 0; tick < 600 && vehicle.pose().origin().x() - corner.x() < 11; tick++) {
+            trains.tick(level);
+        }
+        helper.assertTrue(vehicle.pose().origin().x() - corner.x() >= 11, Component.literal("driven on, it takes the curve, to "
+                + vehicle.pose().origin().subtract(corner)));
+        // Past it, the turnout is behind the leading wheel: no switch ahead on the curve's far side.
+        helper.assertTrue(TrackTurnouts.ahead(level, vehicle.train().leading(graph, true), 128) == null, Component.literal("past it, there's none ahead"));
+        vehicle.setControls(0, 1, Vehicle.NOTCHES);
         done(helper, vehicle);
     }
 

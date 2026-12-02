@@ -15,20 +15,21 @@ import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
 import net.zagdrath.arcforge.railroading.stock.LocomotiveEntity;
+import net.zagdrath.arcforge.railroading.track.TrackMessages;
 
 // What a driver sees of their locomotive: a line above the hotbar with the throttle's notch, the reverser, the brake's
-// notch and the speed, on a strip of the chat's own see-through black. For a couple of seconds after the coupler is
-// worked it says what the coupler did instead.
+// notch and the speed, on a strip of the chat's own see-through black. For a couple of seconds after the couple key or
+// the switch key is pressed it says what that did instead.
 public final class StockHud {
     private static final String PREFIX = "message." + ArcforgeRailroading.MODID + ".stock.";
     // The line's top, above the bottom of the screen: clear of the hotbar, the bars over it, and the action bar's text.
     private static final int FROM_BOTTOM = 88;
     // The strip's margin round the text, across and up and down.
     private static final int PAD_X = 5, PAD_Y = 3;
-    // How long what the coupler did is shown, in ticks.
+    // How long what a key did is shown, in ticks.
     private static final int NOTICE_TICKS = 40;
 
-    // The locomotive being driven, the coupler notice last seen from it, and when a new one stops being shown.
+    // The locomotive being driven, the notice last seen from it, and when a new one stops being shown.
     private static int driven = -1, noticeSeen;
     private static long noticeUntil;
 
@@ -45,9 +46,9 @@ public final class StockHud {
             return;
         }
         long time = locomotive.level().getGameTime();
-        int notice = locomotive.couplerNotice();
+        int notice = locomotive.notice();
         if (driven != locomotive.getId()) {
-            // Just got in: what its coupler did before is old news.
+            // Just got in: what its keys did before is old news.
             driven = locomotive.getId();
             noticeUntil = 0;
         } else if (notice != noticeSeen) {
@@ -55,11 +56,18 @@ public final class StockHud {
         }
         noticeSeen = notice;
 
-        Component text = time < noticeUntil ? Component.translatable(PREFIX + switch (notice & 3) {
-            case 1 -> "coupled";
-            case 2 -> "uncoupled";
-            default -> "nothing_to_couple";
-        }) : Component.translatable(PREFIX + "controls", locomotive.throttle(),
+        int code = locomotive.noticeCode();
+        Component text = time >= noticeUntil ? null : code >= LocomotiveEntity.NOTICE_SWITCH
+                ? Component.translatable(PREFIX + "switch", locomotive.noticeDistance(), TrackMessages.message("route."
+                        + LocomotiveEntity.SWITCH_ROUTES.get(Math.min(code - LocomotiveEntity.NOTICE_SWITCH, LocomotiveEntity.SWITCH_ROUTES.size() - 1))))
+                : Component.translatable(PREFIX + switch (code) {
+                    case LocomotiveEntity.NOTICE_COUPLED -> "coupled";
+                    case LocomotiveEntity.NOTICE_UNCOUPLED -> "uncoupled";
+                    case LocomotiveEntity.NOTICE_NO_SWITCH -> "no_switch";
+                    case LocomotiveEntity.NOTICE_SWITCH_REFUSED -> "switch_refused";
+                    default -> "nothing_to_couple";
+                });
+        text = text != null ? text : Component.translatable(PREFIX + "controls", locomotive.throttle(),
                 Component.translatable(PREFIX + (locomotive.reverser() > 0 ? "forward" : locomotive.reverser() < 0 ? "reverse" : "neutral")),
                 locomotive.brake(), locomotive.speedKmh());
         Font font = minecraft.font;

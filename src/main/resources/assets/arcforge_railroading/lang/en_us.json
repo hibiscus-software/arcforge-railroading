@@ -64,7 +64,11 @@
   "message.arcforge_railroading.stock.coupled": "Coupled",
   "message.arcforge_railroading.stock.uncoupled": "Uncoupled",
   "message.arcforge_railroading.stock.nothing_to_couple": "Nothing to couple to at that end",
+  "message.arcforge_railroading.stock.switch": "Switch %s blocks ahead set for %s",
+  "message.arcforge_railroading.stock.no_switch": "No switch ahead",
+  "message.arcforge_railroading.stock.switch_refused": "You can't throw the switch ahead",
   "key.arcforge_railroading.couple": "Couple / Uncouple",
+  "key.arcforge_railroading.throw_switch": "Throw Switch Ahead",
   "subtitles.arcforge_railroading.stock.couple": "Couplers close",
   "subtitles.arcforge_railroading.stock.uncouple": "Coupler lets go"
 }

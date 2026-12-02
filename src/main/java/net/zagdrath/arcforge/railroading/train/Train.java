@@ -109,6 +109,16 @@ public final class Train {
         return front != vehicle.flipped() ? index > 0 : index >= 0 && index < vehicles.size() - 1;
     }
 
+    // Where its leading wheel is going forward, or going back, facing that way. Null when the graph doesn't have the
+    // track it's on.
+    public @Nullable TrackPosition leading(TrackGraph graph, boolean forward) {
+        Vehicle vehicle = forward ? vehicles.getFirst() : vehicles.getLast();
+        List<TrackPosition> axles = vehicle.pose().axles();
+        // Its own front axle leads when its front is that way, and faces that way already; otherwise its rear one, which
+        // faces the other.
+        return vehicle.flipped() != forward ? axles.getFirst() : graph.turned(axles.getLast());
+    }
+
     // One tick: the speed changes, and the train rolls. Says whether anything did change. A train with stock no data
     // pack has stays where it is.
     public boolean tick(HolderLookup.Provider registries, TrackGraph graph, Trains trains) {

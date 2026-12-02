@@ -5,11 +5,16 @@
 
 package net.zagdrath.arcforge.railroading.stock;
 
+import java.util.List;
+
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
@@ -20,7 +25,11 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.zagdrath.arcforge.railroading.track.TrackTurnouts;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
+import net.zagdrath.arcforge.railroading.track.graph.TrackGraph;
+import net.zagdrath.arcforge.railroading.track.graph.TrackPosition;
+import net.zagdrath.arcforge.railroading.train.Train;
 import net.zagdrath.arcforge.railroading.train.Trains;
 import net.zagdrath.arcforge.railroading.train.Vehicle;
 
@@ -32,16 +41,26 @@ import net.zagdrath.arcforge.railroading.train.Vehicle;
 // The controls stay as they're left when the driver gets out (sneak).
 //
 // The couple key works the coupler at the end of the locomotive the driver is looking towards: it couples to stock
-// standing against that end, or lets go of what's coupled there.
+// standing against that end, or lets go of what's coupled there. The switch key throws the next switch ahead of the
+// train.
 public class LocomotiveEntity extends StockEntity {
     // How many ticks a held key takes to move its handle another notch.
     private static final int REPEAT = 4;
     // What a driver's client shows them (StockHud): the controls, packed as the throttle's notch, then the reverser, then
-    // the brake's notch, four bits each; the train's speed in km/h; and what the coupler last did, which changes each time
-    // it's worked (the low two bits say what: 1 coupled, 2 let go, 3 nothing there).
+    // the brake's notch, four bits each; the train's speed in km/h; and what the couple or switch key last did, which
+    // changes each time one is pressed (see notice).
     private static final EntityDataAccessor<Integer> DATA_CONTROLS = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> DATA_SPEED = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.INT);
-    private static final EntityDataAccessor<Integer> DATA_COUPLER = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> DATA_NOTICE = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.INT);
+
+    // What a notice says: the coupler coupled, let go, or had nothing to couple to; there's no switch ahead, or the
+    // driver may not throw it; and from NOTICE_SWITCH on, a switch thrown, to the route that many along SWITCH_ROUTES.
+    public static final int NOTICE_COUPLED = 1, NOTICE_UNCOUPLED = 2, NOTICE_NOTHING_TO_COUPLE = 3, NOTICE_NO_SWITCH = 4, NOTICE_SWITCH_REFUSED = 5,
+            NOTICE_SWITCH = 8;
+    // A turnout's routes, as TrackTurnouts names them.
+    public static final List<String> SWITCH_ROUTES = List.of("straight", "left", "middle", "right");
+    // How far ahead of the train along the track the switch key reaches, in blocks.
+    private static final double SWITCH_REACH = 128;
 
     // Server side, of the driver's keys: how long forward or back has been held, and whether left or right was down.
     private int held;
@@ -56,7 +75,7 @@ public class LocomotiveEntity extends StockEntity {
         super.defineSynchedData(entityData);
         entityData.define(DATA_CONTROLS, 0);
         entityData.define(DATA_SPEED, 0);
-        entityData.define(DATA_COUPLER, 0);
+        entityData.define(DATA_NOTICE, 0);
     }
 
     // The controls and the speed, as a client has them from the server.
@@ -76,10 +95,26 @@ public class LocomotiveEntity extends StockEntity {
         return entityData.get(DATA_SPEED);
     }
 
-    // What the coupler last did: a number that changes each time it's worked, whose low two bits are 1 for coupled, 2
-    // for let go and 3 for nothing there to couple to. 0 before it's ever worked.
-    public int couplerNotice() {
-        return entityData.get(DATA_COUPLER);
+    // What the couple or switch key last did: a number that changes each time one is pressed, 0 before either ever was.
+    // Its low four bits say what (noticeCode), the next eight how far ahead the switch was (noticeDistance).
+    public int notice() {
+        return entityData.get(DATA_NOTICE);
+    }
+
+    // What the last notice says: one of the NOTICE_ numbers, or for a switch thrown, NOTICE_SWITCH and on from it, by the
+    // route it's now set for (straight on, the left, the middle, the right).
+    public int noticeCode() {
+        return notice() & 15;
+    }
+
+    // How far ahead of the train the switch last thrown was, in blocks along the track.
+    public int noticeDistance() {
+        return notice() >> 4 & 255;
+    }
+
+    // Tells the driver's client what a key did.
+    private void notice(int code, int distance) {
+        entityData.set(DATA_NOTICE, (notice() >>> 12) + 1 << 12 | Math.clamp(distance, 0, 255) << 4 | code);
     }
 
     // Used with an empty seat, it's got into.
@@ -192,11 +227,49 @@ public class LocomotiveEntity extends StockEntity {
         Vec3 look = driver.getLookAngle();
         Vec3d forward = vehicle.pose().forward();
         boolean front = look.x * forward.x() + look.z * forward.z() >= 0;
-        int did = switch (Trains.get(level).work(level, vehicle, front)) {
-            case COUPLED -> 1;
-            case UNCOUPLED -> 2;
-            case NOTHING -> 3;
-        };
-        entityData.set(DATA_COUPLER, (entityData.get(DATA_COUPLER) >> 2) + 1 << 2 | did);
+        notice(switch (Trains.get(level).work(level, vehicle, front)) {
+            case COUPLED -> NOTICE_COUPLED;
+            case UNCOUPLED -> NOTICE_UNCOUPLED;
+            case NOTHING -> NOTICE_NOTHING_TO_COUPLE;
+        }, 0);
+    }
+
+    // The driver pressed the switch key: the next switch ahead of the train is thrown to its next route, as its stand
+    // would throw it (it needn't have one), and their client is told which way it's set now. Ahead is the way the train
+    // is going; standing, the way the reverser is set; and with that in neutral, the way the driver is looking. It's the
+    // train's leading wheel the switch is ahead of, so not one the train is standing over. A driver who couldn't throw
+    // the switch at its stand (the world's spawn protection, adventure mode) can't from here either.
+    public void throwSwitch(Player driver) {
+        Vehicle vehicle = vehicle();
+        if (vehicle == null || !(level() instanceof ServerLevel level)) {
+            return;
+        }
+        Train train = vehicle.train();
+        // Along the train: its own front is the train's unless it's flipped.
+        int own = vehicle.flipped() ? -1 : 1;
+        double way = train.speed();
+        if (way == 0) {
+            way = vehicle.reverser() * own;
+        }
+        if (way == 0) {
+            Vec3 look = driver.getLookAngle();
+            Vec3d forward = vehicle.pose().forward();
+            way = look.x * forward.x() + look.z * forward.z() >= 0 ? own : -own;
+        }
+        TrackPosition from = train.leading(TrackGraph.get(level), way > 0);
+        TrackTurnouts.Ahead ahead = from == null ? null : TrackTurnouts.ahead(level, from, SWITCH_REACH);
+        if (ahead == null) {
+            notice(NOTICE_NO_SWITCH, 0);
+            return;
+        }
+        TrackTurnouts.Turnout turnout = ahead.turnout();
+        String set = driver.mayBuild() && level.mayInteract(driver, turnout.node()) ? TrackTurnouts.flip(level, turnout) : null;
+        if (set == null) {
+            notice(NOTICE_SWITCH_REFUSED, 0);
+            return;
+        }
+        BlockPos heard = turnout.stand() != null ? turnout.stand() : turnout.node();
+        level.playSound(null, heard, SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.BLOCKS, 0.7F, 0.7F);
+        notice(NOTICE_SWITCH + SWITCH_ROUTES.indexOf(set), (int) Math.round(ahead.distance()));
     }
 }

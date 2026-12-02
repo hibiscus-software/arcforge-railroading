@@ -24,6 +24,7 @@ import net.zagdrath.arcforge.railroading.track.geom.StraightPath;
 import net.zagdrath.arcforge.railroading.track.geom.TrackPath;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 import net.zagdrath.arcforge.railroading.track.graph.TrackGraph;
+import net.zagdrath.arcforge.railroading.track.graph.TrackPosition;
 
 // Turnouts: a node end where the track splits two or more ways (the straight line carrying on and curves leaving it, or
 // only curves: a wye). From its toe, the edge of the node's block, to where every route is far enough from the next to
@@ -38,6 +39,8 @@ public final class TrackTurnouts {
     private static final double RAIL_OFFSET = 17 / 16.0, FROG_CLEARANCE = 1.6;
     // How far back along a line a block looks for a turnout covering it, in blocks.
     private static final int MAX_BLOCKS = 32;
+    // The most edges of the track followed looking for a turnout ahead.
+    private static final int MAX_LEGS = 256;
     // A rail's offset from its track's centre line, and how far a diamond's guard rails run past its corners, in blocks
     // (TurnoutMesher); and the most blocks a diamond takes in each way along a line.
     private static final double GAUGE = 17 / 16.0;
@@ -199,6 +202,41 @@ public final class TrackTurnouts {
         node.setSwitch(node.endFacing(turnout.dir()), TrackBlockEntity.SwitchSet.of(to.curve(), turnout.node()));
         TrackGraph.get(level).setSwitchTo(turnout.node(), turnout.dir(), to.curve());
         return turnout.name(to);
+    }
+
+    // A turnout ahead of a place on the track, and how far along the track from there its node is, in blocks.
+    public record Ahead(Turnout turnout, double distance) {}
+
+    // The first turnout ahead of a position on the track, the way the position faces: the first node end the track
+    // comes to that splits, following it as the switches on the way are set. Turnouts met from one of their routes (a
+    // train runs through those whichever way they're set) aren't counted. Null when there's none within reach blocks,
+    // when the track ends or leaves the loaded world first, or when the position isn't on track.
+    public static @Nullable Ahead ahead(ServerLevel level, TrackPosition from, double reach) {
+        TrackGraph graph = TrackGraph.get(level);
+        TrackGraph.Route route = graph.locate(from);
+        if (route == null) {
+            return null;
+        }
+        double distance = route.path().length() - from.s();
+        for (int legs = 0; legs < MAX_LEGS && distance <= reach; legs++) {
+            BlockPos pos = route.far();
+            Dir8 dir = route.farDir().opposite();
+            if (graph.routes(pos, dir).size() > 1) {
+                if (!level.isLoaded(pos)) {
+                    return null;
+                }
+                Turnout turnout = at(level, pos, dir);
+                if (turnout != null) {
+                    return new Ahead(turnout, Math.max(0, distance));
+                }
+            }
+            route = graph.route(pos, dir);
+            if (route == null) {
+                return null;
+            }
+            distance += route.path().length();
+        }
+        return null;
     }
 
     // The turnout a click at pos is on, or null.
