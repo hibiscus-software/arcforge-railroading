@@ -1082,15 +1082,18 @@ final class StockGameTests {
         // up onto.
         StockCollision.Move stand = StockCollision.move(shut, new Vec3d(-8 * px, 51 * px, 85 * px), halfWidth, height, new Vec3d(1, -0.08, 0), true);
         helper.assertTrue(stand.blockedX() && near(stand.moved().x(), 8 * px - halfWidth) && near(stand.moved().y(), 0), Component.literal("the control stand is in the way, got " + stand));
-        // Its three handles, each a piece of the model on its own shaft, out of the stand's face towards the engineer:
-        // the brake above the throttle above the reverser.
+        // Its three handles, each a piece of the model on its own shaft, out of the face of the stand's front half
+        // towards the engineer: the brake above the throttle above the reverser.
         helper.assertTrue(cab.levers().size() == 3 && model.levers().size() == 3, Component.literal("the stand's three handles, got " + cab.levers()));
         double below = Double.NEGATIVE_INFINITY;
         for (StockDefinition.Control control : List.of(StockDefinition.Control.REVERSER, StockDefinition.Control.THROTTLE, StockDefinition.Control.BRAKE)) {
             StockDefinition.Lever lever = cab.lever(control).orElseThrow();
             StockCollision.Box handle = model.levers().get(cab.levers().indexOf(lever)).bounds();
-            helper.assertTrue(handle != null && near(handle.minX(), lever.pivotX() * px) && handle.maxX() > 13 * px && handle.maxX() < 18.5 * px
-                    && near((handle.minZ() + handle.maxZ()) / 2, lever.pivotZ() * px) && handle.minY() > below,
+            // The face it's on is turned a little to the engineer, and the handle stands square out of it: out across
+            // the cab and a little back.
+            helper.assertTrue(handle != null && handle.minX() <= lever.pivotX() * px && handle.minX() > (lever.pivotX() - 1) * px && handle.maxX() > 15 * px
+                    && handle.maxX() < 20 * px && handle.minZ() < lever.pivotZ() * px && handle.maxZ() > (lever.pivotZ() + 2) * px && handle.maxZ() < 86 * px
+                    && handle.minY() > below,
                     Component.literal("the " + lever.name() + "'s handle stands out of the face from its shaft, got " + handle));
             below = handle.maxY();
             helper.assertTrue(near(lever.angle(0), lever.from()) && near(lever.angle(1), lever.to()) && near(lever.angle(0.5), (lever.from() + lever.to()) / 2),

@@ -886,21 +886,21 @@ def build():
 
     # The control stand, an AAR one, its shape laid out as a block model: on the floor right of the cab's middle,
     # between it and the engineer's platform, its end a pixel off the front wall. It stands side on to the cab, its
-    # face looking across at the engineer, who sits beside its back end with the handles at their left hand. It's in
-    # two halves of one width. Along the face, a pedestal the stand's whole length. On it at the back end, by the
-    # engineer, the controller: the tall box the three handles are on. On it at the front end the wing: a lower box
-    # whose face is turned a little to the engineer, standing further out over the pedestal the nearer the front wall;
-    # and on that the gauge panel, set back a little from the wing's face and leaning back from there up to the
-    # controller's height, solid behind (its gauges still to come). And behind them all, against the pedestal's back, a
-    # box higher than the pedestal (and than a player steps up) that stands out a little past the controller's end.
+    # face looking across at the engineer, who sits beside its back end. It's in two halves of one width. Along the
+    # face, a pedestal the stand's whole length. On it at the back end, by the engineer, a tall box (its gauges still
+    # to come). On it at the front end the wing, the controller: a lower box whose face is turned a little to the
+    # engineer, standing further out over the pedestal the nearer the front wall, with the three handles on it, at the
+    # engineer's left hand as they sit; and on the wing the gauge panel, set back a little from its face and leaning
+    # back from there up to the tall box's height, solid behind. And behind them all, against the pedestal's back, a
+    # box higher than the pedestal (and than a player steps up) that stands out a little past the tall box's end.
     # Black, as most of them are.
     sx0, sx1, sz0, sz1 = STAND
-    deck, face, behind, split = y0 + 8.5, sx1, sx1 - 6, (sz0 + sz1) / 2     # the pedestal's top, the stand's face and its back, and where the controller starts
-    top, low = deck + 13, deck + 8                                      # the controller's top, and the wing's
-    out, shelf, lean = 3, 2, 2.5                                        # how far out the wing's face is at the front wall; how far back from it the panel's foot is, and its top from its foot
+    deck, face, behind, split = y0 + 8.5, sx1, sx1 - 6, (sz0 + sz1) / 2     # the pedestal's top, the stand's face and its back, and where the tall box starts
+    top, low = deck + 17, deck + 13                                     # the tall box's top, and the wing's
+    out, shelf, lean = 3, 2, 2                                          # how far out the wing's face is at the front wall; how far back from it the panel's foot is, and its top from its foot
     box("stand_pedestal", cab, "shade", behind, face, y0, deck, sz0, sz1)
-    box("stand_controller", cab, "shade", behind, face, deck, top, split, sz1)
-    prism("stand_front", cab, "shade", [(behind, sz0), (face + out, sz0), (face, split), (behind, split)], deck, low, axis="y")
+    box("stand_tall", cab, "shade", behind, face, deck, top, split, sz1)
+    prism("stand_controller", cab, "shade", [(behind, sz0), (face + out, sz0), (face, split), (behind, split)], deck, low, axis="y")
     box("stand_back", cab, "shade", sx0, behind, y0, deck + 5.5, sz0, sz1 + 1.5)
     box("stand_panel_foot", cab, "shade", sx0, behind, deck + 5.5, low, sz0, split)
     solid("stand_gauge_panel", cab, "shade", [
@@ -912,24 +912,42 @@ def build():
         [V(face - shelf, low, split), V(face - shelf - lean, top, split), V(sx0, top, split), V(sx0, low, split)]])
     # The controller's face, as EMD made it: three units one above the other, each a plate with a slot across it that
     # its handle swings in. Top, the brake, its slot towards the engineer's end of the face; middle, the throttle, its
-    # slot towards the far end; bottom, the reverser, smaller, in the middle.
-    middle = (split + sz1) / 2
-    units = dict(brake=(deck + 10.5, middle + 1.6, 7, 1.5), throttle=(deck + 6.5, middle - 1.6, 7, 1.5), reverser=(deck + 2.5, middle, 6, 1.4))
-    for name, (y, z, wide, half) in units.items():
-        box(f"stand_plate_{name}", cab, "gen", face, face + 0.3, y - half, y + half, z - wide / 2, z + wide / 2)
-        box(f"stand_slot_{name}", cab, "seat", face + 0.3, face + 0.45, y - 0.5, y + 0.5, z - wide / 2 + 0.7, z + wide / 2 - 0.7)
+    # slot towards the far end; bottom, the reverser, smaller, in the middle. The face is the wing's, which isn't
+    # square to the stand: places on it are so far along it from its middle (towards the engineer) and so far out
+    # from it.
+    length = math.hypot(out, split - sz0)
+    run, square = ((-out) / length, (split - sz0) / length), ((split - sz0) / length, out / length)
+    on = lambda far, off: (face + out / 2 + run[0] * far + square[0] * off, (sz0 + split) / 2 + run[1] * far + square[1] * off)
+    units = dict(brake=(deck + 10.5, 1.2, 7, 1.5), throttle=(deck + 6.5, -1.2, 7, 1.5), reverser=(deck + 2.5, 0, 6, 1.4))
+    for name, (y, far, wide, half) in units.items():
+        prism(f"stand_plate_{name}", cab, "gen", [on(far - wide / 2, 0), on(far + wide / 2, 0), on(far + wide / 2, 0.3), on(far - wide / 2, 0.3)], y - half, y + half, axis="y")
+        prism(f"stand_slot_{name}", cab, "seat", [on(far - wide / 2 + 0.7, 0.3), on(far + wide / 2 - 0.7, 0.3), on(far + wide / 2 - 0.7, 0.45), on(far - wide / 2 + 0.7, 0.45)],
+              y - 0.5, y + 0.5, axis="y")
 
     # The three handles, each a group of its own that turns about an upright through its shaft, which stands inside
-    # the controller behind the middle of its slot. As it stands in the model each points straight out of the face at
-    # the engineer's side of the cab, the middle of its swing: a flat arm out through the slot, a collar, and the grip,
-    # a round black handle thin at the arm and thick at its end.
-    def handle(group, y, z, reach, grip, thick):
-        shaft = face - 3
+    # the wing behind the middle of its slot. As it stands in the model each points straight out of the face, the
+    # middle of its swing: a flat arm out through the slot, a collar, and the grip, a round black handle thin at the
+    # arm and thick at its end. (It's made pointing across the cab and then turned to the face.)
+    def handle(group, y, far, reach, grip, thick):
+        shaft, z = on(far, -3)
         PIVOTS[group] = (shaft, y, z)
-        box("arm", group, "gen", shaft, face + reach, y - 0.3, y + 0.3, z - 0.5, z + 0.5)
-        cylinder("collar", group, "gen", "x", (face + reach - 0.5, y, z), 0.6, thick * 0.8, 8)
-        cylinder("grip", group, "seat", "x", (face + reach, y, z), grip, thick * 0.62, 8, caps=(None, "plain"), radius_end=thick)
-        return [shaft, z]
+        first = len(ELEMENTS)
+        prism("arm", group, "gen", [(shaft, z - 0.5), (shaft + 3 + reach, z - 0.5), (shaft + 3 + reach, z + 0.5), (shaft, z + 0.5)], y - 0.3, y + 0.3, axis="y")
+        cylinder("collar", group, "gen", "x", (shaft + 3 + reach - 0.5, y, z), 0.6, thick * 0.8, 8)
+        cylinder("grip", group, "seat", "x", (shaft + 3 + reach, y, z), grip, thick * 0.62, 8, caps=(None, "plain"), radius_end=thick)
+        # Turned about the shaft so that what pointed along x points square out of the face.
+        cos, sin = square
+        turned = set()
+        for part in ELEMENTS[first:]:
+            for part_face in part["faces"]:
+                for corner in part_face.verts:
+                    if id(corner) not in turned:
+                        turned.add(id(corner))
+                        a, c = corner[0] - shaft, corner[2] - z
+                        corner[0], corner[2] = shaft + a * cos - c * sin, z + a * sin + c * cos
+                n = part_face.n
+                part_face.n = V(n[0] * cos - n[2] * sin, n[1], n[0] * sin + n[2] * cos)
+        return [round(shaft, 3), round(z, 3)]
 
     # The brake swings from the engineer's end of its slot (released) to the far end (full on); the throttle from the
     # far end (idle) back towards the engineer (the last notch); the reverser from the engineer's end (reverse) through

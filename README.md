@@ -144,8 +144,8 @@ smokier and burning more, and the locomotive goes nowhere. The controls stay as 
 get out with the throttle open and the locomotive carries on without you.
 
 The same three controls have handles on the **control stand**, which stands right of the cab's middle with its face to
-the engineer: the **Brake** at the top, the **Throttle** under it and the **Reverser** at the bottom, each swinging in
-its own slot. They stand where the controls are set, however they were moved, so the keys move the handles too. Look
+the engineer. They're on its front half, whose face is turned a little towards the chair: the **Brake** at the top,
+the **Throttle** under it and the **Reverser** at the bottom, each swinging in its own slot. They stand where the controls are set, however they were moved, so the keys move the handles too. Look
 at a handle, from the chair or standing by the stand, and the strip names it, shows its places with the one it's in
 picked out in green, and says how to move it:
 
