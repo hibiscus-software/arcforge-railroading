@@ -150,7 +150,7 @@ loaded, and is there when you catch up with it.
 ### Coupling
 
 Run a locomotive up to other stock until it stops against it, look towards that end of the locomotive, and press the
-**Couple / Uncouple** key (G unless you change it in Controls). The two couplers' knuckles swing shut, and the stock is
+**Couple / Uncouple** key (C unless you change it in Controls). The two couplers' knuckles swing shut, and the stock is
 part of your train: it goes where the locomotive goes, pulled or pushed, either way round, and the locomotive's brake
 works the whole train's.
 
