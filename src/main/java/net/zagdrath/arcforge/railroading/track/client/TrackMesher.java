@@ -246,6 +246,11 @@ public final class TrackMesher {
     // inside of the other's head, where the other track's flanges pass; and the one ranked second gives way to the other's
     // head too.
     static boolean crossed(Vec3d point, Vec3d dir, List<RailLine> rails, int rank) {
+        return crossed(point, dir, rails, rank, line -> ALONGSIDE);
+    }
+
+    // The same, each line counting as crossing steeply below its own cosine (alongside).
+    static boolean crossed(Vec3d point, Vec3d dir, List<RailLine> rails, int rank, java.util.function.ToDoubleFunction<RailLine> alongside) {
         Vec3d f = dir.normalize();
         for (RailLine line : rails) {
             Vec3d along = line.to().subtract(line.from());
@@ -255,7 +260,7 @@ public final class TrackMesher {
             }
             along = along.scale(1 / length);
             double cos = Math.abs(along.dot(f));
-            if (cos >= ALONGSIDE) {
+            if (cos >= alongside.applyAsDouble(line)) {
                 continue;
             }
             double reach = (HEAD + FLANGEWAY + HEAD * cos) * PX;
@@ -285,6 +290,11 @@ public final class TrackMesher {
     // How far across (px, along the right of dir) the nearest of some rails runs alongside a point: within 35 degrees
     // of dir, level with it, and reaching past it. NaN when none is within range px.
     static double lateral(Vec3d point, Vec3d dir, List<RailLine> rails, double range) {
+        return lateral(point, dir, rails, range, ALONGSIDE);
+    }
+
+    // The same, counting rails within the angle whose cosine is alongside.
+    static double lateral(Vec3d point, Vec3d dir, List<RailLine> rails, double range, double alongside) {
         Vec3d f = dir.normalize(), side = across(f);
         double best = Double.NaN;
         for (RailLine line : rails) {
@@ -294,7 +304,7 @@ public final class TrackMesher {
                 continue;
             }
             along = along.scale(1 / length);
-            if (Math.abs(along.dot(f)) < ALONGSIDE) {
+            if (Math.abs(along.dot(f)) < alongside) {
                 continue;
             }
             // Only a line the point lies beside (its square from the point lands on it, give or take half a pixel).

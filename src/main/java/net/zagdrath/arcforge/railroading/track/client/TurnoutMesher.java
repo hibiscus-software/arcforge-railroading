@@ -56,6 +56,11 @@ public final class TurnoutMesher {
     private static final double SCRAP = 3 * PX;
     // Frogs closer together than this along a rail (blocks) are laid as plain crossings.
     private static final double CROWD = 1.25;
+    // How near (blocks) two tracks' crossing a rail crossing follows it in how it's laid.
+    private static final double CROSSING_NEAR = 3;
+    // From this angle (degrees) two tracks crossing each other make a diamond laid as a casting, all its rail crossings
+    // cut on the angle; frogs with wing rails are for flatter ones, and for turnouts.
+    private static final double DIAMOND_ANGLE = 18;
     // How wide a vee's nose is where it starts, px: blunt, as a real one is, not a needle.
     private static final double NOSE_WIDTH = 1.5;
     // How far a stand's head ties reach past its middle, px; where the stand's crank is from its middle, towards the track;
@@ -212,8 +217,11 @@ public final class TurnoutMesher {
         // How far across point i the other rail runs (px, to the right), or NaN when it's not alongside within range (at
         // most 24 px, which the nearby cells cover).
         double offset(int i, Rail other, double range) {
-            return TrackMesher.lateral(centres[i], dirs[i], other.near(centres[i]), range);
+            return TrackMesher.lateral(centres[i], dirs[i], other.near(centres[i]), range, alongside(this, other.track, centres[i]));
         }
+
+        // Where the piece's tracks cross each other, shared by all its rails.
+        Crossings crossings;
 
         List<TrackMesher.RailLine> near(Vec3d p) {
             if (cells == null) {
@@ -323,6 +331,10 @@ public final class TurnoutMesher {
             rails.add(new Rail(t, -1, spec.tracks().get(t)));
             rails.add(new Rail(t, 1, spec.tracks().get(t)));
         }
+        Crossings crossings = new Crossings(spec.tracks());
+        for (Rail rail : rails) {
+            rail.crossings = crossings;
+        }
 
         // Timbers (each long enough for every rail crossing its line), and the light at each. Their plates go in once the
         // rails are laid, under what's there.
@@ -402,9 +414,24 @@ public final class TurnoutMesher {
                 LineIndex steep = otherLines(rails, other.track);
                 List<TrackMesher.RailPoint> guard = new ArrayList<>();
                 for (TrackMesher.RailPoint point : guard(other, frog.index(), rail.side)) {
-                    guard.add(point.present() && TrackMesher.crossed(point.centre(), point.dir(), steep.near(point.centre()), Integer.MAX_VALUE) ? new TrackMesher.RailPoint(point.centre(), point.dir(), 0, 0) : point);
+                    guard.add(point.present() && crossedAt(other, point, steep, Integer.MAX_VALUE) ? new TrackMesher.RailPoint(point.centre(), point.dir(), 0, 0) : point);
+                }
+                // Cut down to a stub by track crossing it (beside a scissors' diamond), it's left out.
+                long whole = guard(other, frog.index(), rail.side).stream().filter(TrackMesher.RailPoint::present).count();
+                long left = guard.stream().filter(TrackMesher.RailPoint::present).count();
+                if (left < 0.75 * whole) {
+                    continue;
                 }
                 pieces.add(new Piece(other, guard, 3, false));
+                // Later guard rails give way to it where they'd cross it (two frogs' guards inside a scissors' diamond).
+                TrackMesher.RailPoint previous = null;
+                for (TrackMesher.RailPoint point : guard) {
+                    if (point.present() && previous != null) {
+                        other.guardLines.add(new TrackMesher.RailLine(previous.centre(), point.centre(),
+                                TrackMesher.across(point.dir()).scale(-rail.side), other.track));
+                    }
+                    previous = point.present() ? point : null;
+                }
             }
         }
 
@@ -414,7 +441,7 @@ public final class TurnoutMesher {
             for (List<TrackMesher.RailPoint> guard : rail.guards) {
                 List<TrackMesher.RailPoint> points = new ArrayList<>();
                 for (TrackMesher.RailPoint point : guard) {
-                    points.add(point.present() && TrackMesher.crossed(point.centre(), point.dir(), steep.near(point.centre()), rail.track)
+                    points.add(point.present() && crossedAt(rail, point, steep, rail.track)
                             ? new TrackMesher.RailPoint(point.centre(), point.dir(), 0, 0)
                             : point);
                 }
@@ -686,7 +713,7 @@ public final class TurnoutMesher {
                 for (Frog frog : obtuse) {
                     point = pointRail(rail, i, point, frog);
                 }
-                if (point.present() && TrackMesher.crossed(point.centre(), point.dir(), steep.near(point.centre()), rail.track)) {
+                if (point.present() && crossedAt(rail, point, steep, rail.track)) {
                     point = absent(rail, i);
                 }
                 // The wing rail's part on the far side of its crossing, laid with the guard rails after the running rails.
@@ -761,7 +788,95 @@ public final class TurnoutMesher {
         Vec3d a = rail.dirs[i], b = other.dirs[nearestIndex(other, rail.centres[i])];
         a = new Vec3d(a.x(), 0, a.z()).normalize();
         b = new Vec3d(b.x(), 0, b.z()).normalize();
-        return Math.abs(a.dot(b)) > Math.cos(Math.toRadians(35));
+        return Math.abs(a.dot(b)) > alongside(rail, other.track, rail.centres[i]);
+    }
+
+    // Where a piece's tracks' centre lines cross each other, and whether each crossing is steep (DIAMOND_ANGLE or more).
+    // Every rail crossing there is laid the same way, whatever its own angle: on curves the four rails of one crossing
+    // meet at angles a few degrees apart, and near 35 some would otherwise be laid as a frog and some as a steep cut.
+    private static final class Crossings {
+        private final List<List<Vec3d>> centres = new ArrayList<>();
+        private final java.util.HashMap<Long, List<double[]>> pairs = new java.util.HashMap<>();
+
+        Crossings(List<Track> tracks) {
+            for (Track track : tracks) {
+                List<Vec3d> points = new ArrayList<>();
+                int n = Math.max(1, (int) Math.ceil((track.to() - track.from()) / 0.25));
+                for (int i = 0; i <= n; i++) {
+                    points.add(track.path().positionAt(track.from() + (track.to() - track.from()) * i / n));
+                }
+                centres.add(points);
+            }
+        }
+
+        // The crossings of two tracks: each as x, z and 1 when steep.
+        List<double[]> of(int a, int b) {
+            return pairs.computeIfAbsent((long) Math.min(a, b) << 32 | Math.max(a, b), k -> {
+                List<double[]> found = new ArrayList<>();
+                List<Vec3d> p = centres.get(Math.min(a, b)), q = centres.get(Math.max(a, b));
+                for (int i = 0; i + 1 < p.size(); i++) {
+                    Vec3d d = p.get(i + 1).subtract(p.get(i));
+                    for (int j = 0; j + 1 < q.size(); j++) {
+                        Vec3d e = q.get(j + 1).subtract(q.get(j));
+                        double denominator = d.x() * e.z() - d.z() * e.x();
+                        if (Math.abs(denominator) < 1e-12) {
+                            continue;
+                        }
+                        Vec3d w = q.get(j).subtract(p.get(i));
+                        double t = (w.x() * e.z() - w.z() * e.x()) / denominator, u = (w.x() * d.z() - w.z() * d.x()) / denominator;
+                        if (t < 0 || t > 1 || u < 0 || u > 1) {
+                            continue;
+                        }
+                        double cos = Math.abs(d.x() * e.x() + d.z() * e.z()) / (Math.hypot(d.x(), d.z()) * Math.hypot(e.x(), e.z()));
+                        Vec3d at = p.get(i).add(d.scale(t));
+                        // Steep from DIAMOND_ANGLE: tracks that truly cross make a diamond, laid as a casting. How far its
+                        // corners reach: a gauge over the sine of half the angle, and a block.
+                        double half = Math.acos(Math.min(1, cos)) / 2;
+                        double reach = half < 0.02 ? CROSSING_NEAR : TrackMesher.GAUGE / Math.sin(half) + 1;
+                        found.add(new double[] {at.x(), at.z(), cos < Math.cos(Math.toRadians(DIAMOND_ANGLE)) ? 1 : 0, Math.min(reach, 8)});
+                    }
+                }
+                return found;
+            });
+        }
+    }
+
+    // The cosine below which a rail of rail's track crosses one of another track steeply at p: that of 35 degrees, unless
+    // their tracks cross near there (within the crossing's reach), when every rail follows that crossing (steep: half
+    // DIAMOND_ANGLE or more counts; not: only 50 or more).
+    private static double alongside(Rail rail, int otherTrack, Vec3d p) {
+        if (rail.crossings != null && otherTrack != rail.track && otherTrack >= 0 && otherTrack < rail.crossings.centres.size()) {
+            double best = Double.MAX_VALUE;
+            int steep = -1;
+            for (double[] crossing : rail.crossings.of(rail.track, otherTrack)) {
+                double distance = Math.hypot(crossing[0] - p.x(), crossing[1] - p.z());
+                if (distance < crossing[3] && distance < best) {
+                    best = distance;
+                    steep = (int) crossing[2];
+                }
+            }
+            if (steep >= 0) {
+                return Math.cos(Math.toRadians(steep == 1 ? DIAMOND_ANGLE / 2 : 50));
+            }
+        }
+        return Math.cos(Math.toRadians(35));
+    }
+
+    // Whether a rail's point is where other track crosses it steeply (TrackMesher.crossed), each line by its own
+    // crossing's angle.
+    private static boolean crossedAt(Rail rail, TrackMesher.RailPoint point, LineIndex steep, int rank) {
+        Vec3d centre = point.centre();
+        double[] memo = new double[rail.crossings.centres.size()];
+        return TrackMesher.crossed(centre, point.dir(), steep.near(centre), rank, line -> {
+            int track = line.rank();
+            if (track < 0 || track >= memo.length) {
+                return Math.cos(Math.toRadians(35));
+            }
+            if (memo[track] == 0) {
+                memo[track] = alongside(rail, track, centre);
+            }
+            return memo[track];
+        });
     }
 
     private static int nearestIndex(Rail rail, Vec3d p) {
@@ -837,7 +952,11 @@ public final class TurnoutMesher {
                 for (double[] crossingAt : steepCrossings(rail, other)) {
                     first = Math.min(first, crossingAt[1]);
                     last = Math.max(last, crossingAt[1]);
-                    hit = true;
+                    // Flatter than 45 degrees there's no room for them between the crossings: the knuckles guide instead.
+                    int k = (int) crossingAt[0];
+                    Vec3d d = rail.dirs[k], e = other.dirs[nearestIndex(other, rail.centres[k])];
+                    double cos = Math.abs(d.x() * e.x() + d.z() * e.z()) / (Math.hypot(d.x(), d.z()) * Math.hypot(e.x(), e.z()));
+                    hit = cos < Math.cos(Math.toRadians(45));
                 }
                 both &= hit;
             }
@@ -845,7 +964,8 @@ public final class TurnoutMesher {
                 continue;
             }
             double from = Math.max(rail.s[0], first + DIAMOND_GUARD), to = Math.min(rail.s[rail.last()], last - DIAMOND_GUARD);
-            if (to - from < GUARD / 2) {
+            // With less than a couple of blocks between the crossings there's no room for one: it'd be a stub.
+            if (to - from < 2) {
                 continue;
             }
             int inward = -rail.side;
@@ -893,10 +1013,13 @@ public final class TurnoutMesher {
                     Vec3d p = rail.centres[k].lerp(rail.centres[k + 1], u);
                     Vec3d inward = TrackMesher.across(other.dirs[nearestIndex(other, p)]).scale(-other.side);
                     boolean through = rail.track < other.track;
+                    // The flatter the crossing, the further along the rail its cut ends lie.
+                    double sin = Math.max(0.25, Math.abs(rail.dirs[k].normalize().dot(inward)));
+                    double within = 0.45 / sin + 0.15;
                     for (List<TrackMesher.RailPoint> run : runs) {
                         for (int i = 0; i < run.size(); i++) {
                             TrackMesher.RailPoint point = run.get(i);
-                            if (!point.present() || point.centre().subtract(p).horizontalLength() > 0.6) {
+                            if (!point.present() || point.centre().subtract(p).horizontalLength() > within) {
                                 continue;
                             }
                             boolean before = i > 0 && !run.get(i - 1).present(), after = i + 1 < run.size() && !run.get(i + 1).present();
@@ -938,6 +1061,12 @@ public final class TurnoutMesher {
         if (Math.abs(along) < 0.2) {
             return;
         }
+        // Only an end the cut made: its nearer corner within a couple of steps of the line (not some other piece's end
+        // that happens to be close by).
+        double nearer = Math.min(reach(w, lo, from, along, sideways), reach(w, hi, from, along, sideways));
+        if (nearer > 2.5 || nearer < -1) {
+            return;
+        }
         TrackMesher.RailPoint facing = new TrackMesher.RailPoint(end.centre(), dir, lo, hi);
         Vec3d across = TrackMesher.across(dir);
         TrackMesher.Section section = TrackMesher.Section.at(end.centre(), dir, 1);
@@ -949,7 +1078,7 @@ public final class TurnoutMesher {
             }
             double z0 = reach(w, x[0], from, along, sideways), z1 = reach(w, x[1], from, along, sideways);
             // Nothing to fill, or not this end's to fill (more than a rail's width away).
-            if (Math.max(z0, z1) < 0.05 || Math.min(z0, z1) > 8) {
+            if (Math.max(z0, z1) < 0.05 || Math.min(z0, z1) > 8 / Math.abs(along)) {
                 continue;
             }
             z0 = Math.max(0, z0);
@@ -1019,7 +1148,7 @@ public final class TurnoutMesher {
                 continue;
             }
             double cos = Math.abs(d.x() * e.x() + d.z() * e.z()) / (Math.hypot(d.x(), d.z()) * Math.hypot(e.x(), e.z()));
-            if (cos < Math.cos(Math.toRadians(35))) {
+            if (cos < alongside(rail, other.track, a)) {
                 return rail.s[i] + t * (rail.s[i + 1] - rail.s[i]);
             }
         }
