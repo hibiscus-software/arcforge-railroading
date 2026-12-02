@@ -60,6 +60,8 @@ public final class TurnoutMesher {
     private static final double CROSSING_NEAR = 3;
     // How far round a crowded frog its rails are laid as one casting, blocks.
     private static final double ZONE = 1.5;
+    // How far round a decided rail crossing its rails follow the decision, blocks.
+    private static final double DECIDED = 1.0;
     // From this angle (degrees) two tracks crossing each other make a diamond laid as a casting, all its rail crossings
     // cut on the angle; frogs with wing rails are for flatter ones, and for turnouts.
     private static final double DIAMOND_ANGLE = 18;
@@ -334,6 +336,15 @@ public final class TurnoutMesher {
             rails.add(new Rail(t, 1, spec.tracks().get(t)));
         }
         Crossings crossings = new Crossings(spec.tracks());
+        for (Toe toe : spec.toes()) {
+            for (int a : toe.tracks()) {
+                for (int b : toe.tracks()) {
+                    if (a != b) {
+                        crossings.mates.add((long) Math.min(a, b) << 32 | Math.max(a, b));
+                    }
+                }
+            }
+        }
         for (Rail rail : rails) {
             rail.crossings = crossings;
         }
@@ -382,6 +393,7 @@ public final class TurnoutMesher {
             }
         }
 
+        decide(rails, crossings);
         // The toes: stock rails outside, blades inside.
         for (int t = 0; t < spec.toes().size(); t++) {
             assignBlades(spec, rails, spec.toes().get(t), t);
@@ -562,9 +574,16 @@ public final class TurnoutMesher {
                     Vec3d p = rail.centres[k].lerp(rail.centres[k + 1], u), dir = rail.dirs[k];
                     Vec3d otherDir = other.dirs[nearestIndex(other, p)];
                     Vec3d f = new Vec3d(dir.x(), 0, dir.z()).normalize(), g = new Vec3d(otherDir.x(), 0, otherDir.z()).normalize();
-                    double sin = Math.max(0.5, Math.abs(f.x() * g.z() - f.z() * g.x()));
-                    builder.box(TrackMesher.Frame.at(p, dir), -CASTING, CASTING, 1.5, CASTING_TOP, -CASTING / sin, CASTING / sin, TrackMesher.Texture.PLATE,
-                            TrackMesher.Texture.PLATE, rail.lights[k]);
+// Laid along the line halving the narrow angle between the two rails, as long as their heads overlap
+                    // there and a flangeway wider than a head, so it lies under them and doesn't stick out beside them.
+                    if (f.dot(g) < 0) {
+                        g = g.scale(-1);
+                    }
+                    Vec3d along = f.add(g).normalize();
+                    double halfAngle = Math.acos(Math.min(1, f.dot(along)));
+                    double halfLength = Math.min(12, (HEAD + FLANGEWAY) / Math.max(0.15, Math.tan(halfAngle)));
+                    builder.box(TrackMesher.Frame.at(p, along), -(HEAD + FLANGEWAY), HEAD + FLANGEWAY, 1.5, CASTING_TOP, -halfLength, halfLength,
+                            TrackMesher.Texture.PLATE, TrackMesher.Texture.PLATE, rail.lights[k]);
                 }
             }
         }
@@ -847,6 +866,11 @@ public final class TurnoutMesher {
         private final java.util.HashMap<Long, List<double[]>> pairs = new java.util.HashMap<>();
         // Spots laid as one casting: x, z and the two tracks whose rails cross there, steeply whatever their angle.
         final List<double[]> zones = new ArrayList<>();
+        // Pairs of tracks that leave a toe together: their rails meet in frogs up to 50 degrees wherever they cross.
+        final Set<Long> mates = new HashSet<>();
+        // Rail crossings decided once (x, z, the two tracks, 1 when steep), so no crossing is laid half as a frog and
+        // half as a steep cut when its angle is near the line between them.
+        List<double[]> decided = new ArrayList<>();
 
         Crossings(List<Track> tracks) {
             for (Track track : tracks) {
@@ -900,6 +924,13 @@ public final class TurnoutMesher {
                 if ((zone[2] == rail.track && zone[3] == otherTrack || zone[3] == rail.track && zone[2] == otherTrack)
                         && Math.hypot(zone[0] - p.x(), zone[1] - p.z()) < ZONE) {
                     return Math.cos(Math.toRadians(6));
+                }
+            }
+            // A rail crossing already decided (decide): everything near it follows it.
+            for (double[] decided : rail.crossings.decided) {
+                if ((decided[2] == rail.track && decided[3] == otherTrack || decided[3] == rail.track && decided[2] == otherTrack)
+                        && Math.hypot(decided[0] - p.x(), decided[1] - p.z()) < DECIDED) {
+                    return Math.cos(Math.toRadians(decided[4] == 1 ? 6 : 60));
                 }
             }
             double best = Double.MAX_VALUE;
@@ -1139,9 +1170,12 @@ public final class TurnoutMesher {
             }
             z0 = Math.max(0, z0);
             z1 = Math.max(0, z1);
-            Vec3d a0 = section.point(x[0], y0), a1 = section.point(x[1], y0), b0 = section.point(x[0], y1), b1 = section.point(x[1], y1);
-            Vec3d e0 = dir.scale(z0 * PX), e1 = dir.scale(z1 * PX);
             TrackMesher.Texture top = part == TrackMesher.RUNNING_PART ? TrackMesher.Texture.RUNNING : TrackMesher.Texture.RAIL;
+            // A fill's top sits a hair under the rails' (its brown margins a little more), so where it runs under
+            // another rail's head or another fill, that one shows and the two never flicker.
+            double topY = y1 >= 5 ? y1 - (part == TrackMesher.RUNNING_PART ? 0.02 : 0.04) : y1;
+            Vec3d a0 = section.point(x[0], y0), a1 = section.point(x[1], y0), b0 = section.point(x[0], topY), b1 = section.point(x[1], topY);
+            Vec3d e0 = dir.scale(z0 * PX), e1 = dir.scale(z1 * PX);
             Vec3d up = section.u();
             builder.face(new Vec3d[] {b0, b1, b1.add(e1), b0.add(e0)}, new double[][] {{x[0] + 8, 0}, {x[1] + 8, 0}, {x[1] + 8, z1}, {x[0] + 8, z0}}, up,
                     top, light);
@@ -1209,6 +1243,39 @@ public final class TurnoutMesher {
             }
         }
         return Double.NaN;
+    }
+
+    // Decides every crossing of two tracks' rails once, by its angle where the rails actually cross.
+    private static void decide(List<Rail> rails, Crossings crossings) {
+        List<double[]> decided = new ArrayList<>();
+        for (int i = 0; i < rails.size(); i++) {
+            Rail rail = rails.get(i);
+            for (int j = i + 1; j < rails.size(); j++) {
+                Rail other = rails.get(j);
+                if (other.track == rail.track) {
+                    continue;
+                }
+                for (int k = 0; k < rail.last(); k++) {
+                    Vec3d a = rail.centres[k], d = rail.centres[k + 1].subtract(a);
+                    for (TrackMesher.RailLine line : other.near(a)) {
+                        Vec3d e = line.to().subtract(line.from());
+                        double denominator = d.x() * e.z() - d.z() * e.x();
+                        if (Math.abs(denominator) < 1e-12) {
+                            continue;
+                        }
+                        Vec3d w = line.from().subtract(a);
+                        double t = (w.x() * e.z() - w.z() * e.x()) / denominator, u = (w.x() * d.z() - w.z() * d.x()) / denominator;
+                        if (t < 0 || t > 1 || u < 0 || u > 1) {
+                            continue;
+                        }
+                        double cos = Math.abs(d.x() * e.x() + d.z() * e.z()) / (Math.hypot(d.x(), d.z()) * Math.hypot(e.x(), e.z()));
+                        Vec3d at = a.add(d.scale(t));
+                        decided.add(new double[] {at.x(), at.z(), rail.track, other.track, cos < alongside(rail, other.track, at) ? 1 : 0});
+                    }
+                }
+            }
+        }
+        crossings.decided = decided;
     }
 
     // Where a toe's stand goes: between its first two timbers past the toe (the head ties: by index), on the line square

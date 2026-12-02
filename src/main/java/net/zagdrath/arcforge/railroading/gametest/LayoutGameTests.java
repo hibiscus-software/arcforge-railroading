@@ -109,6 +109,44 @@ final class LayoutGameTests {
         check(helper, "lay_scissors_five");
     }
 
+    // A curve across a diagonal line, and a second curve across the first.
+    static void crossings(GameTestHelper helper) {
+        ground(helper, 30, 30);
+        node(helper, 4, 4, TrackShape.DIAG_NW_SE);
+        build(helper, 4, 4, Dir8.SOUTH_EAST, 22, 22, Dir8.SOUTH_EAST);
+        node(helper, 2, 16, TrackShape.EAST_WEST);
+        build(helper, 2, 16, Dir8.EAST, 6, 16, Dir8.EAST);
+        build(helper, 6, 16, Dir8.EAST, 24, 8, Dir8.EAST);
+        node(helper, 16, 1, TrackShape.NORTH_SOUTH);
+        build(helper, 16, 1, Dir8.SOUTH, 16, 3, Dir8.SOUTH);
+        build(helper, 16, 3, Dir8.SOUTH, 26, 20, Dir8.SOUTH);
+        check(helper, "lay_crossings");
+    }
+
+    // Scissors between lines 8 apart on sharp curves: its turnouts' frogs are near 35 degrees.
+    static void scissorsSharp(GameTestHelper helper) {
+        ground(helper, 16, 22);
+        for (int x : new int[] {3, 11}) {
+            node(helper, x, 0, TrackShape.NORTH_SOUTH);
+            build(helper, x, 0, Dir8.SOUTH, x, 22, Dir8.SOUTH);
+        }
+        build(helper, 3, 2, Dir8.SOUTH, 11, 18, Dir8.SOUTH);
+        build(helper, 11, 2, Dir8.SOUTH, 3, 18, Dir8.SOUTH);
+        check(helper, "lay_scissors_sharp");
+    }
+
+    // Two curves joined end to end at a node, and a line across them right beside the node; and a curve across the same.
+    static void crossingAtJoin(GameTestHelper helper) {
+        ground(helper, 30, 30);
+        node(helper, 2, 14, TrackShape.EAST_WEST);
+        build(helper, 2, 14, Dir8.EAST, 14, 12, Dir8.EAST);
+        build(helper, 14, 12, Dir8.EAST, 26, 14, Dir8.EAST);
+        node(helper, 16, 2, TrackShape.NORTH_SOUTH);
+        build(helper, 16, 2, Dir8.SOUTH, 16, 4, Dir8.SOUTH);
+        build(helper, 16, 4, Dir8.SOUTH, 14, 24, Dir8.SOUTH);
+        check(helper, "lay_cross_join");
+    }
+
     // A wye between two lines: a middle line from the south splits two ways, each leg joining a line either side.
     static void wyeJoin(GameTestHelper helper) {
         ground(helper, 18, 26);

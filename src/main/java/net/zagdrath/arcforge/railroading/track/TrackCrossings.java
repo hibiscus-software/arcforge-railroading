@@ -121,46 +121,60 @@ public final class TrackCrossings {
 
     private static Crossing crossing(BlockGetter level, TrackConnection curve, TrackShape line, List<Hit> hits, double length, double fromA,
             double fromB) {
-        double from = hits.getFirst().s(), to = hits.getLast().s();
         double low = Double.MAX_VALUE, high = -Double.MAX_VALUE;
+        Hit nearest = hits.getFirst();
         for (Hit hit : hits) {
             low = Math.min(low, hit.across());
             high = Math.max(high, hit.across());
+            if (Math.abs(hit.across()) < Math.abs(nearest.across())) {
+                nearest = hit;
+            }
         }
-        // It has to cross the line, not just run beside it, and not where it joins it or a turnout at its end takes it.
-        if (low >= 0 || high <= 0 || from < Math.max(END_MARGIN, fromA) || to > length - Math.max(END_MARGIN, fromB)) {
+        // It has to cross the line, not just run beside it; and where it crosses has to be clear of its own ends and the
+        // turnouts there. The piece takes as much either side of that as it may: up to its ends' margins along the curve,
+        // and along the line as far as its blocks are free (not a junction's node, a crossing's or a turnout's).
+        double min = Math.max(END_MARGIN, fromA), max = length - Math.max(END_MARGIN, fromB);
+        if (low >= 0 || high <= 0 || nearest.s() < min || nearest.s() > max) {
             return null;
         }
-        // The line's blocks from the first to the last it comes near, all of them on the line and free to be built in.
+        double from = Math.max(hits.getFirst().s(), min), to = Math.min(hits.getLast().s(), max);
         Dir8 dir = line.positive();
         Vec3d u = dir.unit();
-        BlockPos first = null, last = null;
         double firstAlong = Double.MAX_VALUE, lastAlong = -Double.MAX_VALUE;
         for (Hit hit : hits) {
+            if (hit.s() < from || hit.s() > to) {
+                continue;
+            }
             double along = hit.pos().getX() * u.x() + hit.pos().getZ() * u.z();
-            if (along < firstAlong) {
-                firstAlong = along;
-                first = hit.pos();
-            }
-            if (along > lastAlong) {
-                lastAlong = along;
-                last = hit.pos();
+            firstAlong = Math.min(firstAlong, along);
+            lastAlong = Math.max(lastAlong, along);
+        }
+        if (!free(level, nearest.pos(), line)) {
+            return null;
+        }
+        List<BlockPos> blocks = new ArrayList<>(List.of(nearest.pos()));
+        for (int sign : new int[] {-1, 1}) {
+            BlockPos pos = nearest.pos();
+            for (int k = 0; k < 16; k++) {
+                pos = TrackNodes.step(pos, dir, sign);
+                double along = pos.getX() * u.x() + pos.getZ() * u.z();
+                if (along < firstAlong - 1e-6 || along > lastAlong + 1e-6 || !free(level, pos, line)) {
+                    break;
+                }
+                if (sign < 0) {
+                    blocks.addFirst(pos);
+                } else {
+                    blocks.add(pos);
+                }
             }
         }
-        List<BlockPos> blocks = new ArrayList<>();
-        BlockPos pos = first;
-        for (int k = 0; k < 64; k++) {
-            if (!TrackNodes.runsAlong(level, pos, line) || TrackNodes.isCrossing(level, pos) || TrackTurnouts.besideCrossing(level, pos, line)
-                    || TrackNodes.nodeAt(level, pos) instanceof TrackBlockEntity node && node.hasConnections() || TrackTurnouts.covers(level, pos, line)) {
-                return null;
-            }
-            blocks.add(pos);
-            if (pos.equals(last)) {
-                return new Crossing(curve, List.of(new Stretch(line, List.copyOf(blocks))), from, to);
-            }
-            pos = TrackNodes.step(pos, dir, 1);
-        }
-        return null;
+        return new Crossing(curve, List.of(new Stretch(line, List.copyOf(blocks))), from, to);
+    }
+
+    // Whether a line's block can be built into a crossing piece.
+    private static boolean free(BlockGetter level, BlockPos pos, TrackShape line) {
+        return TrackNodes.runsAlong(level, pos, line) && !TrackNodes.isCrossing(level, pos) && !TrackTurnouts.besideCrossing(level, pos, line)
+                && !(TrackNodes.nodeAt(level, pos) instanceof TrackBlockEntity node && node.hasConnections()) && !TrackTurnouts.covers(level, pos, line);
     }
 
     // The blocks of a line (given in order) that curves crossing it take into their pieces: from the curves held by nodes

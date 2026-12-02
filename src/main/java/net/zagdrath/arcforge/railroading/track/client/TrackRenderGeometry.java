@@ -59,7 +59,7 @@ public final class TrackRenderGeometry {
     // they do, its ties carrying on from theirs. Null when turnouts take all of it.
     public static TrackMesher.@Nullable Spec connection(BlockGetter level, TrackConnection connection) {
         double fromA = TrackTurnouts.trim(level, connection, connection.a()), fromB = TrackTurnouts.trim(level, connection, connection.b());
-        if (fromA + fromB >= connection.path().length() - 1e-3) {
+        if (fromA + fromB >= connection.path().length() - (fromA > 0 && fromB > 0 ? SHARE_GAP : 1e-3)) {
             return null;
         }
         return trimmed(connection, fromA, fromB);
@@ -124,7 +124,8 @@ public final class TrackRenderGeometry {
         CurveParts parts = new CurveParts();
         double length = connection.path().length();
         double start = TrackTurnouts.trim(level, connection, connection.a()), end = length - TrackTurnouts.trim(level, connection, connection.b());
-        if (end - start < 1e-3) {
+        // Turnouts at both ends that all but meet take the whole of it between them (complex).
+        if (end - start < (start > 0 && end < length ? SHARE_GAP : 1e-3)) {
             return parts;
         }
         List<Gap> gaps = new ArrayList<>();
@@ -178,7 +179,7 @@ public final class TrackRenderGeometry {
         List<Vec3d> otherLine = sample(b);
         double step = 1 / 16.0;
         List<double[]> runs = new ArrayList<>();
-        double runFrom = -1, runTo = -1, closest = Double.MAX_VALUE;
+        double runFrom = -1, runTo = -1, closest = Double.MAX_VALUE, closestAt = 0;
         for (double s = 0; s <= a.length() + 1e-9; s += step) {
             double d = distanceTo(otherLine, a.positionAt(Math.min(s, a.length())));
             if (d < CROSS_REACH) {
@@ -187,14 +188,17 @@ public final class TrackRenderGeometry {
                     closest = Double.MAX_VALUE;
                 }
                 runTo = Math.min(s, a.length());
-                closest = Math.min(closest, d);
+                if (d < closest) {
+                    closest = d;
+                    closestAt = runTo;
+                }
             } else if (runFrom >= 0) {
-                runs.add(new double[] {runFrom, runTo, closest});
+                runs.add(new double[] {runFrom, runTo, closest, closestAt});
                 runFrom = -1;
             }
         }
         if (runFrom >= 0) {
-            runs.add(new double[] {runFrom, runTo, closest});
+            runs.add(new double[] {runFrom, runTo, closest, closestAt});
         }
         if (runs.isEmpty()) {
             return found;
@@ -202,29 +206,42 @@ public final class TrackRenderGeometry {
         double[] ownerRange = range(level, owner), otherRange = range(level, other);
         List<double[]> ownerClash = clashes(level, owner), otherClash = clashes(level, other);
         for (double[] run : runs) {
-            // They have to cross, not just run close.
-            if (run[2] > 0.3) {
+            // They have to cross, not just run close; and where they cross has to be clear of both curves' ends and the
+            // turnouts there. The piece takes as much of each either side of that as it may.
+            if (run[2] > 0.3 || run[3] < ownerRange[0] || run[3] > ownerRange[1]) {
                 continue;
             }
+            double ownerFrom = Math.max(run[0], ownerRange[0]), ownerTo = Math.min(run[1], ownerRange[1]);
             List<Vec3d> ownerRun = new ArrayList<>();
             for (double s = run[0]; s <= run[1] + 1e-9; s += 0.25) {
                 ownerRun.add(a.positionAt(Math.min(s, run[1])));
             }
             ownerRun.add(a.positionAt(run[1]));
-            double otherFrom = -1, otherTo = -1;
+            Vec3d crossing = a.positionAt(run[3]);
+            double otherFrom = -1, otherTo = -1, otherAt = 0, otherClosest = Double.MAX_VALUE;
             for (double s = 0; s <= b.length() + 1e-9; s += step) {
-                if (distanceTo(ownerRun, b.positionAt(Math.min(s, b.length()))) < CROSS_REACH) {
+                Vec3d p = b.positionAt(Math.min(s, b.length()));
+                if (distanceTo(ownerRun, p) < CROSS_REACH) {
                     if (otherFrom < 0) {
                         otherFrom = s;
                     }
                     otherTo = Math.min(s, b.length());
+                    double d = p.subtract(crossing).horizontalLength();
+                    if (d < otherClosest) {
+                        otherClosest = d;
+                        otherAt = otherTo;
+                    }
                 }
             }
-            if (otherFrom < 0 || run[0] < ownerRange[0] || run[1] > ownerRange[1] || otherFrom < otherRange[0] || otherTo > otherRange[1]
-                    || clashes(ownerClash, run[0], run[1]) || clashes(otherClash, otherFrom, otherTo)) {
+            if (otherFrom < 0 || otherAt < otherRange[0] || otherAt > otherRange[1]) {
                 continue;
             }
-            found.add(new CurveCross(owner, other, run[0], run[1], otherFrom, otherTo));
+            otherFrom = Math.max(otherFrom, otherRange[0]);
+            otherTo = Math.min(otherTo, otherRange[1]);
+            if (clashes(ownerClash, ownerFrom, ownerTo) || clashes(otherClash, otherFrom, otherTo)) {
+                continue;
+            }
+            found.add(new CurveCross(owner, other, ownerFrom, ownerTo, otherFrom, otherTo));
         }
         return found;
     }
@@ -487,6 +504,10 @@ public final class TrackRenderGeometry {
         }
     }
 
+    // Turnouts at a curve's two ends that come within this (blocks) of meeting along it share all of it: the stretch left
+    // between them is too short to be laid as plain curve (and in a scissors holds the diamond).
+    private static final double SHARE_GAP = 4;
+
     // How many turnouts a piece takes in at most, so a long run of them can't make one huge piece.
     private static final int MAX_COMPLEX = 8;
 
@@ -531,7 +552,7 @@ public final class TrackRenderGeometry {
     private static TrackTurnouts.@Nullable Turnout sharing(BlockGetter level, TrackConnection curve, TrackTurnouts.Turnout turnout) {
         BlockPos far = curve.other(turnout.node());
         TrackTurnouts.Turnout other = TrackTurnouts.at(level, far, curve.leavingDir(far));
-        return other != null && turnout.length() + other.length() >= curve.path().length() - 1e-3 ? other : null;
+        return other != null && turnout.length() + other.length() >= curve.path().length() - SHARE_GAP ? other : null;
     }
 
     private static void add(List<TrackTurnouts.Turnout> turnouts, TrackTurnouts.Turnout turnout) {
@@ -657,7 +678,7 @@ public final class TrackRenderGeometry {
         Dir8 dir = curve.leavingDir(far);
         for (TrackTurnouts.Turnout other : turnouts) {
             if (other.node().equals(far) && other.dir() == dir) {
-                return turnout.length() + other.length() >= curve.path().length() - 1e-3;
+                return turnout.length() + other.length() >= curve.path().length() - SHARE_GAP;
             }
         }
         return false;
