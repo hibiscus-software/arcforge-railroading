@@ -63,8 +63,13 @@
       "fuel": "#arcforge_railroading:locomotive_diesel",
       "idle": 15,
       "full": 341,
-      "rpm": [315, 900]
-    }
+      "rpm": [315, 900],
+      "start": 3
+    },
+    "exhausts": [
+      [0, 92.9, -38.5],
+      [0, 92.9, 2.7]
+    ]
   },
   "cab": {
     "seat": [24, 66, 93],

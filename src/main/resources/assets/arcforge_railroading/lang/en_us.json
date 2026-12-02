@@ -63,6 +63,8 @@
   "message.arcforge_railroading.stock.out.water": "No Water",
   "message.arcforge_railroading.stock.out.coal": "No Coal",
   "message.arcforge_railroading.stock.out.power": "No Power",
+  "message.arcforge_railroading.stock.engine.off": "Engine Off",
+  "message.arcforge_railroading.stock.engine.starting": "Starting",
   "message.arcforge_railroading.stock.forward": "Forward",
   "message.arcforge_railroading.stock.neutral": "Neutral",
   "message.arcforge_railroading.stock.reverse": "Reverse",
@@ -105,6 +107,9 @@
   "subtitles.arcforge_railroading.stock.door_close": "Cab door shuts",
   "key.arcforge_railroading.couple": "Couple / Uncouple",
   "key.arcforge_railroading.throw_switch": "Throw Switch Ahead",
+  "key.arcforge_railroading.engine": "Start / Stop Engine",
+  "subtitles.arcforge_railroading.stock.engine_run": "Locomotive engine runs",
+  "subtitles.arcforge_railroading.stock.engine_crank": "Locomotive engine cranks",
   "subtitles.arcforge_railroading.stock.couple": "Couplers close",
   "subtitles.arcforge_railroading.stock.uncouple": "Coupler lets go"
 }

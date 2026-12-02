@@ -167,15 +167,17 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
 
     // What makes a locomotive a diesel-electric: a diesel engine that turns a generator, which feeds the motors on its
     // axles. Its fuel tank; the fluids it burns, as a tag; how much of them it burns an hour, in mB, idling and with the
-    // generator giving the engine's whole power; and how fast it turns, in rpm, idling and in the last notch.
-    public record Diesel(Store tank, TagKey<Fluid> fuel, double idle, double full, double idleRpm, double maxRpm) {
+    // generator giving the engine's whole power; how fast it turns, in rpm, idling and in the last notch; and how long
+    // its starter cranks it before it runs, in seconds (3 left out).
+    public record Diesel(Store tank, TagKey<Fluid> fuel, double idle, double full, double idleRpm, double maxRpm, double start) {
         static final Codec<Diesel> CODEC = RecordCodecBuilder.<Diesel>create(i -> i.group(
                 Store.CODEC.fieldOf("tank").forGetter(Diesel::tank),
                 TagKey.hashedCodec(Registries.FLUID).fieldOf("fuel").forGetter(Diesel::fuel),
                 Codec.doubleRange(0, 1e6).fieldOf("idle").forGetter(Diesel::idle),
                 Codec.doubleRange(0, 1e6).fieldOf("full").forGetter(Diesel::full),
-                Codec.doubleRange(1, 1e5).listOf(2, 2).fieldOf("rpm").forGetter(diesel -> List.of(diesel.idleRpm, diesel.maxRpm))
-        ).apply(i, (tank, fuel, idle, full, rpm) -> new Diesel(tank, fuel, idle, full, rpm.get(0), rpm.get(1)))).validate(diesel ->
+                Codec.doubleRange(1, 1e5).listOf(2, 2).fieldOf("rpm").forGetter(diesel -> List.of(diesel.idleRpm, diesel.maxRpm)),
+                Codec.doubleRange(0, 60).optionalFieldOf("start", 3.0).forGetter(Diesel::start)
+        ).apply(i, (tank, fuel, idle, full, rpm, start) -> new Diesel(tank, fuel, idle, full, rpm.get(0), rpm.get(1), start))).validate(diesel ->
                 diesel.maxRpm < diesel.idleRpm ? DataResult.error(() -> "A diesel engine turns no slower in its last notch than idling")
                         : diesel.full < diesel.idle * diesel.maxRpm / diesel.idleRpm ? DataResult.error(() -> "A diesel engine burns more at full power than turning over at its top speed")
                         : DataResult.success(diesel));
@@ -240,15 +242,18 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
 
     // A locomotive's engine: its power in W, the most it can pull with in N (from a stand, before its power is the
     // limit), the speed in m/s above which it pulls no more, and what kind it is: a diesel-electric has its diesel, a
-    // steam locomotive its steam, an electric one its electric. One that's no kind runs on nothing.
-    public record Engine(double power, double tractiveEffort, double maxSpeed, Optional<Diesel> diesel, Optional<Steam> steam, Optional<Electric> electric) {
+    // steam locomotive its steam, an electric one its electric. One that's no kind runs on nothing. And where its
+    // exhaust comes out, as points in the model: the tops of its stacks, which smoke while it runs.
+    public record Engine(double power, double tractiveEffort, double maxSpeed, Optional<Diesel> diesel, Optional<Steam> steam, Optional<Electric> electric,
+            List<Vec3d> exhausts) {
         public static final Codec<Engine> CODEC = RecordCodecBuilder.<Engine>create(i -> i.group(
                 Codec.doubleRange(1, 1e9).fieldOf("power").forGetter(Engine::power),
                 Codec.doubleRange(1, 1e9).fieldOf("tractive_effort").forGetter(Engine::tractiveEffort),
                 Codec.doubleRange(0.1, 200).fieldOf("max_speed").forGetter(Engine::maxSpeed),
                 Diesel.CODEC.optionalFieldOf("diesel").forGetter(Engine::diesel),
                 Steam.CODEC.optionalFieldOf("steam").forGetter(Engine::steam),
-                Electric.CODEC.optionalFieldOf("electric").forGetter(Engine::electric)
+                Electric.CODEC.optionalFieldOf("electric").forGetter(Engine::electric),
+                VECTOR.listOf(0, 8).optionalFieldOf("exhausts", List.of()).forGetter(Engine::exhausts)
         ).apply(i, Engine::new)).validate(engine -> (engine.diesel.isPresent() ? 1 : 0) + (engine.steam.isPresent() ? 1 : 0) + (engine.electric.isPresent() ? 1 : 0) > 1
                 ? DataResult.error(() -> "An engine is one kind: diesel, steam or electric") : DataResult.success(engine));
 
@@ -262,6 +267,11 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         public double draw(double pull, double along, double most) {
             double hard = pull / tractiveEffort;
             return Math.min(most, pull * Math.max(along, 0) + WINDINGS * power * hard * hard);
+        }
+
+        // How many ticks it takes to start: a diesel's cranking. The others start at once.
+        public int startTicks() {
+            return diesel.map(engine -> (int) Math.round(engine.start() * 20)).orElse(0);
         }
 
         // Its tank, if it has one: a diesel's fuel, a steam engine's water. And the fluids that go in it.

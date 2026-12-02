@@ -45,7 +45,7 @@ import net.zagdrath.arcforge.railroading.train.Vehicle;
 //
 // The couple key works the coupler at the end of the locomotive the driver is looking towards: it couples to stock
 // standing against that end, or lets go of what's coupled there. The switch key throws the next switch ahead of the
-// train.
+// train. The engine key starts the engine, and stops it.
 //
 // What its engine is doing is synced to every client, for the screens of its stores (StockStoreMenu) and the driver's
 // line.
@@ -53,7 +53,7 @@ public class LocomotiveEntity extends StockEntity {
     // How many ticks a held key takes to move its handle another notch.
     private static final int REPEAT = 4;
     // What a driver's client shows them (StockHud): the controls, packed as the throttle's notch, then the reverser, then
-    // the brake's notch, four bits each; the train's speed in km/h; and what the couple or switch key last did, which
+    // the brake's notch, four bits each, and then what the engine is doing (Vehicle's ENGINE_ numbers), two bits; the train's speed in km/h; and what the couple or switch key last did, which
     // changes each time one is pressed (see notice).
     private static final EntityDataAccessor<Integer> DATA_CONTROLS = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> DATA_SPEED = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.INT);
@@ -144,6 +144,28 @@ public class LocomotiveEntity extends StockEntity {
 
     public int speedKmh() {
         return entityData.get(DATA_SPEED);
+    }
+
+    // What its engine is doing, as a client has it: one of Vehicle's ENGINE_ numbers.
+    public int engine() {
+        return entityData.get(DATA_CONTROLS) >> 12 & 3;
+    }
+
+    // The driver pressed the engine key: an engine that's off is started, if it has what it runs on (a diesel's starter
+    // cranks it for a few seconds first), and one that's running is stopped. One being started is left to it.
+    public void ignition() {
+        Vehicle vehicle = vehicle();
+        StockDefinition definition = definition();
+        if (vehicle == null || definition == null || definition.engine().isEmpty() || !(level() instanceof ServerLevel level)) {
+            return;
+        }
+        StockDefinition.Engine engine = definition.engine().get();
+        if (vehicle.engine() == Vehicle.ENGINE_RUNNING) {
+            vehicle.stop();
+        } else if (vehicle.engine() == Vehicle.ENGINE_OFF && Train.fed(vehicle, engine)) {
+            vehicle.start(engine.startTicks());
+        }
+        Trains.get(level).setDirty();
     }
 
     // What the couple or switch key last did: a number that changes each time one is pressed, 0 before either ever was.
@@ -261,7 +283,7 @@ public class LocomotiveEntity extends StockEntity {
             held = 0;
             levered = false;
         }
-        entityData.set(DATA_CONTROLS, vehicle.throttle() | vehicle.reverser() + 1 << 4 | vehicle.brake() << 8);
+        entityData.set(DATA_CONTROLS, vehicle.throttle() | vehicle.reverser() + 1 << 4 | vehicle.brake() << 8 | vehicle.engine() << 12);
         entityData.set(DATA_SPEED, (int) Math.round(Math.abs(vehicle.train().speed()) * 3.6));
         double fuelUse = RailroadingConfig.FUEL_USE.get();
         entityData.set(DATA_PLANT, (int) Math.clamp(Math.round(vehicle.output() / 1000), 0, 0xFFFF)

@@ -418,7 +418,12 @@ final class StockGameTests {
         Vehicle vehicle = place(helper, new BlockPos(8, 2, 1), EAST);
         Train train = vehicle.train();
         double start = vehicle.pose().origin().x(), west = helper.absolutePos(BlockPos.ZERO).getX() + 0.5, east = west + 22;
-        helper.assertFalse(train.tick(level.registryAccess(), graph, trains), Component.literal("with its brake on, nothing happens"));
+        // (Its engine is idling, which is a change too: stopped, a tick changes nothing.)
+        train.tick(level.registryAccess(), graph, trains);
+        helper.assertTrue(train.speed() == 0 && vehicle.pose().origin().x() == start, Component.literal("with its brake on, it stands"));
+        vehicle.stop();
+        helper.assertFalse(train.tick(level.registryAccess(), graph, trains), Component.literal("and with its engine off too, nothing happens"));
+        vehicle.start(0);
 
         // Brake off, forward, full throttle: a second of it.
         vehicle.setControls(Vehicle.NOTCHES, 1, 0);
@@ -589,7 +594,8 @@ final class StockGameTests {
     // The MP15DC is a diesel-electric: it runs on the Diesel in its tank, 1,100 gallons of it (4,164 mB), and stands
     // dead without. The tank is opened from beside it, and filled and drained through the menu's top slot, with Diesel
     // and nothing else. Running, the engine idles on 15 mB an hour and burns up to 341 in the last notch, by what its
-    // generator is giving; with the reverser centred it's shut down. What's in the tank is saved.
+    // generator is giving. It's started with the engine key, which cranks it for three seconds, and stopped with it; and
+    // it stops when the tank runs dry. What's in the tank is saved, and whether the engine's running.
     static void fuel(GameTestHelper helper) {
         StockDefinition.Engine engine = mp15dc(helper).engine().get();
         helper.assertTrue(engine.diesel().isPresent(), Component.literal("the MP15DC has its diesel"));
@@ -613,10 +619,14 @@ final class StockGameTests {
         // Empty, as it's placed: the last notch does nothing.
         helper.assertTrue(vehicle.fluidAmount() == 0 && vehicle.fluid() == Fluids.EMPTY, Component.literal("it's placed with an empty tank"));
         vehicle.setControls(Vehicle.NOTCHES, 1, 0);
+        locomotive.ignition();
+        helper.assertValueEqual(vehicle.engine(), Vehicle.ENGINE_OFF, Component.literal("the engine, started with no fuel"));
+        vehicle.start(60);
         for (int tick = 0; tick < 20; tick++) {
             train.tick(level.registryAccess(), graph, trains);
         }
-        helper.assertTrue(train.speed() == 0 && vehicle.using() == 0 && vehicle.output() == 0, Component.literal("without fuel it stands dead, got " + train.speed()));
+        helper.assertTrue(train.speed() == 0 && vehicle.using() == 0 && vehicle.output() == 0 && vehicle.engine() == Vehicle.ENGINE_OFF,
+                Component.literal("without fuel it stands dead, got " + train.speed()));
         vehicle.setControls(0, 0, Vehicle.NOTCHES);
 
         // The tank is under the frame between the trucks: opened from the ground beside it, not from far off.
@@ -656,13 +666,31 @@ final class StockGameTests {
         Vehicle saved = Vehicle.CODEC.parse(NbtOps.INSTANCE, Vehicle.CODEC.encodeStart(NbtOps.INSTANCE, vehicle).getOrThrow()).getOrThrow();
         helper.assertTrue(saved.fluid() == dieselFluid && saved.fluidAmount() == 4000, Component.literal("the fuel is saved, got " + saved.fluidAmount()));
 
-        // The reverser forward, the throttle closed and the brake on: it idles. Centred again, it's shut down.
+        // Off, it burns nothing. The engine key starts it: three seconds of cranking, burning nothing yet, and then it
+        // idles, whichever way the reverser is. The key again stops it.
         vehicle.setControls(0, 1, Vehicle.NOTCHES);
         train.tick(level.registryAccess(), graph, trains);
-        helper.assertTrue(near(vehicle.using(), 15) && vehicle.output() == 0, Component.literal("it idles on 15 mB an hour, got " + vehicle.using()));
+        helper.assertTrue(vehicle.using() == 0 && vehicle.engine() == Vehicle.ENGINE_OFF && engine.startTicks() == 60, Component.literal("off, it burns nothing"));
+        locomotive.ignition();
+        helper.assertValueEqual(vehicle.engine(), Vehicle.ENGINE_STARTING, Component.literal("the engine, after the key"));
+        for (int tick = 0; tick < 59; tick++) {
+            train.tick(level.registryAccess(), graph, trains);
+            // The key does nothing while it's cranking.
+            locomotive.ignition();
+            helper.assertTrue(vehicle.engine() == Vehicle.ENGINE_STARTING && vehicle.using() == 0, Component.literal("cranking, on tick " + tick));
+        }
+        train.tick(level.registryAccess(), graph, trains);
+        helper.assertTrue(vehicle.engine() == Vehicle.ENGINE_RUNNING && near(vehicle.using(), 15) && vehicle.output() == 0,
+                Component.literal("after three seconds it idles on 15 mB an hour, got " + vehicle.using()));
+        helper.assertValueEqual(Vehicle.CODEC.parse(NbtOps.INSTANCE, Vehicle.CODEC.encodeStart(NbtOps.INSTANCE, vehicle).getOrThrow()).getOrThrow().engine(),
+                Vehicle.ENGINE_RUNNING, Component.literal("the engine, saved running"));
         vehicle.setControls(0, 0, Vehicle.NOTCHES);
         train.tick(level.registryAccess(), graph, trains);
-        helper.assertTrue(vehicle.using() == 0, Component.literal("in neutral it's shut down"));
+        helper.assertTrue(near(vehicle.using(), 15), Component.literal("in neutral it idles too"));
+        locomotive.ignition();
+        train.tick(level.registryAccess(), graph, trains);
+        helper.assertTrue(vehicle.engine() == Vehicle.ENGINE_OFF && vehicle.using() == 0, Component.literal("the key again stops it"));
+        vehicle.start(0);
         // The last notch: it pulls away, burning more as its generator is loaded, and never more than flat out.
         vehicle.setControls(Vehicle.NOTCHES, 1, 0);
         train.tick(level.registryAccess(), graph, trains);
@@ -685,7 +713,8 @@ final class StockGameTests {
             train.tick(level.registryAccess(), graph, trains);
         }
         helper.assertTrue(vehicle.fluidAmount() == 0 && vehicle.fluid() == Fluids.EMPTY, Component.literal("the last of it is burnt"));
-        helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && vehicle.using() == 0, Component.literal("and dry, it pulls nothing"));
+        helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && vehicle.using() == 0 && vehicle.engine() == Vehicle.ENGINE_OFF,
+                Component.literal("and dry, it stops and pulls nothing"));
         vehicle.setControls(0, 0, Vehicle.NOTCHES);
         run(helper, train, 4000);
         done(helper, vehicle);
@@ -818,9 +847,12 @@ final class StockGameTests {
         tank.getSlot(StockStoreMenu.SLOT_IN).set(new ItemStack(Items.WATER_BUCKET));
         helper.assertTrue(tank.transfer(vehicle, definition) && vehicle.fluid() == Fluids.WATER && vehicle.fluidAmount() == 1000, Component.literal("a bucket of water fills the tank"));
 
-        // In steam with the regulator shut: 3% of its full rate. Pulling at its whole power: all of it.
+        // Started (at once: there's no cranking a fire), in steam with the regulator shut: 3% of its full rate. Pulling at
+        // its whole power: all of it.
         vehicle.setFluid(Fluids.WATER, 20000);
         vehicle.setControls(0, 1, Vehicle.NOTCHES);
+        helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && vehicle.using() == 0 && engine.startTicks() == 0, Component.literal("not started, it uses nothing"));
+        vehicle.start(engine.startTicks());
         helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && near(vehicle.using(), 300) && near(vehicle.firing(), 300 / 7.0) && vehicle.output() == 0,
                 Component.literal("standing in steam, got " + vehicle.using() + " mB and " + vehicle.firing() + " kg an hour"));
         vehicle.setControls(Vehicle.NOTCHES, 1, 0);
@@ -832,12 +864,12 @@ final class StockGameTests {
         }
         helper.assertTrue(vehicle.fluidAmount() == 20000 - 11 && near(8000 - vehicle.coal(), 80 * 10000 / 7.0 / 72000),
                 Component.literal("after four seconds, " + vehicle.fluidAmount() + " mB and " + vehicle.coal() + " kg left"));
-        // The reverser centred, the fire's banked. Out of coal or of water, it stops.
-        vehicle.setControls(0, 0, Vehicle.NOTCHES);
-        helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && vehicle.using() == 0 && vehicle.firing() == 0, Component.literal("in neutral it uses nothing"));
-        vehicle.setControls(Vehicle.NOTCHES, 1, 0);
+        // Stopped, it uses nothing. Out of coal or of water, it stops itself.
+        vehicle.stop();
+        helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && vehicle.using() == 0 && vehicle.firing() == 0, Component.literal("stopped it uses nothing"));
+        vehicle.start(0);
         vehicle.setCoal(0);
-        helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && vehicle.using() == 0, Component.literal("out of coal it stops"));
+        helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && vehicle.using() == 0 && vehicle.engine() == Vehicle.ENGINE_OFF, Component.literal("out of coal it stops"));
         vehicle.setCoal(1234.5);
         vehicle.setFluid(Fluids.EMPTY, 0);
         helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && vehicle.firing() == 0, Component.literal("and out of water"));
@@ -862,6 +894,7 @@ final class StockGameTests {
         vehicle.setControls(Vehicle.NOTCHES, 1, 0);
         helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && vehicle.output() == 0, Component.literal("flat, it doesn't pull"));
         vehicle.setEnergy(1000);
+        vehicle.start(engine.startTicks());
         vehicle.setControls(0, 1, Vehicle.NOTCHES);
         helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && near(vehicle.output(), 80000), Component.literal("switched on it draws its auxiliaries' 80 kW, got " + vehicle.output()));
         vehicle.setControls(Vehicle.NOTCHES, 1, 0);
@@ -1482,10 +1515,11 @@ final class StockGameTests {
         return connection;
     }
 
-    // Stands an MP15DC with its middle at pos, which has to work, with a full tank of Diesel.
+    // Stands an MP15DC with its middle at pos, which has to work, with a full tank of Diesel and its engine running.
     private static Vehicle place(GameTestHelper helper, BlockPos pos, Vec3d facing) {
         Vehicle vehicle = place(helper, MP15DC, pos, facing);
         vehicle.setFluid(BuiltInRegistries.FLUID.getValue(Identifier.parse("arcforge:diesel")), mp15dc(helper).engine().get().diesel().get().tank().capacity());
+        vehicle.start(0);
         return vehicle;
     }
 

@@ -29,6 +29,10 @@ public final class RailroadingKeys {
     public static final KeyMapping THROW_SWITCH = new KeyMapping("key." + ArcforgeRailroading.MODID + ".throw_switch", KeyConflictContext.IN_GAME,
             InputConstants.Type.KEYBOARD, InputConstants.KEY_X, CATEGORY);
 
+    // In a locomotive's cab: starts its engine, and stops it.
+    public static final KeyMapping ENGINE = new KeyMapping("key." + ArcforgeRailroading.MODID + ".engine", KeyConflictContext.IN_GAME,
+            InputConstants.Type.KEYBOARD, InputConstants.KEY_I, CATEGORY);
+
     private RailroadingKeys() {}
 
     public static void register(RegisterKeyMappingsEvent event) {
@@ -36,5 +40,6 @@ public final class RailroadingKeys {
         event.register(WIDE_CURVE);
         event.register(COUPLE);
         event.register(THROW_SWITCH);
+        event.register(ENGINE);
     }
 }

@@ -173,8 +173,9 @@ public final class Train {
                 // The way it's pulling, along the train, and how hard at the train's speed that way.
                 int way = vehicle.reverser() * vehicle.facing();
                 StockDefinition.Engine engine = definition.engine().get();
+                int was = vehicle.engine();
                 pull += way * run(vehicle, engine, speed * way);
-                burnt |= consume(vehicle, engine);
+                burnt |= consume(vehicle, engine) | vehicle.engine() != was;
             }
         }
         if (speed == 0) {
@@ -187,6 +188,13 @@ public final class Train {
         // Slowed through a stand, it stops: whether it sets off the other way is the next tick's question.
         speed = next * speed < 0 ? 0 : next;
         return burnt;
+    }
+
+    // Whether a locomotive has what its engine runs on: a diesel-electric fuel in its tank, a steam locomotive water in
+    // its tank and coal in its bunker, an electric one charge in its battery.
+    public static boolean fed(Vehicle vehicle, StockDefinition.Engine engine) {
+        return (engine.diesel().isEmpty() || vehicle.fluidAmount() > 0) && (engine.steam().isEmpty() || vehicle.fluidAmount() > 0 && vehicle.coal() > 0)
+                && (engine.electric().isEmpty() || vehicle.energy() > 0);
     }
 
     // Takes from a locomotive what its engine used in the tick it has just run (see run): fuel or water from its tank,
@@ -202,27 +210,25 @@ public final class Train {
     // A tick of a locomotive's engine, at the train's speed the way its reverser is set (in m/s): says how hard it
     // pulls, in N, and leaves with the vehicle what the engine is doing (Vehicle.output, Vehicle.burning).
     //
-    // An engine runs while its reverser is out of neutral and it has what it runs on: a diesel-electric fuel in its
-    // tank, a steam locomotive water in its tank and coal in its bunker, an electric one charge in its battery. With the
-    // reverser centred it's shut down (a steam locomotive's fire banked), and uses nothing; out of what it runs on it
-    // stops, and pulls nothing. Running, it works as hard as pulling at this speed takes, up to its notch's share of its
-    // power, and uses what that takes:
+    // An engine runs once it's been started (Vehicle.start: a diesel's takes a few seconds of cranking) until it's stopped,
+    // and while it has what it runs on (fed): out of that it stops, and has to be started again. Off or starting it
+    // uses nothing and pulls nothing. Running, it works as hard as pulling at this speed takes, up to its notch's share
+    // of its power (nothing, with the reverser centred or the throttle closed), and uses what that takes:
     // - a diesel-electric turns at its notch's speed, loaded by what its motors draw, and burns fuel by both;
     // - a steam locomotive boils water for the work, on top of what it uses standing in steam, and burns the coal that
     //   boils it;
     // - an electric one draws what its motors do and its auxiliaries on top.
-    // An engine that's no kind pulls on nothing.
+    // An engine that's no kind runs on nothing.
     public static double run(Vehicle vehicle, StockDefinition.Engine engine, double along) {
         StockDefinition.Diesel diesel = engine.diesel().orElse(null);
         StockDefinition.Steam steam = engine.steam().orElse(null);
         StockDefinition.Electric electric = engine.electric().orElse(null);
-        boolean fed = (diesel == null || vehicle.fluidAmount() > 0) && (steam == null || vehicle.fluidAmount() > 0 && vehicle.coal() > 0)
-                && (electric == null || vehicle.energy() > 0);
-        if (vehicle.reverser() == 0 || !fed) {
+        vehicle.turnOver(fed(vehicle, engine));
+        if (vehicle.engine() != Vehicle.ENGINE_RUNNING) {
             vehicle.setPlant(0, 0, 0);
             return 0;
         }
-        int notch = Math.clamp(vehicle.throttle(), 0, Vehicle.NOTCHES);
+        int notch = vehicle.reverser() == 0 ? 0 : Math.clamp(vehicle.throttle(), 0, Vehicle.NOTCHES);
         double pulls = pull(engine, notch, along);
         double output = engine.draw(pulls, along, engine.power() * NOTCH_POWER[notch]);
         double load = output / engine.power();

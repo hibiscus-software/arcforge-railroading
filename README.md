@@ -142,8 +142,19 @@ controls, shown above the hotbar with its speed (`Throttle 3 - Forward - Brake 0
 The throttle does nothing with the reverser in neutral, which is where it starts. The controls stay as you leave them:
 get out with the throttle open and the locomotive carries on without you.
 
-A locomotive needs what it runs on (see [Fuel](#fuel)): out of it, the line ends with what it's out of (`- No Fuel`,
-`- No Water`, `- No Coal`, `- No Power`) and the throttle does nothing.
+The engine has to be running. The **Start / Stop Engine** key (I by default) starts it from the seat: the MP15DC's
+starter cranks it for three seconds, with the sound of it and thick white smoke from its stacks, and then it idles.
+The same key stops it. While it's off the line ends `- Engine Off`, and while it's cranking `- Starting`; the throttle
+does nothing until it runs. It stays as you leave it, running or stopped.
+
+A locomotive needs what it runs on (see [Fuel](#fuel)): out of it, the engine stops, the line ends with what it's out
+of (`- No Fuel`, `- No Water`, `- No Coal`, `- No Power`), and it won't start again until it has some.
+
+You hear the engine and see its exhaust from wherever you are, and both follow the throttle. At an idle it turns over
+slowly and quietly, with a thin white haze from the two stacks on the hood. Each notch brings the engine's speed up,
+from 315 rpm to 900 in notch 8, easing from one to the next, and louder; and more smoke, faster, thicker and greyer:
+white at an idle, light grey in the middle notches, grey in the last. The smoke leaves the stack going up and going
+the way the locomotive is, and the air stops it and spreads it: from a moving locomotive it lies back along the train.
 
 Each notch of the throttle is a share of the engine's pull and power, small in the low notches, and a speed it won't
 pull beyond, an eighth of the locomotive's top speed a notch. So an MP15DC on its own settles at about 12 km/h in notch
@@ -184,13 +195,13 @@ with it. The locomotive is placed with its tank empty, and what's in it is kept 
 The numbers are the real locomotive's, a mB counting as a litre (a bucket is a cubic metre, as a block is):
 
 - The tank holds **4,164 mB**: 1,100 US gallons.
-- The engine runs while the reverser is out of neutral, and is shut down, burning nothing, with it centred.
+- The engine burns nothing while it's off or being started.
 - Running with the throttle closed it idles on **15 mB an hour** (4 gallons).
 - In a notch it turns faster and is loaded by what its motors draw, up to that notch's share of its 1,119 kW (1,500
   hp): about 33 mB an hour pulling in notch 1, 58 in 2, 94 in 3, 136 in 4, 184 in 5, 236 in 6, 290 in 7 and **341 in
   notch 8** (90 gallons). Standing at a stall, or running light at its notch's speed, it burns less: the motors draw
   only what the pull at that speed takes.
-- Out of fuel the engine stops and the locomotive coasts.
+- Out of fuel the engine stops and the locomotive coasts. Fill the tank and start it again.
 
 That's real time, so a full tank is about twelve hours of play in notch 8 and far longer switching. `fuelUse` in the
 config multiplies what's burnt (72 makes it a day's fuel in a Minecraft day).
@@ -305,8 +316,9 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
     "diesel": {
       "tank": {"name": "diesel_tank", "box": {"min": [-30, 4, -27], "max": [30, 21, 21]}, "capacity": 4164},
       "fuel": "#arcforge_railroading:locomotive_diesel",
-      "idle": 15, "full": 341, "rpm": [315, 900]
-    }
+      "idle": 15, "full": 341, "rpm": [315, 900], "start": 3
+    },
+    "exhausts": [[0, 92.9, -38.5], [0, 92.9, 2.7]]
   },
   "cab": {"seat": [24, 66, 93], "exit": [6, 51, 93], "chair": {"name": "engineer_chair", "group": "chair_engineer", "pivot": [24, 93]}},
   "doors": [
@@ -330,7 +342,8 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
 | `engine.steam` | A steam locomotive. Its water `tank` and its coal `bunker`, each a store as below (the bunker's `capacity` in kg). Optionally `water`, the fluid tag that's water to it (`#minecraft:water`), and how it uses them: `steam_rate`, the mB of water boiled for each kWh (10, a superheated engine; about 14 for a saturated one); `evaporation`, the mB a kg of coal boils (7); and `standby`, the share of its full rate it uses standing in steam (0.03) |
 | `engine.electric` | An electric locomotive. Its `battery`, a store as below (its `capacity` in FE), and optionally `auxiliary`, the share of its power its auxiliaries draw whenever it's switched on (0.02) |
 | `tank` | A tank for a load, on rolling stock: a store as below, its `capacity` in mB. It takes any liquid |
-| `engine.diesel` | A diesel-electric. The fuel `tank`: its `name`, the `box` in the model players look at to open it (`min` and `max`), and its `capacity` in mB. The `fuel` it burns, a fluid tag. What it burns in mB an hour, `idle` and at `full` power. And its `rpm`, idling and in notch 8: turning over unloaded in a notch it burns `idle` times that notch's rpm over the idle rpm, and its load adds the rest in proportion |
+| `engine.diesel` | A diesel-electric. The fuel `tank`: its `name`, the `box` in the model players look at to open it (`min` and `max`), and its `capacity` in mB. The `fuel` it burns, a fluid tag. What it burns in mB an hour, `idle` and at `full` power. And its `rpm`, idling and in notch 8: turning over unloaded in a notch it burns `idle` times that notch's rpm over the idle rpm, and its load adds the rest in proportion. And `start`, the seconds its starter cranks it before it runs (3). A steam or an electric locomotive starts at once |
+| `engine.exhausts` | Where the engine's exhaust comes out, as points in the model: the tops of its stacks, which smoke while it runs |
 | `cab` | A locomotive's cab: the point in the model its driver's `seat` is at (the top of the cushion; the driver's eyes are about a block above it). Optionally the point they're stood at when they get up (`exit`: without it they're put down on the ground beside the locomotive), and the `chair`: its `name`, the model `group` it's made of, and where its post stands, across and along the stock (`pivot`), which it turns on. With a chair, a player drives by using the chair; without one, by using the locomotive anywhere |
 | `doors` | Up to eight doors players open and shut, each with its `name`, the model `group` that swings, where its `hinge` stands, across and along the stock, and its `swing` to stand open, in degrees (seen from above with the front at the top, positive is anticlockwise) |
 
@@ -358,7 +371,12 @@ thin bars one above another, 3 to 12 px apart, are a ladder, to climb. A step up
 fits where there's 0.4 of a block (6.4 px) across.
 
 The couplers' sounds are `arcforge_railroading:stock.couple` and `stock.uncouple`, made for now of the game's own
-sounds; a resource pack can give them recordings.
+sounds; a resource pack can give them recordings. The engine's are `stock.engine_run`, a loop of the engine at 525
+rpm that the game plays from 0.6 of its speed at an idle to 1.71 in notch 8, and `stock.engine_crank`, the three
+seconds of its starting and a short tail that fades. They aren't recordings: `tools/engine_sound_gen.py` works them
+out (an EMD two-stroke V12's uneven firing, its exhaust, its blower and its starter), and a resource pack can replace
+them with the real thing. The exhaust is the particle `arcforge_railroading:exhaust`, drawn with the game's own big
+smoke.
 
 A store (a tank, a bunker, a battery) is `{"name": ..., "box": {"min": [x, y, z], "max": [x, y, z]}, "capacity": ...}`:
 the name it goes by, the box in the model players look at to open it, and how much it holds. Stock has one tank at

@@ -42,8 +42,12 @@ public final class Vehicle {
             Codec.INT.optionalFieldOf("doors", 0).forGetter(Vehicle::doors),
             Tank.CODEC.optionalFieldOf("tank", Tank.NONE).forGetter(vehicle -> new Tank(vehicle.fluid, vehicle.fluidAmount, vehicle.fluidUsed)),
             Codec.doubleRange(0, 1e12).optionalFieldOf("coal", 0.0).forGetter(Vehicle::coal),
-            Codec.doubleRange(0, 1e12).optionalFieldOf("energy", 0.0).forGetter(Vehicle::energy)
+            Codec.doubleRange(0, 1e12).optionalFieldOf("energy", 0.0).forGetter(Vehicle::energy),
+            Codec.BOOL.optionalFieldOf("started", false).forGetter(vehicle -> vehicle.started)
     ).apply(i, Vehicle::new));
+
+    // What a locomotive's engine is doing: off, being started (a diesel's starter cranking it), or running.
+    public static final int ENGINE_OFF = 0, ENGINE_STARTING = 1, ENGINE_RUNNING = 2;
 
     // What's in a tank, as it's saved: the fluid, how many mB of it, and how much of the next mB is used already.
     private record Tank(Fluid fluid, int amount, double used) {
@@ -73,6 +77,10 @@ public final class Vehicle {
     private int fluidAmount;
     private double fluidUsed;
     private double coal, energy;
+    // A locomotive's engine: whether it's started, and running; and how many ticks of starting it has left, which isn't
+    // saved (one saved part way through starting is off).
+    private boolean started;
+    private int cranking;
     // Not saved: the train it's in, the entity showing it, and how many checks in a row have found its track gone.
     @Nullable Train train;
     @Nullable StockEntity entity;
@@ -83,12 +91,13 @@ public final class Vehicle {
 
     // New stock stands with its brake on.
     public Vehicle(ResourceKey<StockDefinition> stock, StockPose pose) {
-        this(UUID.randomUUID(), stock, pose, false, 0, 0, NOTCHES, 0, Tank.NONE, 0, 0);
+        this(UUID.randomUUID(), stock, pose, false, 0, 0, NOTCHES, 0, Tank.NONE, 0, 0, false);
     }
 
     private Vehicle(UUID id, ResourceKey<StockDefinition> stock, StockPose pose, boolean flipped, int throttle, int reverser, int brake, int doors,
-            Tank tank, double coal, double energy) {
+            Tank tank, double coal, double energy, boolean started) {
         this.doors = doors;
+        this.started = started;
         setFluid(tank.fluid, tank.amount);
         this.fluidUsed = this.fluidAmount > 0 ? tank.used : 0;
         this.coal = coal;
@@ -242,6 +251,36 @@ public final class Vehicle {
             used = true;
         }
         return used;
+    }
+
+    // What its engine is doing: one of the ENGINE_ numbers.
+    public int engine() {
+        return started ? ENGINE_RUNNING : cranking > 0 ? ENGINE_STARTING : ENGINE_OFF;
+    }
+
+    // Starts its engine, if it's off: after that many ticks of starting it runs, or at once for none. Whether it has
+    // what it runs on is for whoever starts it to see to (Train.fed): without, it stops again. Whoever does marks the
+    // Trains changed.
+    public void start(int ticks) {
+        if (engine() == ENGINE_OFF) {
+            started = ticks <= 0;
+            cranking = Math.max(0, ticks);
+        }
+    }
+
+    // Stops its engine. Whoever does marks the Trains changed.
+    public void stop() {
+        started = false;
+        cranking = 0;
+    }
+
+    // A tick of its engine's own: one being started is a tick nearer running, and one without what it runs on stops.
+    void turnOver(boolean fed) {
+        if (!fed) {
+            stop();
+        } else if (cranking > 0 && --cranking == 0) {
+            started = true;
+        }
     }
 
     // What its engine was doing last tick: the power it gave, in W (a diesel-electric's generator, a steam engine's

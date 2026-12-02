@@ -42,5 +42,23 @@
         "pitch": 0.8
       }
     ]
+  },
+  "stock.engine_run": {
+    "subtitle": "subtitles.arcforge_railroading.stock.engine_run",
+    "sounds": [
+      {
+        "name": "arcforge_railroading:stock/engine_run",
+        "stream": false
+      }
+    ]
+  },
+  "stock.engine_crank": {
+    "subtitle": "subtitles.arcforge_railroading.stock.engine_crank",
+    "sounds": [
+      {
+        "name": "arcforge_railroading:stock/engine_crank",
+        "stream": false
+      }
+    ]
   }
 }

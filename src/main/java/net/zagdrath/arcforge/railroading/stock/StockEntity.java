@@ -377,7 +377,7 @@ public abstract class StockEntity extends VehicleEntity {
     }
 
     // Where a point of the body's model (in px) is in the world now.
-    protected Vec3 bodyPoint(Vec3d point) {
+    public Vec3 bodyPoint(Vec3d point) {
         return position().add(TrackNodes.toVec3(frame().point(point.x() * StockDefinition.PX, point.y() * StockDefinition.PX, point.z() * StockDefinition.PX)));
     }
 

@@ -22,6 +22,7 @@ import net.zagdrath.arcforge.railroading.registry.ModMenuTypes;
 import net.zagdrath.arcforge.railroading.stock.client.StockStoreScreen;
 import net.zagdrath.arcforge.railroading.stock.client.StockCollider;
 import net.zagdrath.arcforge.railroading.stock.client.StockControls;
+import net.zagdrath.arcforge.railroading.stock.client.StockEffects;
 import net.zagdrath.arcforge.railroading.stock.client.StockHud;
 import net.zagdrath.arcforge.railroading.stock.client.StockModels;
 import net.zagdrath.arcforge.railroading.stock.client.StockRenderer;
@@ -42,6 +43,7 @@ public class ArcforgeRailroadingClient {
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
         modEventBus.addListener(ArcforgeRailroadingClient::registerRenderers);
         modEventBus.addListener(ArcforgeRailroadingClient::registerScreens);
+        modEventBus.addListener(StockEffects::registerParticles);
         modEventBus.addListener(RailroadingKeys::register);
         modEventBus.addListener(ArcforgeRailroadingClient::addReloadListeners);
         modEventBus.addListener(StockHud::register);
@@ -51,6 +53,7 @@ public class ArcforgeRailroadingClient {
         NeoForge.EVENT_BUS.addListener(CurveTargeting::onClientTick);
         NeoForge.EVENT_BUS.addListener(CurveBreaking::onClientTick);
         NeoForge.EVENT_BUS.addListener(StockControls::onClientTick);
+        NeoForge.EVENT_BUS.addListener(StockEffects::onClientTick);
         NeoForge.EVENT_BUS.addListener(StockCollider::onClientTick);
         NeoForge.EVENT_BUS.addListener(StockTargets::onClientTick);
         NeoForge.EVENT_BUS.addListener(StockTargets::onInteraction);
