@@ -74,6 +74,10 @@ public final class StockCollider {
     private static boolean standing;
     // Whether they were on one of its ladders.
     private static boolean climbing;
+    // The stock they were sitting in last tick, by its entity's id, or -1.
+    private static int seated = -1;
+    // How far above where they're found a player just up from a seat is taken to have been, in blocks.
+    private static final double STOOD_UP = 0.25;
 
     private StockCollider() {}
 
@@ -83,6 +87,7 @@ public final class StockCollider {
             return;
         }
         if (player.isPassenger() || player.isSpectator() || player.noPhysics || !player.isAlive()) {
+            seated = player.getVehicle() instanceof StockEntity stock ? stock.getId() : -1;
             before = new HashMap<>();
             riding = null;
             standing = false;
@@ -92,6 +97,14 @@ public final class StockCollider {
         Vec3d at = TrackNodes.toVec3d(player.position());
         List<Space> spaces = spaces(level, at);
         boolean moved = false;
+        // Just up from a seat in a stock, they were stood on its floor and have had a tick to fall into it, with nothing
+        // known of where they were before: they're taken to have come down onto it from a little above.
+        for (Space space : spaces) {
+            if (space.key().stock() == seated && !before.containsKey(space.key())) {
+                before.put(space.key(), space.local(at).add(new Vec3d(0, STOOD_UP, 0)));
+            }
+        }
+        seated = -1;
 
         // Riding: moved as the part they're over has moved since their last tick, and turned with it. On the ground, or
         // away from the stock, the ride is over.

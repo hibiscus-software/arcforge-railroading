@@ -21,12 +21,14 @@ import org.jspecify.annotations.Nullable;
 // What a driver sees of their locomotive: a line above the hotbar with the throttle's notch, the reverser, the brake's
 // notch and the speed, on a strip of the chat's own see-through black. For a couple of seconds after the couple key or
 // the switch key is pressed it says what that did instead. And what anyone sees who is looking at a part of a stock
-// they can use (StockTargets), in the same place and on a strip of the same kind, above the driver's if that's there
-// too: the part's name, and under it what using it does.
+// they can use (StockTargets), on a strip of the same kind half way between the crosshair and the hotbar: the part's
+// name, and under it what using it does.
 public final class StockHud {
     private static final String PREFIX = "message." + ArcforgeRailroading.MODID + ".stock.";
     // The line's top, above the bottom of the screen: clear of the hotbar, the bars over it, and the action bar's text.
     private static final int FROM_BOTTOM = 88;
+    // How high the hotbar stands from the bottom of the screen.
+    private static final int HOTBAR = 22;
     // The strip's margin round the text, across and up and down, and the gap between two strips.
     private static final int PAD_X = 5, PAD_Y = 3, GAP = 2;
     // How long what a key did is shown, in ticks.
@@ -54,7 +56,11 @@ public final class StockHud {
         }
         StockTargets.Target target = StockTargets.aimed();
         if (target != null) {
-            strip(graphics, minecraft, bottom, target.name(), target.action());
+            // Its two lines' middle is half way from the crosshair to the hotbar's top: nearer the crosshair when the
+            // driver's line would be in the way.
+            int height = 2 * minecraft.font.lineHeight + 1;
+            int middle = (graphics.guiHeight() / 2 + graphics.guiHeight() - HOTBAR) / 2;
+            strip(graphics, minecraft, Math.min(middle + height / 2, bottom), target.name(), target.action());
         }
     }
 

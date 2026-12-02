@@ -123,7 +123,7 @@ brake on.
 
 ### Driving
 
-The MP15DC is driven from the **Engineer Chair** in its cab, on the right. The cab is a room: open one of its doors
+The MP15DC is driven from the **Engineer Chair** in its cab, on the raised platform along its right side. The cab is a room: open one of its doors
 (see below), walk in, look at the chair and use it to sit down, and sneak to get up again, onto the floor beside it.
 The chair swivels: it turns with you as you look round the cab, and you turn with the locomotive as it goes round a curve. From the seat your movement keys work the locomotive's
 controls, shown above the hotbar with its speed (`Throttle 3 - Forward - Brake 0 - 38 km/h`):
@@ -151,7 +151,8 @@ loaded, and is there when you catch up with it.
 
 ### Doors and the chair
 
-Look at a part of a stock you can use and a strip above the hotbar says what it is and what using it does:
+Look at a part of a stock you can use and a strip between the crosshair and the hotbar says what it is and what using
+it does:
 
 ```
 Front Cab Door
@@ -256,7 +257,7 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
   },
   "mass": 112000,
   "engine": {"power": 1119000, "tractive_effort": 276000, "max_speed": 29},
-  "cab": {"seat": [23, 62, 96], "exit": [11, 51, 96], "chair": {"name": "engineer_chair", "group": "chair_engineer", "pivot": [23, 96]}},
+  "cab": {"seat": [24, 66, 93], "exit": [6, 51, 93], "chair": {"name": "engineer_chair", "group": "chair_engineer", "pivot": [24, 93]}},
   "doors": [
     {"name": "front_cab_door", "group": "door_front", "hinge": [-31.5, 74], "swing": -90},
     {"name": "rear_cab_door", "group": "door_rear", "hinge": [-7.5, 115], "swing": 90}

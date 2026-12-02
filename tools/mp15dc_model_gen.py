@@ -207,10 +207,11 @@ class Skin:
 
 # A wall of a shell, `thick` through, standing across z (its corners x, y) or across x (its corners z, y): its outside
 # at `at`, its inside `inward` (-1 or 1) of that. It's made in pieces, each an object of its own (so a door is one, and
-# what's left of the wall beside a doorway another): a rectangle (a0, a1, b0, b1) with openings cut through it, each
-# (a0, a1, b0, b1, glazed). Every piece shows its part of the wall's two skins, `outer` and `inner`. The edges through
+# what's left of the wall beside a doorway another): a rectangle (a0, a1, b0, b1) with windows cut through it, each
+# (a0, a1, b0, b1, style): "square", or "round" for one whose corners are rounded, the wall left standing in the corner
+# pixels of its rectangle. Every piece shows its part of the wall's two skins, `outer` and `inner`. The edges through
 # its thickness are painted `rim`, except an end of the whole wall that `ends` gives a skin for (the next wall's
-# outside, which it carries on round the corner). A glazed opening gets a pane across its outside, an object of one face
+# outside, which it carries on round the corner). Each window gets a pane across its outside, an object of its own
 # showing the outer skin there: the window painted on it, clear between its frame and its glints.
 def shell_wall(axis, at, inward, outer, inner, pieces, ends=None, thick=1.0, rim="lining"):
     point = (lambda a, b, t: V(a, b, t)) if axis == "z" else (lambda a, b, t: V(t, b, a))
@@ -219,10 +220,14 @@ def shell_wall(axis, at, inward, outer, inner, pieces, ends=None, thick=1.0, rim
     for piece in pieces:
         a0, a1, b0, b1 = piece["rect"]
         holes = piece.get("holes", [])
-        A = sorted({a0, a1} | {a for h in holes for a in h[:2]})
-        B = sorted({b0, b1} | {b for h in holes for b in h[2:4]})
+        rounded = [h for h in holes if h[4] == "round"]
+        A = sorted({a0, a1} | {a for h in holes for a in h[:2]} | {a for h in rounded for a in (h[0] + 1, h[1] - 1)})
+        B = sorted({b0, b1} | {b for h in holes for b in h[2:4]} | {b for h in rounded for b in (h[2] + 1, h[3] - 1)})
+        # Whether a point is in a window's opening: in its rectangle, and for a rounded one not in a corner pixel of it.
+        opening = lambda h, a, b: (h[0] < a < h[1] and h[2] < b < h[3]
+                                   and not (h[4] == "round" and (a < h[0] + 1 or a > h[1] - 1) and (b < h[2] + 1 or b > h[3] - 1)))
         filled = lambda i, j: (0 <= i < len(A) - 1 and 0 <= j < len(B) - 1
-                               and not any(h[0] < (A[i] + A[i + 1]) / 2 < h[1] and h[2] < (B[j] + B[j + 1]) / 2 < h[3] for h in holes))
+                               and not any(opening(h, (A[i] + A[i + 1]) / 2, (B[j] + B[j + 1]) / 2) for h in holes))
         faces = []
         for i in range(len(A) - 1):
             for j in range(len(B) - 1):
@@ -264,9 +269,11 @@ def shell_wall(axis, at, inward, outer, inner, pieces, ends=None, thick=1.0, rim
                         strip(run, (0, sign, 0), lambda k: ((lambda t: point(A[k], line, t)), (lambda t: point(A[k + 1], line, t))))
                         run = []
         element(piece["name"], piece["group"], "mesh", faces, None)
-        for k, h in enumerate(hole for hole in holes if hole[4]):
-            pane = outer.face([point(h[0], h[2], at), point(h[1], h[2], at), point(h[1], h[3], at), point(h[0], h[3], at)], "glass")
-            element(f"{piece['name']}_glass_{k}", piece["group"], "mesh", [pane], None)
+        for k, h in enumerate(holes):
+            # A rounded window's pane is its opening's shape: the middle the whole height, and a strip each side.
+            parts = [h[:4]] if h[4] != "round" else [(h[0] + 1, h[1] - 1, h[2], h[3]), (h[0], h[0] + 1, h[2] + 1, h[3] - 1), (h[1] - 1, h[1], h[2] + 1, h[3] - 1)]
+            panes = [outer.face([point(q[0], q[2], at), point(q[1], q[2], at), point(q[1], q[3], at), point(q[0], q[3], at)], "glass") for q in parts]
+            element(f"{piece['name']}_glass_{k}", piece["group"], "mesh", panes, None)
 
 
 # Plate joints given as model coordinates along an axis ({"z": [...]}) become texel positions across or down a face.
@@ -483,8 +490,9 @@ RESERVOIR_Y = 24.4              # an air reservoir's centre line: its underside 
 COUPLER_Y = 18.3                # the coupler's centre line, 34 1/2 in above the rail
 COUPLER_REACH = 13              # from an end plate's face to the coupler's pulling face
 
-SEAT = 62                       # the top of the engineer's seat, where they sit
-CHAIR = (23, 96)                # its post, across and along
+PLATFORM = (13.5, 54)           # the raised floor along the cab's right side, under the engineer: its edge, and its top
+SEAT = 66                       # the top of the engineer's seat, where they sit: their eyes are level with the windows' middle
+CHAIR = (24, 93)                # its post, across and along
 
 PIVOTS = {}
 LIGHTS = []
@@ -792,7 +800,7 @@ def build():
     # its windows and doorways cut in them, glass in the windows, and its two doors hung on their own (each a group that
     # swings on its hinge). Front: a door from the hood to the cab's corner on the left with a tall window, two wide
     # windows over the hood, and one to match the door's on the right. Sides: a fixed window, a framed pair of sliding
-    # ones under a sunshade, another fixed one. Back: the centre door with its window and a small one below, two windows
+    # ones under a sunshade, another fixed one. Every window's corners are rounded but the sliding ones'. Back: the centre door with its window and a small one below, two windows
     # one over the other each side; steps up to the door between two sloped aprons as wide as the cab, a grab rail each
     # side. Outside paint: black from the foot of the side windows up, all round, and wide white stripes slanting
     # across the back wall below that (the windows and doors go on over both). Inside: the walls and ceiling a light
@@ -811,7 +819,9 @@ def build():
     rear_door_windows = [(-3.5, 3.5, 69, 84), (-3.5, 3.5, 61, 65)]
     rear_windows = [(side * 11.5, side * 29.5, foot, foot + 13) for side in (-1, 1) for foot in (57, 73)]
     side_windows = [(75, 83, 72, 86), (86, 94, 72, 86), (95, 103, 72, 86), (106, 114, 72, 86)]
-    glazed = lambda holes: [tuple(sorted(h[:2])) + tuple(h[2:]) + (True,) for h in holes]
+    glazed = lambda holes, style="round": [tuple(sorted(h[:2])) + tuple(h[2:]) + (style,) for h in holes]
+    sliding = side_windows[1:3]                                     # the framed pairs in the side walls: square cornered
+    side_glass = glazed(h for h in side_windows if h not in sliding) + glazed(sliding, "square")
     across = lambda h, z: ((h[0], h[2], z), (h[1], h[3], z))        # an opening's corners on an end wall
     lengthways = lambda h, x: ((x, h[2], h[0]), (x, h[3], h[1]))    # and on a side wall
 
@@ -826,10 +836,10 @@ def build():
     for side, facing in ((-1, "west"), (1, "east")):
         x = side * HALF
         paint_out = [("coat:steel", (x, BAND, c0), (x, y1, c1)), ("panel", (x, 70, 85), (x, 87, 104))]
-        paint_out += [("window",) + lengthways(h, x) for h in side_windows]
+        paint_out += [("window:square" if h in sliding else "window",) + lengthways(h, x) for h in side_windows]
         side_skins[x] = Skin(side_corners(x, c0, c1), (side, 0, 0), "body", decals=paint_out)
         inside = Skin(side_corners(x - side, c0 + 1, c1 - 1), (-side, 0, 0), "lining")
-        shell_wall("x", x, -side, side_skins[x], inside, [dict(name=f"cab_wall_{facing}", group=cab, rect=(c0 + 1, c1 - 1, y0, y1), holes=glazed(side_windows))])
+        shell_wall("x", x, -side, side_skins[x], inside, [dict(name=f"cab_wall_{facing}", group=cab, rect=(c0 + 1, c1 - 1, y0, y1), holes=side_glass)])
     # The front wall: the door, hung at the cab's corner, and the wall from the door to the other corner.
     paint_out = [("coat:steel", (-HALF, BAND, c0), (HALF, y1, c0)), ("panel",) + across(front_door, c0)]
     paint_out += [("window",) + across(h, c0) for h in [front_door_window] + front_windows]
@@ -852,14 +862,18 @@ def build():
     DOORS.update(front_cab_door=dict(group="door_front", hinge=[front_door[0] + 1, c0 + 1], swing=-90),
                  rear_cab_door=dict(group="door_rear", hinge=[rear_door[0], c1 - 1], swing=90))
 
-    # The engineer's chair, on the right, half way along the cab and facing the front: a plate on the floor, a post, the
-    # seat on it with a low back and a headrest, and an arm each side, fixed to the back's side and carried on a
+    # The engineer's side of the cab, the right, is a step up: a platform along it from the front wall to the back, its
+    # top the floor's own dark grey and its sides the walls' paint.
+    stand = PLATFORM[1]
+    box("cab_platform", cab, "floor", PLATFORM[0], HALF - 1, y0, stand, c0 + 1, c1 - 1, mats={"west": "lining", "north": "lining", "south": "lining"})
+    # The engineer's chair, on the platform by the side windows and facing the front: a plate on the platform, a post,
+    # the seat on it with a low back and a headrest, and an arm each side, fixed to the back's side and carried on a
     # bracket off the seat's. All of it turns on the post.
     cx, cz = CHAIR
     chair = "chair_engineer"
-    PIVOTS[chair] = (cx, y0, cz)
-    box("base", chair, "gen", cx - 3, cx + 3, y0, y0 + 0.8, cz - 3, cz + 3)
-    cylinder("post", chair, "gen", "y", (cx, y0 + 0.8, cz), SEAT - 4 - (y0 + 0.8), 1.2, 8, caps=(None, None))
+    PIVOTS[chair] = (cx, stand, cz)
+    box("base", chair, "gen", cx - 3, cx + 3, stand, stand + 0.8, cz - 3, cz + 3)
+    cylinder("post", chair, "gen", "y", (cx, stand + 0.8, cz), SEAT - 4 - (stand + 0.8), 1.2, 8, caps=(None, None))
     box("seat", chair, "seat", cx - 4.5, cx + 4.5, SEAT - 4, SEAT, cz - 5, cz + 4)
     box("back", chair, "seat", cx - 4, cx + 4, SEAT, SEAT + 9, cz + 3.5, cz + 5.5)
     box("headrest_post", chair, "gen", cx - 0.5, cx + 0.5, SEAT + 9, SEAT + 9.8, cz + 4.1, cz + 4.9)
@@ -1192,8 +1206,8 @@ def paint(sheet, grain, region):
                         at += int(wide) + 1
                     if x - a in marks:
                         put(x, y, None, PAINT_WHITE[g[y, x] // 2])
-                elif kind == "window":
-                    if b - a >= 6 and d - c >= 6 and x in (a, b - 1) and y in (c, d - 1):
+                elif kind in ("window", "window:square"):
+                    if kind == "window" and b - a >= 4 and d - c >= 4 and x in (a, b - 1) and y in (c, d - 1):
                         continue
                     if edge_tl or edge_br:
                         grained(x, y, 108 if edge_tl and not edge_br else 62 if edge_br and not edge_tl else 83, 1, GEN)

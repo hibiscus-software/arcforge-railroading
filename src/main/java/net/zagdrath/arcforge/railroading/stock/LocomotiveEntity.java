@@ -170,13 +170,12 @@ public class LocomotiveEntity extends StockEntity {
         float facing = yaw(frame().forward());
         if (passenger == turnedWith && tickCount - turnedAt <= 1 && passenger.isLocalInstanceAuthoritative()) {
             float turned = Mth.wrapDegrees(facing - facingBefore);
+            // (Only where they look now: where they looked last tick stays, so the frames between turn them as evenly
+            // as the locomotive is drawn turning.)
             passenger.setYRot(passenger.getYRot() + turned);
             passenger.setYHeadRot(passenger.getYHeadRot() + turned);
-            passenger.yRotO += turned;
             if (passenger instanceof LivingEntity living) {
                 living.yBodyRot += turned;
-                living.yBodyRotO += turned;
-                living.yHeadRotO += turned;
             }
         }
         turnedWith = passenger;

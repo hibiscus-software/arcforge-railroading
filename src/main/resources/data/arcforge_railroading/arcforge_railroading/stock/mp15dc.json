@@ -53,12 +53,12 @@
     "max_speed": 29
   },
   "cab": {
-    "seat": [23, 62, 96],
-    "exit": [11, 51, 96],
+    "seat": [24, 66, 93],
+    "exit": [6, 51, 93],
     "chair": {
       "name": "engineer_chair",
       "group": "chair_engineer",
-      "pivot": [23, 96]
+      "pivot": [24, 93]
     }
   },
   "doors": [

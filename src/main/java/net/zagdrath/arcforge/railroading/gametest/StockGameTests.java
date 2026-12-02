@@ -584,8 +584,8 @@ final class StockGameTests {
         helper.assertFalse(locomotive.sit(player), Component.literal("nor does the chair from too far off"));
         player.setPos(locomotive.getPassengerRidingPosition(player));
         helper.assertTrue(locomotive.sit(player) && player.getVehicle() == locomotive, Component.literal("sitting in its chair gets the player in"));
-        // The seat is 23 px right of the middle, 62 up and 96 back: facing east, that's south, up and west.
-        Vec3d seat = vehicle.pose().origin().add(new Vec3d(-96 / 16.0, 62 / 16.0, 23 / 16.0));
+        // The seat is 24 px right of the middle, 66 up and 93 back: facing east, that's south, up and west.
+        Vec3d seat = vehicle.pose().origin().add(new Vec3d(-93 / 16.0, 66 / 16.0, 24 / 16.0));
         helper.assertTrue(TrackNodes.toVec3d(locomotive.getPassengerRidingPosition(player)).distanceTo(seat) < 1e-6,
                 Component.literal("the seat is in the cab, at " + locomotive.getPassengerRidingPosition(player) + " for " + seat));
 
@@ -639,9 +639,10 @@ final class StockGameTests {
                 && near(front.maxY(), 88 * px) && near(front.minZ(), 73 * px) && near(front.maxZ(), 74 * px), Component.literal("the front door fills its doorway, got " + front));
         helper.assertTrue(rear != null && near(rear.minX(), -7.5 * px) && near(rear.maxX(), 7.5 * px) && near(rear.minY(), 51 * px)
                 && near(rear.maxY(), 87 * px) && near(rear.minZ(), 115 * px) && near(rear.maxZ(), 116 * px), Component.literal("and the rear door its own, got " + rear));
-        helper.assertTrue(chair != null && near(chair.minY(), 51 * px) && chair.minX() < 23 * px && chair.maxX() > 23 * px && chair.minZ() < 96 * px
-                && chair.maxZ() > 96 * px && chair.maxX() < 31.5 * px, Component.literal("the chair stands on the floor about its post, got " + chair));
-        helper.assertTrue(model.body().open().quads() > 0 && model.doors().get(1).open().quads() == 2, Component.literal("the windows have their glass, the rear door two panes"));
+        helper.assertTrue(chair != null && near(chair.minY(), 54 * px) && chair.minX() < 24 * px && chair.maxX() > 24 * px && chair.minZ() < 93 * px
+                && chair.maxZ() > 93 * px && chair.maxX() < 31.5 * px, Component.literal("the chair stands on its platform about its post, got " + chair));
+        helper.assertTrue(model.body().open().quads() > 0 && model.doors().get(1).open().quads() == 6,
+                Component.literal("the windows have their glass, the rear door two panes of three parts each, their corners rounded"));
 
         // Up the steps behind the cab and at the rear door: shut, it stops them at the wall's face; open, they walk in
         // onto the floor, 51 px above the rails.
@@ -655,13 +656,15 @@ final class StockGameTests {
         StockCollision.Move in = StockCollision.move(open, step, halfWidth, height, new Vec3d(0, -0.08, -1), true);
         helper.assertTrue(!in.blockedZ() && in.landed() && near(in.moved().z(), -1) && near(in.moved().y(), 0), Component.literal("open, they walk in, got " + in));
 
-        // Inside: the floor under them, the ceiling 37 px over it, the side wall and the chair in the way.
+        // Inside: the floor under them, the ceiling 37 px over it, the side wall and the chair in the way. The engineer's
+        // side is a platform 3 px up, stepped onto on the way across.
         Vec3d inside = new Vec3d(0, 51 * px, 82 * px);
         StockCollision.Move up = StockCollision.move(shut, inside, halfWidth, height, new Vec3d(0, 2, 0), false);
         helper.assertTrue(up.blockedUp() && near(up.moved().y(), 37 * px - height), Component.literal("the ceiling is 37 px over the floor, got " + up));
         StockCollision.Move across = StockCollision.move(shut, inside, halfWidth, height, new Vec3d(4, -0.08, 0), true);
-        helper.assertTrue(across.blockedX() && across.landed() && near(across.moved().x(), 31.5 * px - halfWidth), Component.literal("the side wall stops them, got " + across));
-        StockCollision.Move seat = StockCollision.move(shut, new Vec3d(23 * px, 51 * px, 82 * px), halfWidth, height, new Vec3d(0, -0.08, 1), false);
+        helper.assertTrue(across.blockedX() && across.landed() && near(across.moved().x(), 31.5 * px - halfWidth) && near(across.moved().y(), 3 * px),
+                Component.literal("the side wall stops them, up on the platform, got " + across));
+        StockCollision.Move seat = StockCollision.move(shut, new Vec3d(24 * px, 54 * px, 78 * px), halfWidth, height, new Vec3d(0, -0.08, 1), false);
         helper.assertTrue(seat.blockedZ() && seat.moved().z() < 10 * px, Component.literal("and so does the chair, got " + seat));
         // And out at the front: the door beside the hood, shut and open.
         Vec3d byFront = new Vec3d(-25 * px, 51 * px, 80 * px);
