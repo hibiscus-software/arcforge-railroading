@@ -425,6 +425,8 @@ public final class TurnoutMesher {
         // Laid in order, each cut back from those before.
         pieces.sort(Comparator.comparingInt(Piece::order));
         LaidIndex laid = new LaidIndex();
+        // Each rail's running pieces as laid, for joining them up where they meet a rail running through (joints).
+        java.util.Map<Rail, List<List<TrackMesher.RailPoint>>> drawn = new java.util.HashMap<>();
         // What the plates go under: the rails as laid, except the blades, which slide over plates fixed to the timbers
         // (slide chairs) that reach from closed to open, wherever the switch is.
         List<Laid> fixed = new ArrayList<>();
@@ -439,6 +441,9 @@ public final class TurnoutMesher {
             Rail rail = piece.rail();
             boolean blades = piece.blades();
             TrackMesher.sweep(builder, points, rail.lights, chords, i -> blades && isBlade(rail, i));
+            if (piece.order() < 3) {
+                drawn.computeIfAbsent(rail, k -> new ArrayList<>()).add(points);
+            }
             for (int i = 0; i + 1 < points.size(); i++) {
                 TrackMesher.RailPoint a = points.get(i), b = points.get(i + 1);
                 if (a.present() && b.present()) {
@@ -466,6 +471,7 @@ public final class TurnoutMesher {
                 }
             }
         }
+        joints(builder, rails, drawn);
         // A casting's floor round each steep crossing of two tracks' rails, so the flangeways are grooves, not holes.
         for (int i = 0; i < rails.size(); i++) {
             Rail rail = rails.get(i);
@@ -864,6 +870,116 @@ public final class TurnoutMesher {
             }
             rail.guards.add(points);
         }
+    }
+
+    // Where a rail is cut for one running through it (steeply, the through rail's track first), the end on the through
+    // rail's outer side is carried on to meet its head face exactly, cut on the angle between them (its points end square,
+    // a step short); and its running surface carries on across the through rail's outer margin to meet that rail's, so the
+    // two read as one casting.
+    private static void joints(TrackMesher.Builder builder, List<Rail> rails, java.util.Map<Rail, List<List<TrackMesher.RailPoint>>> drawn) {
+        for (Rail cut : rails) {
+            List<List<TrackMesher.RailPoint>> runs = drawn.get(cut);
+            if (runs == null) {
+                continue;
+            }
+            for (Rail through : rails) {
+                if (through.track >= cut.track) {
+                    continue;
+                }
+                for (double[] crossingAt : steepCrossings(cut, through)) {
+                    int k = (int) crossingAt[0];
+                    double u = (crossingAt[1] - cut.s[k]) / (cut.s[k + 1] - cut.s[k]);
+                    Vec3d p = cut.centres[k].lerp(cut.centres[k + 1], u);
+                    Vec3d throughDir = through.dirs[nearestIndex(through, p)];
+                    Vec3d outward = TrackMesher.across(throughDir).scale(through.side);
+                    joint(builder, cut, runs, p, outward);
+                }
+            }
+        }
+    }
+
+    private static void joint(TrackMesher.Builder builder, Rail cut, List<List<TrackMesher.RailPoint>> runs, Vec3d p, Vec3d outward) {
+        // The cut rail's end on the through rail's outer side: the present point nearest the crossing with its
+        // neighbour towards the crossing gone.
+        TrackMesher.RailPoint end = null;
+        int light = 0;
+        double best = 0.6;
+        for (List<TrackMesher.RailPoint> run : runs) {
+            for (int i = 0; i < run.size(); i++) {
+                TrackMesher.RailPoint point = run.get(i);
+                Vec3d rel = point.centre().subtract(p);
+                double out = rel.dot(outward), distance = rel.horizontalLength();
+                if (!point.present() || out <= 0 || distance >= best) {
+                    continue;
+                }
+                boolean towards = point.dir().dot(rel) < 0;
+                int next = towards ? i + 1 : i - 1;
+                if (next >= 0 && next < run.size() && run.get(next).present()) {
+                    continue;
+                }
+                best = distance;
+                end = point;
+                light = cut.lights[Math.min(i, cut.lights.length - 1)];
+            }
+        }
+        if (end == null) {
+            return;
+        }
+        // Built facing the through rail.
+        Vec3d dir = end.dir().normalize();
+        double lo = end.lo(), hi = end.hi();
+        if (dir.dot(p.subtract(end.centre())) < 0) {
+            dir = dir.scale(-1);
+            double l = lo;
+            lo = -hi;
+            hi = -l;
+        }
+        TrackMesher.RailPoint facing = new TrackMesher.RailPoint(end.centre(), dir, lo, hi);
+        Vec3d across = TrackMesher.across(dir);
+        double along = dir.dot(outward), sideways = across.dot(outward), from = end.centre().subtract(p).dot(outward) / PX;
+        if (along > -0.2) {
+            return;
+        }
+        TrackMesher.Section section = TrackMesher.Section.at(end.centre(), dir, 1);
+        for (int part = 0; part < TrackMesher.RAIL_PROFILE.length; part++) {
+            double y0 = TrackMesher.RAIL_PROFILE[part][2], y1 = TrackMesher.RAIL_PROFILE[part][3];
+            double[] x = TrackMesher.extent(part, facing);
+            if (x[1] - x[0] < 1e-6) {
+                continue;
+            }
+            // How far along (px) the face at outward w is, across at x.
+            double z0 = reach(HEAD, x[0], from, along, sideways), z1 = reach(HEAD, x[1], from, along, sideways);
+            if (Math.max(z0, z1) < 0.05) {
+                continue;
+            }
+            z0 = Math.max(0, z0);
+            z1 = Math.max(0, z1);
+            Vec3d a0 = section.point(x[0], y0), a1 = section.point(x[1], y0), b0 = section.point(x[0], y1), b1 = section.point(x[1], y1);
+            Vec3d e0 = dir.scale(z0 * PX), e1 = dir.scale(z1 * PX);
+            TrackMesher.Texture top = part == TrackMesher.RUNNING_PART ? TrackMesher.Texture.RUNNING : TrackMesher.Texture.RAIL;
+            Vec3d up = section.u();
+            builder.face(new Vec3d[] {b0, b1, b1.add(e1), b0.add(e0)}, new double[][] {{x[0] + 8, 0}, {x[1] + 8, 0}, {x[1] + 8, z1}, {x[0] + 8, z0}}, up,
+                    top, light);
+            builder.face(new Vec3d[] {a0, b0, b0.add(e0), a0.add(e0)}, new double[][] {{0, 16 - y0}, {0, 16 - y1}, {z0, 16 - y1}, {z0, 16 - y0}},
+                    across.scale(-1), TrackMesher.Texture.RAIL, light);
+            builder.face(new Vec3d[] {b1, a1, a1.add(e1), b1.add(e1)}, new double[][] {{0, 16 - y1}, {0, 16 - y0}, {z1, 16 - y0}, {z1, 16 - y1}},
+                    across, TrackMesher.Texture.RAIL, light);
+        }
+        // The running surface on across the through rail's outer margin, a hair above it.
+        double[] run = TrackMesher.extent(TrackMesher.RUNNING_PART, facing);
+        double top = TrackMesher.RAIL_PROFILE[TrackMesher.RUNNING_PART][3] + 0.02;
+        double r = HEAD / 2;
+        double f0 = reach(HEAD, run[0], from, along, sideways), f1 = reach(HEAD, run[1], from, along, sideways);
+        double g0 = reach(r, run[0], from, along, sideways), g1 = reach(r, run[1], from, along, sideways);
+        Vec3d c0 = section.point(run[0], top), c1 = section.point(run[1], top);
+        builder.face(new Vec3d[] {c0.add(dir.scale(f0 * PX)), c1.add(dir.scale(f1 * PX)), c1.add(dir.scale(g1 * PX)), c0.add(dir.scale(g0 * PX))},
+                new double[][] {{run[0] + 8, f0}, {run[1] + 8, f1}, {run[1] + 8, g1}, {run[0] + 8, g0}}, section.u(), TrackMesher.Texture.RUNNING, light);
+    }
+
+    // How far (px) along a rail from a point `from` px out of the through rail, x px across it, the line w px out of the
+    // through rail is; along and sideways are how much the rail's forward and across directions run outward.
+    private static double reach(double w, double x, double from, double along, double sideways) {
+        return (w - from - x * sideways) / along;
     }
 
     // Where rail crosses other steeply: each as its segment index and distance along rail. Worked out once per pair.

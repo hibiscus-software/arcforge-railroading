@@ -50,8 +50,8 @@ public final class TrackMesher {
     private static final double MAX_CHORD_DEVIATION = 0.2 * PX;
     // The rail's profile, as boxes across (x) and up (y) in px: the base, the web, and the head in three, its middle the
     // running surface.
-    private static final double[][] RAIL_PROFILE = {{-2, 2, 1, 2}, {-1, 1, 2, 4}, {-2, -1, 4, 5}, {-1, 1, 4, 5}, {1, 2, 4, 5}};
-    private static final int RUNNING_PART = 3;
+    static final double[][] RAIL_PROFILE = {{-2, 2, 1, 2}, {-1, 1, 2, 4}, {-2, -1, 4, 5}, {-1, 1, 4, 5}, {1, 2, 4, 5}};
+    static final int RUNNING_PART = 3;
     // How closely another rail has to follow a rail to cut it back: the cosine of 35 degrees.
     private static final double ALONGSIDE = Math.cos(Math.toRadians(35));
     // Half the rail head's width, px.
@@ -423,7 +423,7 @@ public final class TrackMesher {
 
     // A profile part's extent across at a point: the base and the head's two sides span the head's extent, the web and
     // the running surface its middle half.
-    private static double[] extent(int part, RailPoint point) {
+    static double[] extent(int part, RailPoint point) {
         double lo = point.lo(), hi = point.hi(), quarter = (hi - lo) / 4, mid = (lo + hi) / 2;
         return switch (part) {
             case 0 -> new double[] {lo, hi};
