@@ -29,8 +29,8 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // Its numbers are in the model's own units and axes, as Blockbench shows them: px, 16 to a block; x across the track
 // (0 on its centre line), y up (0 at the top of the rail head), z along it, the front at the -z end. The model is an
 // OBJ whose objects are named in dotted groups: those under a truck's group turn with the truck, those under an axle's
-// group roll with its wheels too, those under a coupler's swing with it, those under a door's or the driver's chair's
-// turn with that, and the rest is the body.
+// group roll with its wheels too, those under a coupler's swing with it, those under a door's, the driver's chair's or
+// one of the control stand's handles' turn with that, and the rest is the body.
 //
 // It stands on two trucks, front and rear. Each has a pivot on the body's centre line and one axle or more, front one
 // first; its first and last axles are the ones kept on the rails.
@@ -295,15 +295,69 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         ).apply(i, (name, group, pivot) -> new Chair(name, group, pivot.get(0), pivot.get(1))));
     }
 
+    // The controls a locomotive has a handle for on its stand, and how many places each handle has: a throttle's and a
+    // brake's are off and their eight notches, a reverser's are reverse, neutral and forward.
+    public enum Control implements StringRepresentable {
+        THROTTLE("throttle", 9),
+        REVERSER("reverser", 3),
+        BRAKE("brake", 9);
+
+        public static final Codec<Control> CODEC = StringRepresentable.fromEnum(Control::values);
+
+        private final String name;
+        private final int places;
+
+        Control(String name, int places) {
+            this.name = name;
+            this.places = places;
+        }
+
+        public int places() {
+            return places;
+        }
+
+        @Override
+        public String getSerializedName() {
+            return name;
+        }
+    }
+
+    // A handle on the control stand: which control it works, the name it goes by, the model group that swings, where
+    // its shaft stands, across and along the stock, and how far round the upright it's swung in its first place and in
+    // its last, in degrees (seen from above, positive is anticlockwise with the stock's front at the top). Between, its
+    // places are evenly spaced.
+    public record Lever(Control control, String name, String group, double pivotX, double pivotZ, double from, double to) {
+        static final Codec<Lever> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Control.CODEC.fieldOf("control").forGetter(Lever::control),
+                Codec.STRING.fieldOf("name").forGetter(Lever::name),
+                Codec.STRING.fieldOf("group").forGetter(Lever::group),
+                Codec.DOUBLE.listOf(2, 2).fieldOf("pivot").forGetter(lever -> List.of(lever.pivotX, lever.pivotZ)),
+                Codec.doubleRange(-180, 180).listOf(2, 2).fieldOf("swing").forGetter(lever -> List.of(lever.from, lever.to))
+        ).apply(i, (control, name, group, pivot, swing) -> new Lever(control, name, group, pivot.get(0), pivot.get(1), swing.get(0), swing.get(1))));
+
+        // How far round it's swung, in degrees, some share of the way from its first place to its last.
+        public double angle(double share) {
+            return from + (to - from) * Math.clamp(share, 0, 1);
+        }
+    }
+
     // A locomotive's cab: where its driver sits, as the point in the model the seat is at (the top of its cushion);
     // where they're stood when they get up, if that's somewhere in the model (its floor beside the chair) and not on the
-    // ground beside the locomotive; and the chair itself, if the model has one.
-    public record Cab(Vec3d seat, Optional<Vec3d> exit, Optional<Chair> chair) {
-        static final Codec<Cab> CODEC = RecordCodecBuilder.create(i -> i.group(
+    // ground beside the locomotive; the chair itself, if the model has one; and the handles on its control stand that
+    // the model has, one at most for each control.
+    public record Cab(Vec3d seat, Optional<Vec3d> exit, Optional<Chair> chair, List<Lever> levers) {
+        static final Codec<Cab> CODEC = RecordCodecBuilder.<Cab>create(i -> i.group(
                 VECTOR.fieldOf("seat").forGetter(Cab::seat),
                 VECTOR.optionalFieldOf("exit").forGetter(Cab::exit),
-                Chair.CODEC.optionalFieldOf("chair").forGetter(Cab::chair)
-        ).apply(i, Cab::new));
+                Chair.CODEC.optionalFieldOf("chair").forGetter(Cab::chair),
+                Lever.CODEC.listOf(0, Control.values().length).optionalFieldOf("levers", List.of()).forGetter(Cab::levers)
+        ).apply(i, Cab::new)).validate(cab -> cab.levers.stream().map(Lever::control).distinct().count() < cab.levers.size()
+                ? DataResult.error(() -> "A control has one handle") : DataResult.success(cab));
+
+        // The handle for a control, if the model has one.
+        public Optional<Lever> lever(Control control) {
+            return levers.stream().filter(lever -> lever.control == control).findFirst();
+        }
     }
 
     // A door a player opens and shuts: the name it goes by, the model group that swings, where its hinge stands, across

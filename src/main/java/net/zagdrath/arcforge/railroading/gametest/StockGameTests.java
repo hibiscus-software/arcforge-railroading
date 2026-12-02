@@ -1054,8 +1054,8 @@ final class StockGameTests {
         helper.assertTrue(!in.blockedZ() && in.landed() && near(in.moved().z(), -1) && near(in.moved().y(), 0), Component.literal("open, they walk in, got " + in));
 
         // Inside: the floor under them, the ceiling 37 px over it, the side wall and the chair in the way. The engineer's
-        // side is a platform 3 px up, stepped onto on the way across.
-        Vec3d inside = new Vec3d(0, 51 * px, 82 * px);
+        // side is a platform 3 px up, stepped onto on the way across (behind the control stand and the chair).
+        Vec3d inside = new Vec3d(0, 51 * px, 106 * px);
         StockCollision.Move up = StockCollision.move(shut, inside, halfWidth, height, new Vec3d(0, 2, 0), false);
         helper.assertTrue(up.blockedUp() && near(up.moved().y(), 37 * px - height), Component.literal("the ceiling is 37 px over the floor, got " + up));
         StockCollision.Move across = StockCollision.move(shut, inside, halfWidth, height, new Vec3d(4, -0.08, 0), true);
@@ -1063,6 +1063,24 @@ final class StockGameTests {
                 Component.literal("the side wall stops them, up on the platform, got " + across));
         StockCollision.Move seat = StockCollision.move(shut, new Vec3d(24 * px, 54 * px, 78 * px), halfWidth, height, new Vec3d(0, -0.08, 1), false);
         helper.assertTrue(seat.blockedZ() && seat.moved().z() < 10 * px, Component.literal("and so does the chair, got " + seat));
+        // The control stand, right of the cab's middle with its face to the engineer: in the way, and too high to step
+        // up onto.
+        StockCollision.Move stand = StockCollision.move(shut, new Vec3d(-8 * px, 51 * px, 85 * px), halfWidth, height, new Vec3d(1, -0.08, 0), true);
+        helper.assertTrue(stand.blockedX() && near(stand.moved().x(), 8 * px - halfWidth) && near(stand.moved().y(), 0), Component.literal("the control stand is in the way, got " + stand));
+        // Its three handles, each a piece of the model on its own shaft, out of the stand's face towards the engineer:
+        // the brake above the throttle above the reverser.
+        helper.assertTrue(cab.levers().size() == 3 && model.levers().size() == 3, Component.literal("the stand's three handles, got " + cab.levers()));
+        double below = Double.NEGATIVE_INFINITY;
+        for (StockDefinition.Control control : List.of(StockDefinition.Control.REVERSER, StockDefinition.Control.THROTTLE, StockDefinition.Control.BRAKE)) {
+            StockDefinition.Lever lever = cab.lever(control).orElseThrow();
+            StockCollision.Box handle = model.levers().get(cab.levers().indexOf(lever)).bounds();
+            helper.assertTrue(handle != null && near(handle.minX(), lever.pivotX() * px) && handle.maxX() > 13 * px && handle.maxX() < 18.5 * px
+                    && near((handle.minZ() + handle.maxZ()) / 2, lever.pivotZ() * px) && handle.minY() > below,
+                    Component.literal("the " + lever.name() + "'s handle stands out of the face from its shaft, got " + handle));
+            below = handle.maxY();
+            helper.assertTrue(near(lever.angle(0), lever.from()) && near(lever.angle(1), lever.to()) && near(lever.angle(0.5), (lever.from() + lever.to()) / 2),
+                    Component.literal("and swings evenly from its first place to its last"));
+        }
         // And out at the front: the door beside the hood, shut and open.
         Vec3d byFront = new Vec3d(-25 * px, 51 * px, 80 * px);
         StockCollision.Move frontShut = StockCollision.move(shut, byFront, halfWidth, height, new Vec3d(0, -0.08, -1), true);
@@ -1086,8 +1104,27 @@ final class StockGameTests {
         helper.assertTrue(saved.doorOpen(1) && !saved.doorOpen(0), Component.literal("and is saved open"));
         helper.assertTrue(stock.useDoor(player, 1) && !vehicle.doorOpen(1) && !stock.doorOpen(1), Component.literal("used again, it shuts"));
 
-        // Getting up from the chair, the driver stands on the cab's floor beside it.
+        // The handles are moved a place at a time by a player within reach, and keep the rules the keys do: the
+        // throttle opens only with the reverser set, and the reverser moves only with the throttle closed.
         LocomotiveEntity locomotive = (LocomotiveEntity) stock;
+        player.setPos(far.x(), far.y(), far.z());
+        helper.assertFalse(locomotive.lever(player, StockDefinition.Control.BRAKE, -1) || vehicle.brake() != Vehicle.NOTCHES, Component.literal("a handle isn't moved from far off"));
+        Vec3d beside = vehicle.pose().point(new Vec3d(16, 54, 90));
+        player.setPos(beside.x(), beside.y(), beside.z());
+        helper.assertTrue(locomotive.lever(player, StockDefinition.Control.BRAKE, -1) && vehicle.brake() == Vehicle.NOTCHES - 1, Component.literal("the brake comes off a notch"));
+        helper.assertFalse(locomotive.lever(player, StockDefinition.Control.BRAKE, 0), Component.literal("no way is no move"));
+        helper.assertTrue(!locomotive.lever(player, StockDefinition.Control.THROTTLE, 1) && vehicle.throttle() == 0, Component.literal("the throttle doesn't open in neutral"));
+        helper.assertTrue(locomotive.lever(player, StockDefinition.Control.REVERSER, 1) && vehicle.reverser() == 1, Component.literal("the reverser goes forward"));
+        helper.assertFalse(locomotive.lever(player, StockDefinition.Control.REVERSER, 1), Component.literal("and no further"));
+        helper.assertTrue(locomotive.lever(player, StockDefinition.Control.THROTTLE, 1) && vehicle.throttle() == 1, Component.literal("now the throttle opens a notch"));
+        helper.assertTrue(!locomotive.lever(player, StockDefinition.Control.REVERSER, -1) && vehicle.reverser() == 1, Component.literal("the reverser doesn't move with the throttle open"));
+        helper.assertTrue(locomotive.lever(player, StockDefinition.Control.THROTTLE, -1) && vehicle.throttle() == 0 && !locomotive.lever(player, StockDefinition.Control.THROTTLE, -1),
+                Component.literal("the throttle closes, and no further"));
+        helper.assertTrue(locomotive.lever(player, StockDefinition.Control.REVERSER, -1) && locomotive.lever(player, StockDefinition.Control.REVERSER, -1) && vehicle.reverser() == -1,
+                Component.literal("the reverser goes back through neutral to reverse"));
+        vehicle.setControls(0, 0, Vehicle.NOTCHES);
+
+        // Getting up from the chair, the driver stands on the cab's floor behind the control stand.
         player.setPos(locomotive.getPassengerRidingPosition(player));
         helper.assertTrue(locomotive.sit(player), Component.literal("sitting down"));
         Vec3d exit = vehicle.pose().point(cab.exit().get());

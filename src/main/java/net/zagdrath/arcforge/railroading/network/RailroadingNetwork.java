@@ -10,7 +10,7 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
 // The mod's packets: building track from the ghost, breaking a curve by aiming at it, the couple, switch and engine
-// keys, and using a stock's doors, chair and stores.
+// keys, using a stock's doors, chair and stores, and moving the handles on a locomotive's control stand.
 public final class RailroadingNetwork {
     private static final String VERSION = "1";
 
@@ -28,5 +28,6 @@ public final class RailroadingNetwork {
         registrar.playToServer(ThrowSwitchPayload.TYPE, ThrowSwitchPayload.STREAM_CODEC, ThrowSwitchPayload::handle);
         registrar.playToServer(EnginePayload.TYPE, EnginePayload.STREAM_CODEC, EnginePayload::handle);
         registrar.playToServer(StockUsePayload.TYPE, StockUsePayload.STREAM_CODEC, StockUsePayload::handle);
+        registrar.playToServer(StockLeverPayload.TYPE, StockLeverPayload.STREAM_CODEC, StockLeverPayload::handle);
     }
 }

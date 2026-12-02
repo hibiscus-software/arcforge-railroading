@@ -497,6 +497,8 @@ CHAIR = (24, 93)                # its post, across and along
 PIVOTS = {}
 LIGHTS = []
 DOORS = {}
+LEVERS = {}
+STAND = (0, 11, 75, 94)         # the control stand's foot on the cab floor: across, and along from the front wall back
 
 
 # A Blomberg B, measured off three side-on photographs of the truck (9 ft between the axles gives their scale).
@@ -881,6 +883,50 @@ def build():
     for side, s in ((-1, "l"), (1, "r")):
         box(f"arm_{s}", chair, "seat", *sorted((cx + side * 4, cx + side * 5.5)), SEAT + 3.6, SEAT + 5, cz - 3, cz + 5.5)
         box(f"arm_bracket_{s}", chair, "gen", *sorted((cx + side * 4.5, cx + side * 5.3)), SEAT - 1.5, SEAT + 3.6, cz + 1.5, cz + 3.5)
+
+    # The control stand, an AAR one, its shape laid out as a block model of six boxes: on the floor right of the cab's
+    # middle, between it and the engineer's platform, its end a pixel off the front wall. It stands side on to the cab,
+    # its face looking across at the engineer, who sits beside its back end with the handles at their left hand.
+    # Along the face, a pedestal the stand's whole length. On it at the back end, by the engineer, the controller: the
+    # tall box the three handles are on. On it at the front end a lower box, and behind that the gauge panel, a slab
+    # leaning back from the lower box's top to the controller's height (its gauges still to come). And behind them all,
+    # against the pedestal's back, a box higher than the pedestal (and than a player steps up) that stands out a little
+    # past the controller's end. Black, as most of them are.
+    sx0, sx1, sz0, sz1 = STAND
+    deck, face, behind, split = y0 + 8.5, sx1, sx1 - 6, sz1 - 10.5      # the pedestal's top, the stand's face and its back, and where the controller starts
+    top, low = deck + 13, deck + 8                                      # the controller's top, and the lower box's
+    box("stand_pedestal", cab, "shade", behind, face, y0, deck, sz0, sz1)
+    box("stand_controller", cab, "shade", behind, face, deck, top, split, sz1)
+    box("stand_front", cab, "shade", behind, face, deck, low, sz0, split)
+    box("stand_back", cab, "shade", sx0, behind, y0, deck + 5.5, sz0, sz1 + 1.5)
+    prism("stand_gauge_panel", cab, "shade", [(behind + 0.8, low - 1.1), (behind - 3.5, top), (behind - 4.8, top), (behind - 0.5, low - 1.1)], sz0, split)
+    # The controller's face, as EMD made it: three units one above the other, each a plate with a slot across it that
+    # its handle swings in. Top, the brake, its slot towards the engineer's end of the face; middle, the throttle, its
+    # slot towards the far end; bottom, the reverser, smaller, in the middle.
+    middle = (split + sz1) / 2
+    units = dict(brake=(deck + 10.5, middle + 1.6, 7, 1.5), throttle=(deck + 6.5, middle - 1.6, 7, 1.5), reverser=(deck + 2.5, middle, 6, 1.4))
+    for name, (y, z, wide, half) in units.items():
+        box(f"stand_plate_{name}", cab, "gen", face, face + 0.3, y - half, y + half, z - wide / 2, z + wide / 2)
+        box(f"stand_slot_{name}", cab, "seat", face + 0.3, face + 0.45, y - 0.5, y + 0.5, z - wide / 2 + 0.7, z + wide / 2 - 0.7)
+
+    # The three handles, each a group of its own that turns about an upright through its shaft, which stands inside
+    # the controller behind the middle of its slot. As it stands in the model each points straight out of the face at
+    # the engineer's side of the cab, the middle of its swing: a flat arm out through the slot, a collar, and the grip,
+    # a round black handle thin at the arm and thick at its end.
+    def handle(group, y, z, reach, grip, thick):
+        shaft = face - 3
+        PIVOTS[group] = (shaft, y, z)
+        box("arm", group, "gen", shaft, face + reach, y - 0.3, y + 0.3, z - 0.5, z + 0.5)
+        cylinder("collar", group, "gen", "x", (face + reach - 0.5, y, z), 0.6, thick * 0.8, 8)
+        cylinder("grip", group, "seat", "x", (face + reach, y, z), grip, thick * 0.62, 8, caps=(None, "plain"), radius_end=thick)
+        return [shaft, z]
+
+    # The brake swings from the engineer's end of its slot (released) to the far end (full on); the throttle from the
+    # far end (idle) back towards the engineer (the last notch); the reverser from the engineer's end (reverse) through
+    # the middle (neutral) to the far end (forward), the way the locomotive goes.
+    LEVERS.update(throttle=dict(group="lever_throttle", pivot=handle("lever_throttle", units["throttle"][0], units["throttle"][1], 1.3, 4.6, 0.95), swing=[38, -38]),
+                  reverser=dict(group="lever_reverser", pivot=handle("lever_reverser", units["reverser"][0], units["reverser"][1], 1.0, 2.8, 0.75), swing=[-30, 30]),
+                  brake=dict(group="lever_brake", pivot=handle("lever_brake", units["brake"][0], units["brake"][1], 1.3, 4.6, 0.95), swing=[-38, 38]))
 
     # The roof: arched across from eave to eave over the cab, whose end walls run up under it as gables (the back
     # one carries the twin lights and a number board each side of them). Past each end wall the roof carries on as a
@@ -1403,7 +1449,7 @@ def write_spec(size):
                 mm_per_px=round(MM_PER_PX, 3), bounds=dict(min=[float(c) for c in lo], max=[float(c) for c in hi]),
                 size_blocks=[round(float(c) / 16, 3) for c in hi - lo], texture=list(size),
                 wheel=dict(tread_x=list(RAIL_HEAD), flange_x=[14, 15], radius=WHEEL_R, flange_radius=WHEEL_R + 1, back_to_back=28),
-                pivots={k: list(v) for k, v in PIVOTS.items()}, doors=DOORS, seat=[CHAIR[0], SEAT, CHAIR[1]], cab_floor=CAB_FLOOR, coupler=dict(pulling_faces_z=[-END[-1] - COUPLER_REACH, END[1] + COUPLER_REACH], centre_height=COUPLER_Y, pivots_z=[-END[-1], END[1]]), deck_height=DECK, lights=LIGHTS,
+                pivots={k: list(v) for k, v in PIVOTS.items()}, doors=DOORS, levers=LEVERS, seat=[CHAIR[0], SEAT, CHAIR[1]], cab_floor=CAB_FLOOR, coupler=dict(pulling_faces_z=[-END[-1] - COUPLER_REACH, END[1] + COUPLER_REACH], centre_height=COUPLER_Y, pivots_z=[-END[-1], END[1]]), deck_height=DECK, lights=LIGHTS,
                 faces=sum(len(e["faces"]) for e in ELEMENTS), elements=len(ELEMENTS))
     json.dump(spec, open(f"{OUT}/mp15dc.json", "w"), indent=2)
     return spec

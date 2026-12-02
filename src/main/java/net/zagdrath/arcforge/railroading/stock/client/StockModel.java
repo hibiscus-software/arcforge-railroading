@@ -42,9 +42,10 @@ import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 // don't catch whoever is climbing.
 // Pure Java, so the game tests can read a model on a server.
 //
-// Its doors, in the definition's order, and the driver's chair (a piece of nothing when there's none) are pieces too.
+// Its doors, in the definition's order, the driver's chair (a piece of nothing when there's none) and the control
+// stand's handles, in the definition's order, are pieces too.
 public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler, Piece rearCoupler, Piece frontKnuckle, Piece rearKnuckle,
-        List<Piece> doors, Piece chair) {
+        List<Piece> doors, Piece chair, List<Piece> levers) {
     // Floats per vertex: position, UV (0..1, v down as Minecraft has it), normal.
     public static final int STRIDE = 8;
 
@@ -136,7 +137,14 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
         int frontKnuckle = count++, rearKnuckle = count++, frontCoupler = count++, rearCoupler = count++, frontFrame = count++, rearFrame = count++;
         int chair = count++, firstDoor = count;
         count += definition.doors().size();
+        List<StockDefinition.Lever> levers = definition.cab().map(StockDefinition.Cab::levers).orElse(List.of());
+        int firstLever = count;
+        count += levers.size();
         int body = count++;
+        for (int i = 0; i < levers.size(); i++) {
+            groups.add(levers.get(i).group());
+            owners.add(firstLever + i);
+        }
         definition.cab().flatMap(StockDefinition.Cab::chair).ifPresent(seat -> {
             groups.add(seat.group());
             owners.add(chair);
@@ -222,7 +230,8 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
                 new Truck(pieces.get(frontFrame), List.copyOf(pieces.subList(0, frontAxles))),
                 new Truck(pieces.get(rearFrame), List.copyOf(pieces.subList(frontAxles, frontAxles + rearAxles))),
                 pieces.get(frontCoupler), pieces.get(rearCoupler), pieces.get(frontKnuckle), pieces.get(rearKnuckle),
-                List.copyOf(pieces.subList(firstDoor, firstDoor + definition.doors().size())), pieces.get(chair));
+                List.copyOf(pieces.subList(firstDoor, firstDoor + definition.doors().size())), pieces.get(chair),
+                List.copyOf(pieces.subList(firstLever, firstLever + levers.size())));
     }
 
     // A face's edge, from one corner to the next, the corners rounded off so that those that meet are equal.

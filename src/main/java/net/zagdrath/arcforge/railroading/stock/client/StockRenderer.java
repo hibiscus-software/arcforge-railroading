@@ -5,6 +5,8 @@
 
 package net.zagdrath.arcforge.railroading.stock.client;
 
+import java.util.List;
+
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -21,6 +23,7 @@ import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.zagdrath.arcforge.railroading.stock.LocomotiveEntity;
 import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 import net.zagdrath.arcforge.railroading.stock.StockEntity;
 import net.zagdrath.arcforge.railroading.stock.StockFrame;
@@ -53,6 +56,8 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         // How far open each door is, 0 shut to 1 open, and how far the driver's chair is turned, in radians.
         final float[] doors = new float[StockDefinition.MAX_DOORS];
         float chair;
+        // How far each of a locomotive's controls is from its first place to its last, 0 to 1, by the control's number.
+        final float[] levers = new float[StockDefinition.Control.values().length];
     }
 
     public StockRenderer(EntityRendererProvider.Context context) {
@@ -83,6 +88,11 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
             state.doors[door] = stock.drawnDoor(door, partialTicks);
         }
         state.chair = stock.drawnChair(partialTicks);
+        if (stock instanceof LocomotiveEntity locomotive) {
+            for (StockDefinition.Control control : StockDefinition.Control.values()) {
+                state.levers[control.ordinal()] = locomotive.drawnLever(control, partialTicks);
+            }
+        }
     }
 
     @Override
@@ -111,6 +121,13 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
             StockDefinition.Chair chair = definition.cab().flatMap(StockDefinition.Cab::chair).orElse(null);
             if (chair != null) {
                 turned(collector, poseStack, types, model.chair(), state.chair, chair.pivotX(), chair.pivotZ(), light);
+            }
+            // And each handle on the control stand, swung on its shaft to where it's set.
+            List<StockDefinition.Lever> levers = definition.cab().map(StockDefinition.Cab::levers).orElse(List.of());
+            for (int i = 0; i < levers.size() && i < model.levers().size(); i++) {
+                StockDefinition.Lever lever = levers.get(i);
+                turned(collector, poseStack, types, model.levers().get(i), (float) Math.toRadians(lever.angle(state.levers[lever.control().ordinal()])),
+                        lever.pivotX(), lever.pivotZ(), light);
             }
             poseStack.popPose();
             submit(collector, poseStack, types, model.front(), body, definition, definition.trucks().front(), state.frontForward, state.wheelTurn, light);
@@ -171,7 +188,8 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         poseStack.popPose();
     }
 
-    // A piece turned about an upright through a point of the model (px): a door on its hinge, the chair on its post.
+    // A piece turned about an upright through a point of the model (px): a door on its hinge, the chair on its post, a
+    // handle on its shaft.
     private static void turned(SubmitNodeCollector collector, PoseStack poseStack, RenderType[] types, StockModel.Piece piece, float angle, double x, double z,
             int light) {
         poseStack.pushPose();

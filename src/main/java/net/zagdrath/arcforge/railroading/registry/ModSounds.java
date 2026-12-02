@@ -32,6 +32,9 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> ENGINE_CRANK = SOUND_EVENTS.register("stock.engine_crank",
             () -> SoundEvent.createFixedRangeEvent(ArcforgeRailroading.id("stock.engine_crank"), 32));
 
+    // A handle on a locomotive's control stand going into its next place.
+    public static final DeferredHolder<SoundEvent, SoundEvent> LEVER = register("stock.lever");
+
     private ModSounds() {}
 
     private static DeferredHolder<SoundEvent, SoundEvent> register(String name) {

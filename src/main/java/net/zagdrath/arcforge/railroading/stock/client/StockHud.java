@@ -23,8 +23,9 @@ import org.jspecify.annotations.Nullable;
 // notch and the speed, on a strip of the chat's own see-through black; and after them why its engine isn't running,
 // when it isn't: what it's out of (fuel, water, coal, power), or that it's off, or being started. For a couple of seconds after the couple key or
 // the switch key is pressed it says what that did instead. And what anyone sees who is looking at a part of a stock
-// they can use (StockTargets), on a strip of the same kind half way between the crosshair and the hotbar: the part's
-// name, and under it what using it does.
+// they can work (StockTargets), on a strip of the same kind half way between the crosshair and the hotbar: the part's
+// name, and under it what working it does; and for a handle on the control stand, between the two, its places in a row
+// with the one it's in picked out.
 public final class StockHud {
     private static final String PREFIX = "message." + ArcforgeRailroading.MODID + ".stock.";
     // The line's top, above the bottom of the screen: clear of the hotbar, the bars over it, and the action bar's text.
@@ -58,11 +59,13 @@ public final class StockHud {
         }
         StockTargets.Target target = StockTargets.aimed();
         if (target != null) {
-            // Its two lines' middle is half way from the crosshair to the hotbar's top: nearer the crosshair when the
+            // Its lines' middle is half way from the crosshair to the hotbar's top: nearer the crosshair when the
             // driver's line would be in the way.
-            int height = 2 * minecraft.font.lineHeight + 1;
+            Component[] lines = target.state() == null ? new Component[] {target.name(), target.action()}
+                    : new Component[] {target.name(), target.state(), target.action()};
+            int height = lines.length * minecraft.font.lineHeight + lines.length - 1;
             int middle = (graphics.guiHeight() / 2 + graphics.guiHeight() - HOTBAR) / 2;
-            strip(graphics, minecraft, Math.min(middle + height / 2, bottom), target.name(), target.action());
+            strip(graphics, minecraft, Math.min(middle + height / 2, bottom), lines);
         }
     }
 

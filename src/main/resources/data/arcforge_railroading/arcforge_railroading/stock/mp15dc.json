@@ -73,12 +73,35 @@
   },
   "cab": {
     "seat": [24, 66, 93],
-    "exit": [6, 51, 93],
+    "exit": [5, 51, 103],
     "chair": {
       "name": "engineer_chair",
       "group": "chair_engineer",
       "pivot": [24, 93]
-    }
+    },
+    "levers": [
+      {
+        "control": "throttle",
+        "name": "throttle",
+        "group": "lever_throttle",
+        "pivot": [8, 87.15],
+        "swing": [38, -38]
+      },
+      {
+        "control": "reverser",
+        "name": "reverser",
+        "group": "lever_reverser",
+        "pivot": [8, 88.75],
+        "swing": [-30, 30]
+      },
+      {
+        "control": "brake",
+        "name": "brake",
+        "group": "lever_brake",
+        "pivot": [8, 90.35],
+        "swing": [-38, 38]
+      }
+    ]
   },
   "doors": [
     {

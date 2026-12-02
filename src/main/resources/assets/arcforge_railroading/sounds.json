@@ -60,5 +60,16 @@
         "stream": false
       }
     ]
+  },
+  "stock.lever": {
+    "subtitle": "subtitles.arcforge_railroading.stock.lever",
+    "sounds": [
+      {
+        "name": "minecraft:block.lever.click",
+        "type": "event",
+        "volume": 0.6,
+        "pitch": 1.3
+      }
+    ]
   }
 }

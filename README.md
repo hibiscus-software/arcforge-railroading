@@ -129,7 +129,7 @@ brake on.
 ### Driving
 
 The MP15DC is driven from the **Engineer Chair** in its cab, on the raised platform along its right side. The cab is a room: open one of its doors
-(see below), walk in, look at the chair and use it to sit down, and sneak to get up again, onto the floor beside it.
+(see below), walk in, look at the chair and use it to sit down, and sneak to get up again, onto the floor behind the control stand.
 The chair swivels: it turns with you as you look round the cab, and you turn with the locomotive as it goes round a curve. From the seat your movement keys work the locomotive's
 controls, shown above the hotbar with its speed (`Throttle 3 - Forward - Brake 0 - 38 km/h`):
 
@@ -141,6 +141,22 @@ controls, shown above the hotbar with its speed (`Throttle 3 - Forward - Brake 0
 
 The throttle does nothing with the reverser in neutral, which is where it starts. The controls stay as you leave them:
 get out with the throttle open and the locomotive carries on without you.
+
+The same three controls have handles on the **control stand**, which stands right of the cab's middle with its face to
+the engineer: the **Brake** at the top, the **Throttle** under it and the **Reverser** at the bottom, each swinging in
+its own slot. They stand where the controls are set, however they were moved, so the keys move the handles too. Look
+at a handle, from the chair or standing by the stand, and the strip names it, shows its places with the one it's in
+picked out in green, and says how to move it:
+
+```
+Throttle
+0 / 1 / 2 / 3 / 4 / 5 / 6 / 7 / 8
+[Scrollwheel]
+```
+
+Turn the scroll wheel while you look at it: up for the next place, down for the one before. The Reverser's places are
+`Reverse / Neutral / Forward`. The handles keep the keys' rules: the throttle opens only with the reverser set, and the
+reverser moves only with the throttle closed.
 
 The engine has to be running. The **Start / Stop Engine** key (I by default) starts it from the seat: the MP15DC's
 starter cranks it for three seconds, with the sound of it and thick white smoke from its stacks, and then it idles.
@@ -329,7 +345,8 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
     },
     "exhausts": [[0, 92.9, -38.5], [0, 92.9, 2.7]]
   },
-  "cab": {"seat": [24, 66, 93], "exit": [6, 51, 93], "chair": {"name": "engineer_chair", "group": "chair_engineer", "pivot": [24, 93]}},
+  "cab": {"seat": [24, 66, 93], "exit": [5, 51, 103], "chair": {"name": "engineer_chair", "group": "chair_engineer", "pivot": [24, 93]},
+          "levers": [{"control": "throttle", "name": "throttle", "group": "lever_throttle", "pivot": [8, 87.15], "swing": [38, -38]}]},
   "doors": [
     {"name": "front_cab_door", "group": "door_front", "hinge": [-31.5, 74], "swing": -90},
     {"name": "rear_cab_door", "group": "door_rear", "hinge": [-7.5, 115], "swing": 90}
@@ -353,7 +370,7 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
 | `tank` | A tank for a load, on rolling stock: a store as below, its `capacity` in mB. It takes any liquid |
 | `engine.diesel` | A diesel-electric. The fuel `tank`: its `name`, the `box` in the model players look at to open it (`min` and `max`), and its `capacity` in mB. The `fuel` it burns, a fluid tag. What it burns in mB an hour, `idle` and at `full` power. And its `rpm`, idling and in notch 8: turning over unloaded in a notch it burns `idle` times that notch's rpm over the idle rpm, and its load adds the rest in proportion. And `start`, the seconds its starter cranks it before it runs (3). A steam or an electric locomotive starts at once |
 | `engine.exhausts` | Where the engine's exhaust comes out, as points in the model: the tops of its stacks, which smoke while it runs |
-| `cab` | A locomotive's cab: the point in the model its driver's `seat` is at (the top of the cushion; the driver's eyes are about a block above it). Optionally the point they're stood at when they get up (`exit`: without it they're put down on the ground beside the locomotive), and the `chair`: its `name`, the model `group` it's made of, and where its post stands, across and along the stock (`pivot`), which it turns on. With a chair, a player drives by using the chair; without one, by using the locomotive anywhere |
+| `cab` | A locomotive's cab: the point in the model its driver's `seat` is at (the top of the cushion; the driver's eyes are about a block above it). Optionally the point they're stood at when they get up (`exit`: without it they're put down on the ground beside the locomotive), and the `chair`: its `name`, the model `group` it's made of, and where its post stands, across and along the stock (`pivot`), which it turns on. With a chair, a player drives by using the chair; without one, by using the locomotive anywhere. And `levers`, the handles on the control stand that the model has, one at most for each `control` (`throttle`, `reverser`, `brake`): its `name`, the model `group` that swings, where its shaft stands, across and along the stock (`pivot`), and its `swing`, how far round the upright it stands in its first place and in its last, in degrees |
 | `doors` | Up to eight doors players open and shut, each with its `name`, the model `group` that swings, where its `hinge` stands, across and along the stock, and its `swing` to stand open, in degrees (seen from above with the front at the top, positive is anticlockwise) |
 
 The model's numbers are in its own units and axes, as Blockbench shows them: px, 16 to a block; x across the track, 0 on
@@ -364,8 +381,8 @@ units, and for them a block counts as a metre: 29 m/s is 29 blocks a second.
 The model is an OBJ with one texture. Its objects are named in dotted groups: everything named under a truck's group
 (`truck_front.side_frame_l`) turns with that truck, everything under an axle's group
 (`truck_front.wheelset_front.wheel_l`) turns with that wheelset too, everything under a coupler's group swings with
-that coupler, everything under a door's group swings with that door, everything under the chair's turns with it, and
-the rest is the body. Faces must be convex and
+that coupler, everything under a door's group swings with that door, everything under the chair's turns with it,
+everything under a control handle's swings with that handle, and the rest is the body. Faces must be convex and
 wound anticlockwise seen from outside; any normals in the file are ignored. An object that's a closed solid is drawn
 from outside only; one that isn't (a pipe without ends, a sheet) is drawn from both sides. The texture's clear texels
 are left out, so a sheet painted as a window frame with clear glass in it is a window: that's how the MP15DC's cab is
@@ -407,8 +424,9 @@ work. All of it is real time, and `fuelUse` multiplies all of it.
 What counts as coal, and how much each piece is, is the data map `arcforge_railroading:locomotive_fuels`
 (`data/<namespace>/data_maps/item/locomotive_fuels.json`), keyed by item or item tag: `{"kg": 100}`.
 
-The stock's name is `stock.<namespace>.<name>` in the language file, and each door's, the chair's and each store's is
-`stock.<namespace>.<name>.<their name>`. The fluid tag `arcforge_railroading:locomotive_diesel` is what the MP15DC
+The stock's name is `stock.<namespace>.<name>` in the language file, and each door's, the chair's, each store's and
+each control handle's is `stock.<namespace>.<name>.<their name>`. A handle going into its place sounds
+`arcforge_railroading:stock.lever`. The fluid tag `arcforge_railroading:locomotive_diesel` is what the MP15DC
 burns: Arcforge's Diesel, and whatever a data pack adds to it. A door's sounds are `arcforge_railroading:stock.door_open` and
 `stock.door_close`. Its item's icon is a case for it in
 `assets/arcforge_railroading/items/stock.json`; without one it shows the MP15DC's. `java tools/StockIconGen.java <name>`

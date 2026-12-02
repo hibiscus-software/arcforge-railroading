@@ -28,6 +28,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.zagdrath.arcforge.railroading.config.RailroadingConfig;
+import net.zagdrath.arcforge.railroading.registry.ModSounds;
 import net.zagdrath.arcforge.railroading.track.TrackTurnouts;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 import net.zagdrath.arcforge.railroading.track.graph.TrackGraph;
@@ -46,6 +47,10 @@ import net.zagdrath.arcforge.railroading.train.Vehicle;
 // The couple key works the coupler at the end of the locomotive the driver is looking towards: it couples to stock
 // standing against that end, or lets go of what's coupled there. The switch key throws the next switch ahead of the
 // train. The engine key starts the engine, and stops it.
+//
+// The same controls have handles on the control stand in the cab, where the model has them: each stands where its
+// control is set, however it was moved, and anyone in reach of one moves it a place at a time (lever), which the
+// client asks for with the scroll wheel while they look at it (StockTargets).
 //
 // What its engine is doing is synced to every client, for the screens of its stores (StockStoreMenu) and the driver's
 // line.
@@ -74,6 +79,10 @@ public class LocomotiveEntity extends StockEntity {
     private static final double SIT_REACH = 6;
     // How far ahead of the train along the track the switch key reaches, in blocks.
     private static final double SWITCH_REACH = 128;
+    // How far from a handle on the control stand a player's eyes may be for them to move it, in blocks; and how far a
+    // client draws a handle moving each tick, as a share of its whole swing.
+    private static final double LEVER_REACH = 6;
+    private static final float LEVER_EASE = 0.05F;
 
     // Server side, of the driver's keys: how long forward or back has been held, and whether left or right was down.
     private int held;
@@ -83,6 +92,10 @@ public class LocomotiveEntity extends StockEntity {
     private @Nullable Entity turnedWith;
     private int turnedAt;
     private float facingBefore;
+    // Client side: how far each control's handle is drawn from its first place to its last, 0 to 1, this tick and last,
+    // by the control's number; and whether they've been set yet.
+    private final float[] levers = new float[StockDefinition.Control.values().length], leversBefore = new float[levers.length];
+    private boolean leversSet;
 
     public LocomotiveEntity(EntityType<? extends LocomotiveEntity> type, Level level) {
         super(type, level);
@@ -145,6 +158,69 @@ public class LocomotiveEntity extends StockEntity {
 
     public int speedKmh() {
         return entityData.get(DATA_SPEED);
+    }
+
+    // Which of its places a control is in, as a client has it: a throttle's or a brake's notch, and for a reverser 0 for
+    // reverse, 1 for neutral, 2 for forward.
+    public int place(StockDefinition.Control control) {
+        return switch (control) {
+            case THROTTLE -> throttle();
+            case REVERSER -> reverser() + 1;
+            case BRAKE -> brake();
+        };
+    }
+
+    // How far a client draws a control's handle from its first place to its last, 0 to 1, part way through a tick.
+    public float drawnLever(StockDefinition.Control control, float partialTicks) {
+        return Mth.lerp(partialTicks, leversBefore[control.ordinal()], levers[control.ordinal()]);
+    }
+
+    // A client's tick of the handles: each moves towards where its control is set.
+    private void easeLevers() {
+        for (StockDefinition.Control control : StockDefinition.Control.values()) {
+            int i = control.ordinal();
+            float set = (float) place(control) / (control.places() - 1);
+            leversBefore[i] = leversSet ? levers[i] : set;
+            levers[i] = leversSet ? Mth.clamp(set, levers[i] - LEVER_EASE, levers[i] + LEVER_EASE) : set;
+        }
+        leversSet = true;
+    }
+
+    // A player moves one of the handles on the control stand some places, up or down: they have to be in reach of it.
+    // The handles keep the rules the keys do: the throttle opens only with the reverser set, and the reverser moves
+    // only with the throttle closed. Says whether the handle moved.
+    public boolean lever(Player player, StockDefinition.Control control, int steps) {
+        Vehicle vehicle = vehicle();
+        StockDefinition definition = definition();
+        StockDefinition.Lever lever = definition == null ? null : definition.cab().flatMap(cab -> cab.lever(control)).orElse(null);
+        if (vehicle == null || lever == null || steps == 0
+                || player.getEyePosition().distanceTo(bodyPoint(new Vec3d(lever.pivotX(), definition.cab().get().seat().y(), lever.pivotZ()))) > LEVER_REACH) {
+            return false;
+        }
+        int throttle = vehicle.throttle(), reverser = vehicle.reverser(), brake = vehicle.brake();
+        switch (control) {
+            case THROTTLE -> throttle = steps > 0 && reverser == 0 ? throttle : throttle + steps;
+            case REVERSER -> reverser = throttle == 0 ? reverser + steps : reverser;
+            case BRAKE -> brake += steps;
+        }
+        return set(vehicle, throttle, reverser, brake);
+    }
+
+    // Puts the controls where they're asked to go, each kept within its range. Says whether any moved: one that did
+    // clicks into its place.
+    private boolean set(Vehicle vehicle, int throttle, int reverser, int brake) {
+        if (Math.clamp(throttle, 0, Vehicle.NOTCHES) == vehicle.throttle() && Math.clamp(reverser, -1, 1) == vehicle.reverser()
+                && Math.clamp(brake, 0, Vehicle.NOTCHES) == vehicle.brake()) {
+            return false;
+        }
+        vehicle.setControls(throttle, reverser, brake);
+        if (level() instanceof ServerLevel level) {
+            Trains.get(level).setDirty();
+            StockDefinition definition = definition();
+            Vec3 heard = definition == null || definition.cab().isEmpty() ? position() : bodyPoint(definition.cab().get().seat());
+            level.playSound(null, heard.x, heard.y, heard.z, ModSounds.LEVER.get(), SoundSource.NEUTRAL, 0.5F, 1.0F);
+        }
+        return true;
     }
 
     // What its engine is doing, as a client has it: one of Vehicle's ENGINE_ numbers.
@@ -284,6 +360,9 @@ public class LocomotiveEntity extends StockEntity {
     @Override
     public void tick() {
         super.tick();
+        if (level().isClientSide()) {
+            easeLevers();
+        }
         Vehicle vehicle = vehicle();
         if (vehicle == null) {
             return;
@@ -331,15 +410,7 @@ public class LocomotiveEntity extends StockEntity {
             reverser += lever;
         }
         levered = lever != 0;
-        if (Math.clamp(throttle, 0, Vehicle.NOTCHES) == vehicle.throttle() && Math.clamp(reverser, -1, 1) == vehicle.reverser()
-                && Math.clamp(brake, 0, Vehicle.NOTCHES) == vehicle.brake()) {
-            return false;
-        }
-        vehicle.setControls(throttle, reverser, brake);
-        if (level() instanceof ServerLevel level) {
-            Trains.get(level).setDirty();
-        }
-        return true;
+        return set(vehicle, throttle, reverser, brake);
     }
 
     // The driver pressed the couple key: the coupler at the end they're looking towards is worked, and their client is
