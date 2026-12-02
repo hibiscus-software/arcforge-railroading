@@ -33,7 +33,7 @@ import net.zagdrath.arcforge.railroading.track.graph.TrackGraph;
 public final class TrackTurnouts {
     // How far apart (blocks) the two routes' centre lines are where the turnout ends: then each route's ties clear the
     // other's.
-    public static final double SEPARATION = 3.0;
+    public static final double SEPARATION = 3.0, WYE_SEPARATION = 4.0;
     // A rail's offset from its track's middle, and how far a turnout runs past its last frog, blocks.
     private static final double RAIL_OFFSET = 17 / 16.0, FROG_CLEARANCE = 1.6;
     // How far back along a line a block looks for a turnout covering it, in blocks.
@@ -133,7 +133,9 @@ public final class TrackTurnouts {
         for (double s = 0; s <= limit; s += STEP) {
             boolean apart = true;
             for (int k = 0; k + 1 < routes.size() && apart; k++) {
-                apart = routes.get(k).path().positionAt(s).subtract(routes.get(k + 1).path().positionAt(s)).horizontalLength() >= SEPARATION;
+                // Two curves (a wye's legs) part on long timbers further: their own ties lie across each other's at an angle.
+                double needed = routes.get(k).straight() || routes.get(k + 1).straight() ? SEPARATION : WYE_SEPARATION;
+                apart = routes.get(k).path().positionAt(s).subtract(routes.get(k + 1).path().positionAt(s)).horizontalLength() >= needed;
             }
             if (apart) {
                 length = s;
