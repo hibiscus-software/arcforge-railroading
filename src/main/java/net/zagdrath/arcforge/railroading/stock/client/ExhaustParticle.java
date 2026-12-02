@@ -35,9 +35,12 @@ public class ExhaustParticle extends SingleQuadParticle {
     private final float startSize, endSize, startAlpha, spin;
     // How hard its heat lifts it when it's new, in blocks a tick each tick.
     private final double lift;
+    // How much of its first tick it has: one let out part way through a tick goes only the rest of that tick's way.
+    private final double first;
 
-    private ExhaustParticle(ClientLevel level, Vec3 at, Vec3 speed, float red, float green, float blue, float thickness, TextureAtlasSprite sprite) {
+    private ExhaustParticle(ClientLevel level, Vec3 at, Vec3 speed, float first, float red, float green, float blue, float thickness, TextureAtlasSprite sprite) {
         super(level, at.x, at.y, at.z, sprite);
+        this.first = first;
         xd = speed.x;
         yd = speed.y;
         zd = speed.z;
@@ -60,11 +63,12 @@ public class ExhaustParticle extends SingleQuadParticle {
         sprites = set;
     }
 
-    // Puts a puff in the world: where, how fast it's going (in blocks a tick), its colour (each of red, green and blue
-    // from 0 to 1) and how thick (its opacity when new).
-    public static void spawn(ClientLevel level, Vec3 at, Vec3 speed, float red, float green, float blue, float thickness) {
+    // Puts a puff in the world: where, how fast it's going (in blocks a tick), how much of the tick it's put in is left
+    // (1 for one put in on the tick), its colour (each of red, green and blue from 0 to 1) and how thick (its opacity
+    // when new).
+    public static void spawn(ClientLevel level, Vec3 at, Vec3 speed, float first, float red, float green, float blue, float thickness) {
         if (sprites != null) {
-            Minecraft.getInstance().particleEngine.add(new ExhaustParticle(level, at, speed, red, green, blue, thickness, sprites.get(level.getRandom())));
+            Minecraft.getInstance().particleEngine.add(new ExhaustParticle(level, at, speed, first, red, green, blue, thickness, sprites.get(level.getRandom())));
         }
     }
 
@@ -74,6 +78,7 @@ public class ExhaustParticle extends SingleQuadParticle {
         yo = y;
         zo = z;
         oRoll = roll;
+        double share = age == 0 ? first : 1;
         if (age++ >= lifetime) {
             remove();
             return;
@@ -82,7 +87,7 @@ public class ExhaustParticle extends SingleQuadParticle {
         xd = xd * DRAG + (random.nextDouble() - 0.5) * STIR;
         zd = zd * DRAG + (random.nextDouble() - 0.5) * STIR;
         yd = yd * DRAG_UP + lift * (1 - life);
-        move(xd, yd, zd);
+        move(xd * share, yd * share, zd * share);
         roll += spin;
         // Spreading: most of it early. And thinning with the spreading, to nothing at the end.
         quadSize = Mth.lerp(1 - (1 - life) * (1 - life), startSize, endSize);

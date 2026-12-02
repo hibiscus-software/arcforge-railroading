@@ -300,7 +300,7 @@ public abstract class StockEntity extends VehicleEntity {
         Vec3 hinge = bodyPoint(new Vec3d(definition.doors().get(door).hingeX(), 0, definition.doors().get(door).hingeZ()));
         Vec3 eye = player.getEyePosition();
         AABB box = getBoundingBox();
-        if (Math.hypot(eye.x - hinge.x, eye.z - hinge.z) > DOOR_REACH || eye.y < box.minY - 2 || eye.y > box.maxY + 2) {
+        if (Math.hypot(eye.x - hinge.x, eye.z - hinge.z) > DOOR_REACH + slack() || eye.y < box.minY - 2 || eye.y > box.maxY + 2) {
             return false;
         }
         boolean open = !vehicle.doorOpen(door);
@@ -357,7 +357,7 @@ public abstract class StockEntity extends VehicleEntity {
             double off = Math.max(0, Math.max(low[axis] - at[axis], at[axis] - high[axis]));
             square += off * off;
         }
-        return square <= STORE_REACH * STORE_REACH;
+        return square <= Mth.square(STORE_REACH + slack());
     }
 
     // A player opens one of its stores, which they have to be near. Says whether it's theirs to open.
@@ -374,6 +374,14 @@ public abstract class StockEntity extends VehicleEntity {
     // The frame its body stands in: on a client as drawn now, on the server as it is.
     protected StockFrame frame() {
         return StockFrame.of(level().isClientSide() && easing >= 0 ? drawn[0] : forward());
+    }
+
+    // How much further off than its reach a part of the stock is still reached, in blocks: half a second's worth of
+    // its speed. A player aboard is where their own client has them, on the stock where their client has it, which
+    // is some ticks behind where the server does: at speed, blocks behind.
+    protected double slack() {
+        Vehicle vehicle = vehicle();
+        return vehicle == null || vehicle.train() == null ? 0 : Math.abs(vehicle.train().speed()) * 0.5;
     }
 
     // Where a point of the body's model (in px) is in the world now.

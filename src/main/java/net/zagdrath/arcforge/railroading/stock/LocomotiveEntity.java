@@ -194,12 +194,12 @@ public class LocomotiveEntity extends StockEntity {
         StockDefinition definition = definition();
         StockDefinition.Lever lever = definition == null ? null : definition.cab().flatMap(cab -> cab.lever(control)).orElse(null);
         if (vehicle == null || lever == null || steps == 0
-                || player.getEyePosition().distanceTo(bodyPoint(new Vec3d(lever.pivotX(), definition.cab().get().seat().y(), lever.pivotZ()))) > LEVER_REACH) {
+                || player.getEyePosition().distanceTo(bodyPoint(new Vec3d(lever.pivotX(), definition.cab().get().seat().y(), lever.pivotZ()))) > LEVER_REACH + slack()) {
             return false;
         }
         int throttle = vehicle.throttle(), reverser = vehicle.reverser(), brake = vehicle.brake();
         switch (control) {
-            case THROTTLE -> throttle = steps > 0 && reverser == 0 ? throttle : throttle + steps;
+            case THROTTLE -> throttle += steps;
             case REVERSER -> reverser = throttle == 0 ? reverser + steps : reverser;
             case BRAKE -> brake += steps;
         }
@@ -283,7 +283,7 @@ public class LocomotiveEntity extends StockEntity {
         if (definition == null || definition.cab().isEmpty() || !getPassengers().isEmpty() || player.isPassenger() || level().isClientSide()) {
             return false;
         }
-        return player.getEyePosition().distanceTo(bodyPoint(definition.cab().get().seat())) <= SIT_REACH && player.startRiding(this);
+        return player.getEyePosition().distanceTo(bodyPoint(definition.cab().get().seat())) <= SIT_REACH + slack() && player.startRiding(this);
     }
 
     // Used with an empty seat, it's got into: unless its model has the driver's chair, when it's the chair that's used
@@ -396,7 +396,7 @@ public class LocomotiveEntity extends StockEntity {
             if (handle > 0) {
                 if (brake > 0) {
                     brake--;
-                } else if (reverser != 0) {
+                } else {
                     throttle++;
                 }
             } else if (throttle > 0) {

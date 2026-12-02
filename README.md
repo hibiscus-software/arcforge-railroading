@@ -139,7 +139,8 @@ controls, shown above the hotbar with its speed (`Throttle 3 - Forward - Brake 0
 | Back | Closes the throttle, then puts the brake on |
 | Left, Right | Move the reverser a step towards reverse or towards forward. Only with the throttle closed |
 
-The throttle does nothing with the reverser in neutral, which is where it starts. The controls stay as you leave them:
+With the reverser in neutral, which is where it starts, the throttle still opens: the engine speeds up, louder and
+smokier and burning more, and the locomotive goes nowhere. The controls stay as you leave them:
 get out with the throttle open and the locomotive carries on without you.
 
 The same three controls have handles on the **control stand**, which stands right of the cab's middle with its face to
@@ -158,8 +159,7 @@ Nothing on stock is looked at through the stock itself: a handle, a door, the ch
 or a shut door isn't named and isn't worked.
 
 Turn the scroll wheel while you look at it: up for the next place, down for the one before. The Reverser's places are
-`Reverse / Neutral / Forward`. The handles keep the keys' rules: the throttle opens only with the reverser set, and the
-reverser moves only with the throttle closed.
+`Reverse / Neutral / Forward`. The handles keep the keys' rule: the reverser moves only with the throttle closed.
 
 The engine has to be running. The **Start / Stop Engine** key (I by default) starts it from the seat: the MP15DC's
 starter cranks it for three seconds, with the sound of it and thick white smoke from its stacks, and then it runs,

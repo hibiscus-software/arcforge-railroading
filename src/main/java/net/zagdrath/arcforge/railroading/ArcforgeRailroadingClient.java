@@ -54,6 +54,7 @@ public class ArcforgeRailroadingClient {
         NeoForge.EVENT_BUS.addListener(CurveBreaking::onClientTick);
         NeoForge.EVENT_BUS.addListener(StockControls::onClientTick);
         NeoForge.EVENT_BUS.addListener(StockEffects::onClientTick);
+        NeoForge.EVENT_BUS.addListener(StockEffects::onRenderFrame);
         NeoForge.EVENT_BUS.addListener(StockCollider::onClientTick);
         NeoForge.EVENT_BUS.addListener(StockTargets::onClientTick);
         NeoForge.EVENT_BUS.addListener(StockTargets::onInteraction);

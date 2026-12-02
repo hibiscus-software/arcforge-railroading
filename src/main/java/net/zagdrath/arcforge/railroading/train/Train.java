@@ -234,9 +234,10 @@ public final class Train {
             vehicle.warm(-COOLS, false);
             return 0;
         }
-        int notch = vehicle.reverser() == 0 ? 0 : Math.clamp(vehicle.throttle(), 0, Vehicle.NOTCHES);
-        double pulls = pull(engine, notch, along);
-        double output = engine.draw(pulls, along, engine.power() * NOTCH_POWER[notch]);
+        // In neutral the throttle still speeds the engine up, but nothing is asked of it: it pulls nothing.
+        int notch = Math.clamp(vehicle.throttle(), 0, Vehicle.NOTCHES), pulling = vehicle.reverser() == 0 ? 0 : notch;
+        double pulls = pull(engine, pulling, along);
+        double output = engine.draw(pulls, along, engine.power() * NOTCH_POWER[pulling]);
         double load = output / engine.power();
         // It warms as it runs, the faster the harder it works; and with the throttle closed it's idling.
         vehicle.warm(WARMS_IDLING + (WARMS_WORKING - WARMS_IDLING) * Math.clamp(load, 0, 1), notch == 0);

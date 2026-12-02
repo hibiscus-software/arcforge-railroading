@@ -17,10 +17,13 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
 import net.zagdrath.arcforge.railroading.registry.ModParticles;
 import net.zagdrath.arcforge.railroading.stock.LocomotiveEntity;
 import net.zagdrath.arcforge.railroading.stock.StockDefinition;
+import net.zagdrath.arcforge.railroading.stock.StockFrame;
+import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 import net.zagdrath.arcforge.railroading.train.Vehicle;
 
@@ -35,11 +38,24 @@ import net.zagdrath.arcforge.railroading.train.Vehicle;
 //     it has air for yet: the more notches at once, the blacker;
 //   - a slightly blue grey from a warm engine that's been left idling a long while, oil getting past its rings: it
 //     comes on after a minute's idling and is all there after three.
+//   What it's like is worked out each tick, but it's let out each frame, from where the stacks are drawn that frame:
+//   a locomotive at speed goes a block or more in a tick, and puffs put down a tick apart would be a row of them
+//   strung out behind it, not smoke out of its stacks. Moving, it lets out more of them too, enough to lie close
+//   along its path.
 public final class StockEffects {
     // The sounds playing, by the locomotive's entity's id.
     private static final Map<Integer, EngineSound> RUNNING = new HashMap<>(), CRANKING = new HashMap<>();
     // And each locomotive's throttle as it was last tick, and how black its exhaust is from having been opened.
     private static final Map<Integer, float[]> SURGES = new HashMap<>();
+    // Each locomotive's exhaust as last worked out, and the part of a puff each owes from the frames before.
+    private static final Map<Integer, Plume> PLUMES = new HashMap<>();
+
+    // A locomotive's exhaust: puffs a tick from each stack, how fast they leave it, their colour and how thick they
+    // are; and how much of a puff is owed.
+    private static final class Plume {
+        float puffs, rise, thickness, owed;
+        final float[] colour = new float[3];
+    }
     // Exhaust from one stack: puffs a tick and how fast they leave it (in blocks a tick), at an idle and in the last
     // notch; and the same while the engine's being cranked.
     private static final float IDLE_PUFFS = 0.12F, FULL_PUFFS = 1.1F, CRANK_PUFFS = 0.7F;
@@ -56,6 +72,9 @@ public final class StockEffects {
     private static final float LONG_IDLE = 60, LONGEST_IDLE = 180;
     // How far a puff may start from the middle of its stack's mouth, in blocks.
     private static final double MOUTH = 0.1;
+    // Moving: how far apart along its path a stack's puffs are at most, in blocks, and the most a stack lets out in a
+    // tick to keep them so.
+    private static final float SPACING = 0.3F, MOST_PUFFS = 4;
 
     private StockEffects() {}
 
@@ -65,7 +84,7 @@ public final class StockEffects {
         event.registerSpriteSet(ModParticles.EXHAUST.get(), sprites -> {
             ExhaustParticle.setSprites(sprites);
             return (options, level, x, y, z, xSpeed, ySpeed, zSpeed, random) -> {
-                ExhaustParticle.spawn(level, new Vec3(x, y, z), new Vec3(xSpeed, ySpeed, zSpeed), LIGHT_GREY[0], LIGHT_GREY[1], LIGHT_GREY[2], FULL_THICKNESS);
+                ExhaustParticle.spawn(level, new Vec3(x, y, z), new Vec3(xSpeed, ySpeed, zSpeed), 1, LIGHT_GREY[0], LIGHT_GREY[1], LIGHT_GREY[2], FULL_THICKNESS);
                 return null;
             };
         });
@@ -78,6 +97,7 @@ public final class StockEffects {
             RUNNING.clear();
             CRANKING.clear();
             SURGES.clear();
+            PLUMES.clear();
             return;
         }
         if (minecraft.isPaused()) {
@@ -86,6 +106,7 @@ public final class StockEffects {
         RUNNING.values().removeIf(sound -> sound.isStopped() || sound.locomotive().isRemoved());
         CRANKING.values().removeIf(sound -> sound.isStopped() || sound.locomotive().isRemoved());
         SURGES.keySet().removeIf(id -> level.getEntity(id) == null);
+        PLUMES.keySet().removeIf(id -> !(level.getEntity(id) instanceof LocomotiveEntity locomotive) || locomotive.engine() == Vehicle.ENGINE_OFF);
         for (Entity entity : level.entitiesForRendering()) {
             if (!(entity instanceof LocomotiveEntity locomotive)) {
                 continue;
@@ -94,7 +115,7 @@ public final class StockEffects {
             if (locomotive.engine() != Vehicle.ENGINE_OFF) {
                 boolean cranking = locomotive.engine() == Vehicle.ENGINE_STARTING;
                 heard(minecraft.getSoundManager(), cranking ? CRANKING : RUNNING, locomotive, cranking);
-                smoke(minecraft, level, locomotive, cranking, surge);
+                smoke(minecraft, locomotive, cranking, surge);
             }
         }
     }
@@ -124,13 +145,14 @@ public final class StockEffects {
         sounds.play(sound);
     }
 
-    // A tick's exhaust from each of a locomotive's stacks.
-    private static void smoke(Minecraft minecraft, ClientLevel level, LocomotiveEntity locomotive, boolean cranking, float surge) {
+    // What a locomotive's exhaust is like this tick.
+    private static void smoke(Minecraft minecraft, LocomotiveEntity locomotive, boolean cranking, float surge) {
         StockDefinition definition = locomotive.definition();
         StockDefinition.Engine engine = definition == null ? null : definition.engine().orElse(null);
         if (engine == null || engine.exhausts().isEmpty()) {
             return;
         }
+        Plume plume = PLUMES.computeIfAbsent(locomotive.getId(), id -> new Plume());
         float notch = cranking ? 0 : locomotive.throttle() / (float) Vehicle.NOTCHES;
         float warmth = locomotive.warmth();
         // How far into long idling it is: only a warm engine's shows, a cold one's being white whatever else.
@@ -140,24 +162,62 @@ public final class StockEffects {
         // Warm, a haze, bluer and thicker for long idling; cold, white and thick; and over both, the black of the
         // throttle just opened.
         float thickness = Mth.lerp(surge, Mth.lerp(warmth, COLD_THICKNESS, Mth.lerp(idled, Mth.lerp(notch, IDLE_THICKNESS, FULL_THICKNESS), LONG_IDLE_THICKNESS)), BLACK_THICKNESS);
-        float[] colour = new float[3];
         for (int channel = 0; channel < 3; channel++) {
-            colour[channel] = Mth.lerp(surge, Mth.lerp(warmth, WHITE[channel], Mth.lerp(idled, LIGHT_GREY[channel], BLUE_GREY[channel])), BLACK[channel]);
+            plume.colour[channel] = Mth.lerp(surge, Mth.lerp(warmth, WHITE[channel], Mth.lerp(idled, LIGHT_GREY[channel], BLUE_GREY[channel])), BLACK[channel]);
         }
         // Fewer for a player who's asked for fewer particles.
         ParticleStatus wanted = minecraft.options.particles().get();
-        puffs *= wanted == ParticleStatus.MINIMAL ? 0.25F : wanted == ParticleStatus.DECREASED ? 0.5F : 1;
-        // The way the locomotive is going, which its exhaust leaves it with.
-        Vec3 carried = new Vec3(locomotive.getX() - locomotive.xo, locomotive.getY() - locomotive.yo, locomotive.getZ() - locomotive.zo);
+        float share = wanted == ParticleStatus.MINIMAL ? 0.25F : wanted == ParticleStatus.DECREASED ? 0.5F : 1;
+        // The way the locomotive is going, in blocks a tick: enough puffs to lie close along it.
+        float moved = (float) Math.sqrt(Mth.square(locomotive.getX() - locomotive.xo) + Mth.square(locomotive.getY() - locomotive.yo) + Mth.square(locomotive.getZ() - locomotive.zo));
+        plume.puffs = Math.max(puffs, Math.min(MOST_PUFFS, moved / SPACING)) * share;
+        plume.rise = rise;
+        plume.thickness = thickness;
+    }
+
+    // A frame's exhaust: from each stack of each locomotive with its engine going, what the time since the last frame
+    // comes to, out of the stack's mouth where it's drawn this frame and back along the way it came since the last.
+    public static void onRenderFrame(RenderFrameEvent.Pre event) {
+        Minecraft minecraft = Minecraft.getInstance();
+        ClientLevel level = minecraft.level;
+        float ticks = event.getPartialTick().getGameTimeDeltaTicks();
+        if (level == null || minecraft.isPaused() || ticks <= 0 || PLUMES.isEmpty()) {
+            return;
+        }
+        float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        // A frame that took long (the game held up) isn't made up for with a cloud.
+        ticks = Math.min(ticks, 2);
         RandomSource random = level.getRandom();
-        for (Vec3d exhaust : engine.exhausts()) {
-            Vec3 mouth = locomotive.bodyPoint(exhaust);
-            for (float left = puffs; left > 0 && (left >= 1 || random.nextFloat() < left); left--) {
-                Vec3 at = mouth.add((random.nextDouble() - 0.5) * MOUTH, 0.05, (random.nextDouble() - 0.5) * MOUTH);
-                Vec3 speed = carried.add((random.nextDouble() - 0.5) * 0.02, rise * (0.8 + random.nextDouble() * 0.4), (random.nextDouble() - 0.5) * 0.02);
-                // No two puffs quite the same shade.
-                float shade = 1 + (random.nextFloat() - 0.5F) * 0.08F;
-                ExhaustParticle.spawn(level, at, speed, Math.min(1, colour[0] * shade), Math.min(1, colour[1] * shade), Math.min(1, colour[2] * shade), thickness);
+        for (Map.Entry<Integer, Plume> entry : PLUMES.entrySet()) {
+            Plume plume = entry.getValue();
+            StockDefinition.Engine engine = level.getEntity(entry.getKey()) instanceof LocomotiveEntity locomotive && locomotive.definition() != null
+                    ? locomotive.definition().engine().orElse(null) : null;
+            if (engine == null) {
+                continue;
+            }
+            LocomotiveEntity locomotive = (LocomotiveEntity) level.getEntity(entry.getKey());
+            plume.owed += plume.puffs * ticks;
+            int count = (int) plume.owed;
+            plume.owed -= count;
+            if (count == 0) {
+                continue;
+            }
+            // The way the locomotive is going, which its exhaust leaves it with.
+            Vec3 carried = new Vec3(locomotive.getX() - locomotive.xo, locomotive.getY() - locomotive.yo, locomotive.getZ() - locomotive.zo);
+            Vec3 origin = locomotive.getPosition(partial);
+            StockFrame frame = StockFrame.of(locomotive.drawnForward(0, partial));
+            for (Vec3d exhaust : engine.exhausts()) {
+                Vec3 mouth = origin.add(TrackNodes.toVec3(frame.point(exhaust.x() * StockDefinition.PX, exhaust.y() * StockDefinition.PX, exhaust.z() * StockDefinition.PX)));
+                for (int puff = 0; puff < count; puff++) {
+                    // Let out at some moment of the frame: that much further back, and that much risen.
+                    double since = random.nextDouble() * ticks;
+                    Vec3 speed = carried.add((random.nextDouble() - 0.5) * 0.02, plume.rise * (0.8 + random.nextDouble() * 0.4), (random.nextDouble() - 0.5) * 0.02);
+                    Vec3 at = mouth.add((random.nextDouble() - 0.5) * MOUTH, 0.05 + speed.y * since, (random.nextDouble() - 0.5) * MOUTH).subtract(carried.x * since, 0, carried.z * since);
+                    // No two puffs quite the same shade.
+                    float shade = 1 + (random.nextFloat() - 0.5F) * 0.08F;
+                    ExhaustParticle.spawn(level, at, speed, 1 - partial, Math.min(1, plume.colour[0] * shade), Math.min(1, plume.colour[1] * shade),
+                            Math.min(1, plume.colour[2] * shade), plume.thickness);
+                }
             }
         }
     }

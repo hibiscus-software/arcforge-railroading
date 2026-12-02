@@ -714,6 +714,11 @@ final class StockGameTests {
         // A notch pulls only as fast as its own speed: beyond it the engine turns over unloaded.
         helper.assertTrue(Train.run(vehicle, engine, 29) == 0 && near(vehicle.using(), 15 * 900 / 315.0) && vehicle.output() == 0,
                 Component.literal("past the notch's speed it's unloaded, got " + vehicle.using()));
+        // And so it does opened up in neutral: it turns as fast as the notch has it, and pulls nothing.
+        vehicle.setControls(Vehicle.NOTCHES, 0, 0);
+        helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && near(vehicle.using(), 15 * 900 / 315.0) && vehicle.output() == 0 && vehicle.idled() == 0,
+                Component.literal("in neutral in the last notch it's unloaded, got " + vehicle.using()));
+        vehicle.setControls(Vehicle.NOTCHES, 1, 0);
 
         // The last mB: it runs the tank dry, and stops pulling.
         vehicle.setFluid(dieselFluid, 1);
@@ -988,11 +993,19 @@ final class StockGameTests {
         helper.assertTrue(TrackNodes.toVec3d(locomotive.getPassengerRidingPosition(player)).distanceTo(seat) < 1e-6,
                 Component.literal("the seat is in the cab, at " + locomotive.getPassengerRidingPosition(player) + " for " + seat));
 
-        // Forward held: the brake comes off a notch every fourth tick, and with the reverser in neutral that's all.
-        for (int tick = 0; tick < 40; tick++) {
+        // Forward held: the brake comes off a notch every fourth tick.
+        for (int tick = 0; tick < 32; tick++) {
             locomotive.drive(FORWARD);
         }
         helper.assertTrue(vehicle.brake() == 0 && vehicle.throttle() == 0, Component.literal("the brake is off, got " + vehicle.brake()));
+        locomotive.drive(NO_KEYS);
+        // And then the throttle opens, with the reverser in neutral too (the engine speeds up and pulls nothing), which
+        // holds the reverser where it is.
+        helper.assertTrue(locomotive.drive(FORWARD) && vehicle.throttle() == 1 && vehicle.reverser() == 0, Component.literal("the throttle opens in neutral"));
+        locomotive.drive(NO_KEYS);
+        helper.assertFalse(locomotive.drive(RIGHT), Component.literal("the reverser doesn't move with the throttle open"));
+        locomotive.drive(NO_KEYS);
+        helper.assertTrue(locomotive.drive(BACK) && vehicle.throttle() == 0 && vehicle.brake() == 0, Component.literal("back closes it"));
         locomotive.drive(NO_KEYS);
         // Right: the reverser forward, a step a press however long it's held.
         helper.assertTrue(locomotive.drive(RIGHT) && vehicle.reverser() == 1, Component.literal("the reverser goes forward"));
@@ -1142,10 +1155,13 @@ final class StockGameTests {
         player.setPos(beside.x(), beside.y(), beside.z());
         helper.assertTrue(locomotive.lever(player, StockDefinition.Control.BRAKE, -1) && vehicle.brake() == Vehicle.NOTCHES - 1, Component.literal("the brake comes off a notch"));
         helper.assertFalse(locomotive.lever(player, StockDefinition.Control.BRAKE, 0), Component.literal("no way is no move"));
-        helper.assertTrue(!locomotive.lever(player, StockDefinition.Control.THROTTLE, 1) && vehicle.throttle() == 0, Component.literal("the throttle doesn't open in neutral"));
+        helper.assertTrue(locomotive.lever(player, StockDefinition.Control.THROTTLE, 1) && vehicle.throttle() == 1 && vehicle.reverser() == 0,
+                Component.literal("the throttle opens in neutral too"));
+        helper.assertTrue(!locomotive.lever(player, StockDefinition.Control.REVERSER, 1) && vehicle.reverser() == 0, Component.literal("and holds the reverser there while it's open"));
+        helper.assertTrue(locomotive.lever(player, StockDefinition.Control.THROTTLE, -1) && vehicle.throttle() == 0, Component.literal("closed again"));
         helper.assertTrue(locomotive.lever(player, StockDefinition.Control.REVERSER, 1) && vehicle.reverser() == 1, Component.literal("the reverser goes forward"));
         helper.assertFalse(locomotive.lever(player, StockDefinition.Control.REVERSER, 1), Component.literal("and no further"));
-        helper.assertTrue(locomotive.lever(player, StockDefinition.Control.THROTTLE, 1) && vehicle.throttle() == 1, Component.literal("now the throttle opens a notch"));
+        helper.assertTrue(locomotive.lever(player, StockDefinition.Control.THROTTLE, 1) && vehicle.throttle() == 1, Component.literal("the throttle opens a notch"));
         helper.assertTrue(!locomotive.lever(player, StockDefinition.Control.REVERSER, -1) && vehicle.reverser() == 1, Component.literal("the reverser doesn't move with the throttle open"));
         helper.assertTrue(locomotive.lever(player, StockDefinition.Control.THROTTLE, -1) && vehicle.throttle() == 0 && !locomotive.lever(player, StockDefinition.Control.THROTTLE, -1),
                 Component.literal("the throttle closes, and no further"));
