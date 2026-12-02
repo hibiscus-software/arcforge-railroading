@@ -132,6 +132,7 @@ public final class RailroadingGameTests {
         TESTS.put("stock_walks", StockGameTests::walks);
         TESTS.put("stock_tank_car", StockGameTests::tankCar);
         TESTS.put("stock_couples", StockGameTests::couples);
+        TESTS.put("stock_couples_on_contact", StockGameTests::couplesOnContact);
         TESTS.put("stock_couples_nose_to_nose", StockGameTests::couplesNoseToNose);
         TESTS.forEach((name, test) -> FUNCTIONS.register(name, () -> test));
     }

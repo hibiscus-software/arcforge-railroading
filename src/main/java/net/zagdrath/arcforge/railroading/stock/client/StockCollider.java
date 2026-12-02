@@ -13,6 +13,7 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
@@ -37,7 +38,15 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 //
 // A player who has landed on a stock rides with it until they're on the ground again or away from it: each tick they're
 // first moved as the part they were over has moved, and turned as it has turned, a jump included.
+//
+// A piece's ladders are climbed as the game's are: in a ladder's space the player falls slowly, goes up while they hold
+// forward or jump, and stays put while they sneak.
 public final class StockCollider {
+    // The speed downwards, in blocks a tick, of something standing: a tick of the game's gravity after its drag.
+    private static final double STANDING_FALL = -0.0784;
+    // On a ladder: how near its rungs the player has to be, across and along, and how far above its top rung they still
+    // have hold of it, in blocks; and how fast they climb, and at most fall and move sideways, in blocks a tick.
+    private static final double LADDER_REACH = 0.15, LADDER_TOP = 0.2, CLIMB = 0.15, LADDER_SPEED = 0.15;
     // How far from a stock's box its parts are still looked at, in blocks.
     private static final double NEAR = 4;
 
@@ -46,7 +55,7 @@ public final class StockCollider {
 
     // A piece's own space this tick: where its origin is, how it's turned, how far along the model its origin is (a
     // truck's pivot), and its solid parts.
-    private record Space(Key key, Vec3d origin, StockFrame frame, double pivot, List<StockCollision.Box> boxes) {
+    private record Space(Key key, Vec3d origin, StockFrame frame, double pivot, List<StockCollision.Box> boxes, List<StockCollision.Box> ladders) {
         Vec3d local(Vec3d world) {
             Vec3d from = world.subtract(origin);
             return new Vec3d(from.dot(frame.right()), from.dot(frame.up()), pivot - from.dot(frame.forward()));
@@ -63,6 +72,8 @@ public final class StockCollider {
     private static @Nullable Key riding;
     private static Vec3d ridingForward = Vec3d.ZERO;
     private static boolean standing;
+    // Whether they were on one of its ladders.
+    private static boolean climbing;
 
     private StockCollider() {}
 
@@ -75,6 +86,7 @@ public final class StockCollider {
             before = new HashMap<>();
             riding = null;
             standing = false;
+            climbing = false;
             return;
         }
         Vec3d at = TrackNodes.toVec3d(player.position());
@@ -96,7 +108,7 @@ public final class StockCollider {
             riding = null;
         }
 
-        boolean canStep = player.onGround() || standing;
+        boolean canStep = player.onGround() || standing || climbing;
         double halfWidth = Math.min(player.getBbWidth() / 2.0, StockCollision.HALF_WIDTH), height = player.getBbHeight();
         Vec3 velocity = player.getDeltaMovement();
         Key landedOn = null;
@@ -111,10 +123,14 @@ public final class StockCollider {
             }
             at = space.world(from.add(move.moved()));
             moved = true;
-            // What they were moving with into the part is gone.
+            // What they were moving with into the part is gone. Standing, they're left the fall of one tick, as the game
+            // leaves anything standing on a block: it's what holds them down, tick after tick, and without it every
+            // other tick they'd count as in the air.
             StockFrame frame = space.frame();
-            if (move.landed() || move.blockedUp()) {
-                velocity = without(velocity, frame.up(), move.landed() ? -1 : 1);
+            if (move.landed()) {
+                velocity = new Vec3(velocity.x, Math.max(velocity.y, STANDING_FALL), velocity.z);
+            } else if (move.blockedUp()) {
+                velocity = without(velocity, frame.up(), 1);
             }
             if (move.blockedX()) {
                 velocity = without(velocity, frame.right(), 0);
@@ -127,8 +143,36 @@ public final class StockCollider {
             }
         }
 
+        // On a ladder they have hold of it.
+        Key ladder = null;
+        for (Space space : spaces) {
+            Vec3d local = space.local(at);
+            for (StockCollision.Box rungs : space.ladders()) {
+                if (local.x() + halfWidth > rungs.minX() - LADDER_REACH && local.x() - halfWidth < rungs.maxX() + LADDER_REACH
+                        && local.z() + halfWidth > rungs.minZ() - LADDER_REACH && local.z() - halfWidth < rungs.maxZ() + LADDER_REACH
+                        && local.y() + height > rungs.minY() && local.y() < rungs.maxY() + LADDER_TOP) {
+                    ladder = space.key();
+                }
+            }
+        }
+        climbing = ladder != null;
+        if (climbing) {
+            Options options = Minecraft.getInstance().options;
+            double rise = Math.max(velocity.y, -LADDER_SPEED);
+            if (options.keyUp.isDown() || options.keyJump.isDown()) {
+                rise = CLIMB;
+            } else if (player.isShiftKeyDown()) {
+                rise = Math.max(rise, 0);
+            }
+            velocity = new Vec3(Mth.clamp(velocity.x, -LADDER_SPEED, LADDER_SPEED), rise, Mth.clamp(velocity.z, -LADDER_SPEED, LADDER_SPEED));
+            player.resetFallDistance();
+            riding = ladder;
+        }
+
         if (moved) {
             player.setPos(at.x(), at.y(), at.z());
+        }
+        if (moved || climbing) {
             player.setDeltaMovement(velocity);
         }
         standing = landedOn != null;
@@ -161,11 +205,11 @@ public final class StockCollider {
             }
             Vec3d origin = TrackNodes.toVec3d(stock.position());
             StockFrame body = StockFrame.of(stock.drawnForward(0, 1));
-            spaces.add(new Space(new Key(stock.getId(), 0), origin, body, 0, model.body().boxes()));
+            spaces.add(new Space(new Key(stock.getId(), 0), origin, body, 0, model.body().boxes(), model.body().ladders()));
             for (int truck = 1; truck <= 2; truck++) {
                 double pivot = (truck == 1 ? definition.trucks().front() : definition.trucks().rear()).pivot() * StockDefinition.PX;
                 spaces.add(new Space(new Key(stock.getId(), truck), origin.add(body.point(0, 0, pivot)), StockFrame.of(stock.drawnForward(truck, 1)), pivot,
-                        (truck == 1 ? model.front() : model.rear()).boxes()));
+                        (truck == 1 ? model.front() : model.rear()).boxes(), (truck == 1 ? model.front() : model.rear()).ladders()));
             }
         }
         return spaces;

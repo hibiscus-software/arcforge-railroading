@@ -52,7 +52,8 @@ import net.zagdrath.arcforge.railroading.train.Vehicle;
 // stands is synced as three directions, the way its body and each truck face. The entity's own yaw and pitch follow the
 // body but aren't what it's drawn from: they reach clients in steps of 1.4 degrees, which is a quarter of a block at the
 // end of a locomotive. A client eases its position and those directions towards the server's over the same few ticks,
-// turns the wheels by how far it has seen the stock roll, and swings a coupler's knuckle shut when it couples.
+// turns the wheels by how far it has seen the stock roll, swings a coupler's knuckle shut when it couples, and rocks the
+// stock back and forth a little as it does.
 //
 // A long thing on a diagonal doesn't fit in one upright box, so it's clicked and hit by its parts (StockPart), a row of
 // boxes along the body, which creatures bump into too. Players are stopped by its real shape, on their own clients
@@ -74,6 +75,10 @@ public abstract class StockEntity extends VehicleEntity {
     private static final EntityDataAccessor<Byte> DATA_COUPLED = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.BYTE);
     // How many ticks a knuckle takes to swing shut or open.
     private static final int KNUCKLE_TICKS = 8;
+    // When a coupler closes the stock rocks back and forth along the track: for this many ticks, at first this far, in
+    // blocks, each swing less than the last.
+    private static final int JOLT_TICKS = 24;
+    private static final double JOLT = 0.1;
     // Until it's told how it stands it faces north, as its model does.
     private static final Vector3fc NORTH = new Vector3f(0, 0, -1);
 
@@ -93,6 +98,9 @@ public abstract class StockEntity extends VehicleEntity {
     // And how far shut each coupler's knuckle is drawn, the front one's and the rear's, this tick and last: 0 open, 1
     // shut.
     private final float[] knuckles = new float[2], knucklesBefore = new float[2];
+    // And the jolt of a coupler closing: which couplers were coupled last tick, how many ticks ago one last closed, and
+    // which way it sent the stock first (-1 back, from its front coupler; 1 forward, from its rear).
+    private int coupledBefore, jolted = JOLT_TICKS, joltWay;
 
     protected StockEntity(EntityType<? extends StockEntity> type, Level level) {
         super(type, level);
@@ -190,6 +198,16 @@ public abstract class StockEntity extends VehicleEntity {
     // Whether its front or rear coupler is coupled to the next vehicle of its train.
     public boolean coupled(boolean front) {
         return (entityData.get(DATA_COUPLED) & (front ? 1 : 2)) != 0;
+    }
+
+    // How far along the way it faces a client draws it from where it is, part way through a tick: the rocking after a
+    // coupler has closed, in blocks.
+    public double drawnJolt(float partialTicks) {
+        if (jolted >= JOLT_TICKS) {
+            return 0;
+        }
+        double ticks = jolted + partialTicks;
+        return joltWay * JOLT * Math.exp(-ticks / 6) * Math.sin(ticks * 0.75);
     }
 
     // How far open a client draws that coupler's knuckle part way through a tick: 0 shut, 1 wide open.
@@ -366,10 +384,19 @@ public abstract class StockEntity extends VehicleEntity {
             knucklesBefore[which] = knuckles[which];
             knuckles[which] = easing < 0 ? shut : Mth.clamp(shut, knuckles[which] - 1F / KNUCKLE_TICKS, knuckles[which] + 1F / KNUCKLE_TICKS);
         }
+        int coupled = entityData.get(DATA_COUPLED);
+        int closed = coupled & ~coupledBefore;
+        coupledBefore = coupled;
+        if (jolted < JOLT_TICKS) {
+            jolted++;
+        }
         if (easing < 0) {
             // Its first tick: it starts as it stands.
             System.arraycopy(drawn, 0, drawnBefore, 0, drawn.length);
             System.arraycopy(knuckles, 0, knucklesBefore, 0, knuckles.length);
+        } else if (closed != 0) {
+            jolted = 0;
+            joltWay = (closed & 1) != 0 ? -1 : 1;
         }
         easing = Math.max(0, easing - 1);
         rolledBefore = rolled;

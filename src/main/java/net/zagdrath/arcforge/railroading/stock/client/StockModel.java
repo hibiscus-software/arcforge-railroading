@@ -31,8 +31,11 @@ import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 // inside the cab's box sees out through it. An object that isn't (a pipe without ends, a sheet) is drawn two-sided.
 //
 // Each piece also has its solid parts as boxes, for players to stand on and bump into (StockCollision): the box round
-// each closed object that mostly fills its box (a slab, a block, a drum; not a bent rail or a sloping sheet), unless
-// it's too thin across or along to be more than a rail or a post.
+// each object that mostly fills its box (a slab, a block, a straight rail; not a bent rail or a sloping sheet), unless
+// it's an upright post or a stub of rail. Handrails keep players on the decks; their posts and the grab irons by the
+// steps would only crowd the steps, which are narrow for a player as it is. A big drum, a tank or its domed end, is
+// three boxes, its corners cut off, so nobody stands in the air beside it. And three or more thin bars one above the
+// other are a ladder: not parts to stand on, but a space to climb in (StockCollider).
 // Pure Java, so the game tests can read a model on a server.
 public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle, Piece rearKnuckle) {
     // Floats per vertex: position, UV (0..1, v down as Minecraft has it), normal.
@@ -45,14 +48,24 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
         }
     }
 
-    // An object narrower than this across or along the stock, in blocks, isn't a part to stand on or bump into: handrails
-    // and their posts are a pixel thick, a step's tread a little more.
-    private static final double THIN = 1.1 * StockDefinition.PX;
-    // An object is a solid part when it fills at least this much of the box round it.
-    private static final double FILL = 0.5;
+    // An object thinner than THIN both across and along the stock, in blocks, is a post, and not a part to stand on or
+    // bump into: posts and rails are a pixel thick, a step's tread a little more. One thinner than that one way and
+    // shorter than RAIL the other is a stub of rail, and isn't one either.
+    private static final double THIN = 1.1 * StockDefinition.PX, RAIL = 4 * StockDefinition.PX;
+    // An object is a solid part when it fills at least this much of the box round it. A tube without its ends, measured
+    // as it is here from the middle of its box, fills half of it.
+    private static final double FILL = 0.4;
+    // A drum: an object at least DRUM across both ways of a pair, within ROUND of the same size on both, that fills less
+    // of its box than a block would. Its sides and its top and bottom are drawn in to an eight-sided shape.
+    private static final double DRUM = 16 * StockDefinition.PX, ROUND = 0.08, BLOCK = 0.9;
+    // A ladder's rung: a bar no thicker than this up and down or one way across, and at least RAIL long.
+    private static final double RUNG_HEIGHT = 1.5 * StockDefinition.PX, RUNG_DEPTH = 2.2 * StockDefinition.PX;
+    // Rungs are a ladder when each is this far above the one before, and within RUNG_SHIFT of it across and along.
+    private static final double RUNG_RISE_MIN = 3 * StockDefinition.PX, RUNG_RISE_MAX = 12 * StockDefinition.PX, RUNG_SHIFT = 5 * StockDefinition.PX;
 
-    // One piece of the model: the faces of its solid objects, and of its open ones, and its solid parts as boxes.
-    public record Piece(Mesh solid, Mesh open, List<StockCollision.Box> boxes) {
+    // One piece of the model: the faces of its solid objects, and of its open ones; its solid parts as boxes; and its
+    // ladders, each the box round its rungs.
+    public record Piece(Mesh solid, Mesh open, List<StockCollision.Box> boxes, List<StockCollision.Box> ladders) {
         public int quads() {
             return solid.quads() + open.quads();
         }
@@ -69,6 +82,10 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
             List<StockCollision.Box> boxes = new ArrayList<>(frame.boxes());
             axles.forEach(axle -> boxes.addAll(axle.boxes()));
             return boxes;
+        }
+
+        public List<StockCollision.Box> ladders() {
+            return frame.ladders();
         }
     }
 
@@ -99,11 +116,12 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
         groups.add(rear.group());
         owners.add(rearFrame);
         List<FloatList> solid = new ArrayList<>(), open = new ArrayList<>();
-        List<List<StockCollision.Box>> boxes = new ArrayList<>();
+        List<List<StockCollision.Box>> boxes = new ArrayList<>(), bars = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             solid.add(new FloatList());
             open.add(new FloatList());
             boxes.add(new ArrayList<>());
+            bars.add(new ArrayList<>());
         }
 
         List<float[]> positions = new ArrayList<>(), uvs = new ArrayList<>();
@@ -120,7 +138,7 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
                     case "v" -> positions.add(new float[] {px(words[1]), px(words[2]), px(words[3])});
                     case "vt" -> uvs.add(new float[] {Float.parseFloat(words[1]), 1 - Float.parseFloat(words[2])});
                     case "o", "g" -> {
-                        finish(object, edges, solid.get(piece), open.get(piece), boxes.get(piece));
+                        finish(object, edges, solid.get(piece), open.get(piece), boxes.get(piece), bars.get(piece));
                         piece = pieceOf(groups, owners, body, words.length > 1 ? words[1] : "");
                     }
                     case "f" -> face(object, edges, words, positions, uvs);
@@ -131,12 +149,15 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
             }
         }
 
-        finish(object, edges, solid.get(piece), open.get(piece), boxes.get(piece));
+        finish(object, edges, solid.get(piece), open.get(piece), boxes.get(piece), bars.get(piece));
 
         int frontAxles = front.axles().size(), rearAxles = rear.axles().size();
         List<Piece> pieces = new ArrayList<>();
         for (int i = 0; i < count; i++) {
-            pieces.add(new Piece(solid.get(i).mesh(), open.get(i).mesh(), List.copyOf(boxes.get(i))));
+            // The bars that make ladders are ladders; the rest are rails, and solid.
+            List<StockCollision.Box> ladders = ladders(bars.get(i));
+            boxes.get(i).addAll(bars.get(i));
+            pieces.add(new Piece(solid.get(i).mesh(), open.get(i).mesh(), List.copyOf(boxes.get(i)), List.copyOf(ladders)));
         }
         return new StockModel(pieces.get(body),
                 new Truck(pieces.get(frontFrame), List.copyOf(pieces.subList(0, frontAxles))),
@@ -156,8 +177,9 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
     }
 
     // The end of an object: its faces go with its piece's solid ones when it's closed, with the open ones when not, and
-    // the next object starts. A closed one that's a solid part adds its box.
-    private static void finish(FloatList object, Map<Edge, Integer> edges, FloatList solid, FloatList open, List<StockCollision.Box> boxes) {
+    // the next object starts. One that's a solid part adds its boxes, or, a thin bar, goes with the bars.
+    private static void finish(FloatList object, Map<Edge, Integer> edges, FloatList solid, FloatList open, List<StockCollision.Box> boxes,
+            List<StockCollision.Box> bars) {
         boolean closed = !edges.isEmpty();
         for (Map.Entry<Edge, Integer> edge : edges.entrySet()) {
             if (!edge.getValue().equals(edges.get(edge.getKey().back()))) {
@@ -165,15 +187,42 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
                 break;
             }
         }
-        if (closed) {
-            StockCollision.Box box = object.box();
-            if (box != null) {
-                boxes.add(box);
-            }
-        }
+        object.parts(boxes, bars);
         (closed ? solid : open).add(object);
         object.clear();
         edges.clear();
+    }
+
+    // Takes the ladders out of a piece's bars: each run of three or more, every one a rung's rise above the last and
+    // nearly over it, is a ladder, the box round its rungs. The bars left are no ladder's.
+    private static List<StockCollision.Box> ladders(List<StockCollision.Box> bars) {
+        List<StockCollision.Box> left = new ArrayList<>(bars), ladders = new ArrayList<>();
+        left.sort(java.util.Comparator.comparingDouble(StockCollision.Box::minY));
+        bars.clear();
+        while (!left.isEmpty()) {
+            List<StockCollision.Box> run = new ArrayList<>(List.of(left.removeFirst()));
+            for (int i = 0; i < left.size(); i++) {
+                StockCollision.Box last = run.getLast(), next = left.get(i);
+                double rise = next.minY() - last.minY();
+                if (rise >= RUNG_RISE_MIN && rise <= RUNG_RISE_MAX && next.minX() <= last.maxX() + RUNG_SHIFT && next.maxX() >= last.minX() - RUNG_SHIFT
+                        && next.minZ() <= last.maxZ() + RUNG_SHIFT && next.maxZ() >= last.minZ() - RUNG_SHIFT) {
+                    run.add(left.remove(i--));
+                }
+            }
+            if (run.size() < 3) {
+                bars.addAll(run);
+                continue;
+            }
+            double minX = Double.POSITIVE_INFINITY, minZ = minX, maxX = Double.NEGATIVE_INFINITY, maxZ = maxX;
+            for (StockCollision.Box rung : run) {
+                minX = Math.min(minX, rung.minX());
+                maxX = Math.max(maxX, rung.maxX());
+                minZ = Math.min(minZ, rung.minZ());
+                maxZ = Math.max(maxZ, rung.maxZ());
+            }
+            ladders.add(new StockCollision.Box(minX, run.getFirst().minY(), minZ, maxX, run.getLast().maxY(), maxZ));
+        }
+        return ladders;
     }
 
     private static float px(String word) {
@@ -253,34 +302,64 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
             size = 0;
         }
 
-        // The box round these quads, when they're a solid part (see THIN and FILL), or null. Their volume is the sum
-        // of the pyramids from the origin to each face, which their winding makes come out right for a closed object.
-        StockCollision.@org.jspecify.annotations.Nullable Box box() {
+        // Adds these quads' solid parts: nothing, unless they mostly fill the box round them and aren't a post or a stub
+        // (see THIN, RAIL and FILL); then that box, or for a drum three boxes; or, for a thin bar, the box goes with the
+        // bars. How much they fill is the sum of the pyramids from the box's middle to each face, which the faces'
+        // winding makes come out right, and nearly right for a shell that's open at its ends.
+        void parts(List<StockCollision.Box> boxes, List<StockCollision.Box> bars) {
+            if (size == 0) {
+                return;
+            }
             double[] min = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
             double[] max = {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
+            for (int vertex = 0; vertex < size; vertex += STRIDE) {
+                for (int axis = 0; axis < 3; axis++) {
+                    min[axis] = Math.min(min[axis], values[vertex + axis]);
+                    max[axis] = Math.max(max[axis], values[vertex + axis]);
+                }
+            }
+            double[] middle = {(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2};
             double volume = 0;
             for (int quad = 0; quad + 4 * STRIDE <= size; quad += 4 * STRIDE) {
-                for (int corner = 0; corner < 4; corner++) {
-                    for (int axis = 0; axis < 3; axis++) {
-                        double at = values[quad + corner * STRIDE + axis];
-                        min[axis] = Math.min(min[axis], at);
-                        max[axis] = Math.max(max[axis], at);
-                    }
-                }
-                volume += pyramid(quad, quad + STRIDE, quad + 2 * STRIDE) + pyramid(quad, quad + 2 * STRIDE, quad + 3 * STRIDE);
+                volume += pyramid(middle, quad, quad + STRIDE, quad + 2 * STRIDE) + pyramid(middle, quad, quad + 2 * STRIDE, quad + 3 * STRIDE);
             }
             double x = max[0] - min[0], y = max[1] - min[1], z = max[2] - min[2];
-            if (size == 0 || x < THIN || z < THIN || y <= 0 || Math.abs(volume) < FILL * x * y * z) {
-                return null;
+            double fill = x * y * z <= 0 ? 0 : Math.abs(volume) / (x * y * z);
+            boolean postOrStub = Math.min(x, z) < THIN && Math.max(x, z) < RAIL;
+            if (postOrStub || fill < FILL) {
+                return;
             }
-            return new StockCollision.Box(min[0], min[1], min[2], max[0], max[1], max[2]);
+            StockCollision.Box box = new StockCollision.Box(min[0], min[1], min[2], max[0], max[1], max[2]);
+            if (y <= RUNG_HEIGHT && Math.min(x, z) <= RUNG_DEPTH && Math.max(x, z) >= RAIL) {
+                bars.add(box);
+                return;
+            }
+            // A drum lies along the axis its two like sizes aren't on.
+            double[] sizes = {x, y, z};
+            for (int along = 0; along < 3 && fill < BLOCK; along++) {
+                int a = (along + 1) % 3, b = (along + 2) % 3;
+                if (sizes[a] >= DRUM && sizes[b] >= DRUM && Math.abs(sizes[a] - sizes[b]) <= ROUND * Math.max(sizes[a], sizes[b])) {
+                    // Eight sides: the full width at 0.414 of the height, 0.707 of both, and 0.414 of the width at the
+                    // full height.
+                    for (double[] share : new double[][] {{1, 0.414}, {0.707, 0.707}, {0.414, 1}}) {
+                        double[] low = min.clone(), high = max.clone();
+                        low[a] = middle[a] - sizes[a] / 2 * share[0];
+                        high[a] = middle[a] + sizes[a] / 2 * share[0];
+                        low[b] = middle[b] - sizes[b] / 2 * share[1];
+                        high[b] = middle[b] + sizes[b] / 2 * share[1];
+                        boxes.add(new StockCollision.Box(low[0], low[1], low[2], high[0], high[1], high[2]));
+                    }
+                    return;
+                }
+            }
+            boxes.add(box);
         }
 
-        // The signed volume of the pyramid from the origin to the triangle of the vertices starting at a, b and c.
-        private double pyramid(int a, int b, int c) {
-            double ax = values[a], ay = values[a + 1], az = values[a + 2];
-            double bx = values[b], by = values[b + 1], bz = values[b + 2];
-            double cx = values[c], cy = values[c + 1], cz = values[c + 2];
+        // The signed volume of the pyramid from a point to the triangle of the vertices starting at a, b and c.
+        private double pyramid(double[] from, int a, int b, int c) {
+            double ax = values[a] - from[0], ay = values[a + 1] - from[1], az = values[a + 2] - from[2];
+            double bx = values[b] - from[0], by = values[b + 1] - from[1], bz = values[b + 2] - from[2];
+            double cx = values[c] - from[0], cy = values[c + 1] - from[1], cz = values[c + 2] - from[2];
             return (ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)) / 6;
         }
 

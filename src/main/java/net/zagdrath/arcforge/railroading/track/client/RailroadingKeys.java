@@ -21,6 +21,7 @@ public final class RailroadingKeys {
             InputConstants.Type.KEYBOARD, InputConstants.KEY_LALT, CATEGORY);
 
     // In a locomotive's cab: couples to, or lets go of, the stock at the end of the locomotive the driver looks towards.
+    // On foot: works the coupler nearest the player.
     public static final KeyMapping COUPLE = new KeyMapping("key." + ArcforgeRailroading.MODID + ".couple", KeyConflictContext.IN_GAME,
             InputConstants.Type.KEYBOARD, InputConstants.KEY_C, CATEGORY);
 

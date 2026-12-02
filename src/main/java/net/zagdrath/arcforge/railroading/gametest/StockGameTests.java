@@ -439,16 +439,18 @@ final class StockGameTests {
         done(helper, vehicle);
     }
 
-    // The MP15DC's solid parts, taken from its model, are there to be walked on: its deck holds a player up and its hood
-    // stops them, its handrails are left out, and its end steps are climbed from the ground to the deck by walking at
-    // them. The tank car has its top walkways.
+    // The MP15DC's solid parts, taken from its model, are there to be walked on: its deck holds a player up, its hood
+    // and its handrails stop them, and its end steps are climbed from the ground to the deck by walking at them. The
+    // tank car has its top walkways.
     static void walks(GameTestHelper helper) {
         double px = StockDefinition.PX, halfWidth = StockCollision.HALF_WIDTH, height = 1.8;
         List<StockCollision.Box> boxes = model(helper, mp15dc(helper)).body().boxes();
         helper.assertTrue(boxes.stream().anyMatch(box -> Math.abs(box.maxY() - 33 * px) < 1e-6 && box.minX() < -32 * px && box.maxX() > 32 * px),
                 Component.literal("the deck is a solid part, 33 px above the rails"));
-        helper.assertTrue(boxes.stream().noneMatch(box -> box.maxX() - box.minX() < 1.05 * px || box.maxZ() - box.minZ() < 1.05 * px),
-                Component.literal("handrails and posts aren't"));
+        helper.assertTrue(boxes.stream().anyMatch(box -> Math.abs(box.minX() - 32.5 * px) < 1e-6 && Math.abs(box.maxX() - 33.5 * px) < 1e-6
+                && Math.abs(box.minY() - 52 * px) < 1e-6 && box.maxZ() - box.minZ() > 10), Component.literal("so is the handrail along its edge"));
+        helper.assertTrue(boxes.stream().noneMatch(box -> box.maxX() - box.minX() < 1.05 * px && box.maxZ() - box.minZ() < 1.05 * px),
+                Component.literal("the handrails' posts aren't"));
 
         // On the walkway beside the hood: the deck holds them up, and the hood's side stops them.
         Vec3d onDeck = new Vec3d(-26 * px, 33 * px, 0);
@@ -459,6 +461,13 @@ final class StockGameTests {
                 Component.literal("the hood stops them at its side, got " + walked));
         StockCollision.Move along = StockCollision.move(boxes, onDeck, halfWidth, height, new Vec3d(0, -0.08, 0.5), true);
         helper.assertTrue(!along.blockedZ() && along.landed() && Math.abs(along.moved().z() - 0.5) < 1e-9, Component.literal("and the walkway is clear along it, got " + along));
+
+        // Standing still, they're still standing; and walking at the deck's edge, the handrail stops them.
+        StockCollision.Move still = StockCollision.move(boxes, onDeck, halfWidth, height, Vec3d.ZERO, true);
+        helper.assertTrue(still.landed() && still.moved().equals(Vec3d.ZERO), Component.literal("standing still is standing, got " + still));
+        StockCollision.Move off = StockCollision.move(boxes, new Vec3d(26 * px, 33 * px, 0), halfWidth, height, new Vec3d(1, -0.0784, 0), true);
+        helper.assertTrue(off.blockedX() && off.landed() && Math.abs(off.moved().x() - ((32.5 - 26) * px - halfWidth)) < 1e-6,
+                Component.literal("the handrail keeps them on the deck, got " + off));
 
         // From the ground beside the front left steps, walking at them: up the three treads and onto the end platform.
         // The ground is the track's floor, 5 px below the rail top.
@@ -475,9 +484,28 @@ final class StockGameTests {
         }
         helper.assertTrue(Math.abs(at.y() - 33 * px) < 1e-6 && at.x() > -15 * px, Component.literal("up the end steps to the platform, at " + at));
 
-        List<StockCollision.Box> tankCar = model(helper, ModRegistries.stock(helper.getLevel().registryAccess(), TANK_CAR)).body().boxes();
-        helper.assertTrue(tankCar.stream().anyMatch(box -> Math.abs(box.maxY() - 79.1 * px) < 1e-4 && box.maxZ() - box.minZ() > 3),
+        // The hood's rungs are a ladder, not parts to stand on.
+        StockModel.Piece body = model(helper, mp15dc(helper)).body();
+        helper.assertTrue(body.ladders().stream().anyMatch(ladder -> Math.abs(ladder.minY() - 40 * px) < 1e-4 && Math.abs(ladder.maxY() - 63.5 * px) < 1e-4),
+                Component.literal("the rungs up the hood are a ladder, got " + body.ladders()));
+        helper.assertTrue(boxes.stream().noneMatch(box -> Math.abs(box.minY() - 47.5 * px) < 1e-4 && Math.abs(box.maxY() - 48.5 * px) < 1e-4),
+                Component.literal("and aren't solid"));
+
+        // The tank car: its tank is solid, though the model has it as shells open at their ends, and round, so its
+        // sides stop a player lower down than its top holds them up; its top walkways are solid; and it has a ladder
+        // up each side.
+        StockModel.Piece tankCar = model(helper, ModRegistries.stock(helper.getLevel().registryAccess(), TANK_CAR)).body();
+        helper.assertTrue(tankCar.boxes().stream().anyMatch(box -> Math.abs(box.maxY() - 79.1 * px) < 1e-4 && box.maxZ() - box.minZ() > 3),
                 Component.literal("the tank car's top walkways are solid parts"));
+        helper.assertTrue(tankCar.boxes().stream().anyMatch(box -> box.maxZ() - box.minZ() > 8 && Math.abs(box.maxY() - 83.2 * px) < 1e-3 && box.maxX() < 14 * px),
+                Component.literal("the tank's top is solid along its middle"));
+        helper.assertTrue(tankCar.boxes().stream().anyMatch(box -> box.maxZ() - box.minZ() > 8 && Math.abs(box.maxX() - 30.4 * px) < 1e-3 && box.maxY() < 66 * px),
+                Component.literal("and its sides only about its middle height"));
+        helper.assertValueEqual(tankCar.ladders().size(), 2, Component.literal("the tank car's ladders"));
+        for (StockCollision.Box ladder : tankCar.ladders()) {
+            helper.assertTrue(Math.abs(ladder.minY() - 11 * px) < 1e-4 && Math.abs(ladder.maxY() - 72.1 * px) < 1e-4 && ladder.maxZ() - ladder.minZ() > 8 * px,
+                    Component.literal("a ladder from its first rung to its last, got " + ladder));
+        }
         helper.succeed();
     }
 
@@ -651,6 +679,43 @@ final class StockGameTests {
         }
         helper.assertTrue(locomotive.pose().origin().x() < locomotiveFrom - 0.2 && car.pose().origin().x() == carFrom,
                 Component.literal("the locomotive leaves, the car stays"));
+        done(helper, locomotive, car);
+    }
+
+    // Left to the trains' own ticks, a locomotive that runs into a car couples to it there, and the two go on together
+    // with the speed the locomotive brought, shared out by their weights. A coupler is also worked from near it, as a
+    // player on foot does.
+    static void couplesOnContact(GameTestHelper helper) {
+        line(helper, 0, 44, 1);
+        ServerLevel level = helper.getLevel();
+        Trains trains = Trains.get(level);
+        Vehicle locomotive = place(helper, new BlockPos(8, 2, 1), EAST);
+        Vehicle car = place(helper, TANK_CAR, new BlockPos(32, 2, 1), EAST);
+        locomotive.setControls(2, 1, 0);
+        double before = 0;
+        for (int tick = 0; tick < 400 && locomotive.train() != car.train(); tick++) {
+            before = locomotive.train().speed();
+            trains.tick(level);
+        }
+        Train train = locomotive.train();
+        helper.assertTrue(car.train() == train && train.coupled(locomotive, true) && train.coupled(car, false),
+                Component.literal("running into the car couples to it"));
+        // 112 t at the speed it had (and a tick's pull more) is 141.5 t at this.
+        helper.assertTrue(before > 1 && train.speed() > before * 0.75 && train.speed() < before * 0.85,
+                Component.literal("the two go on together, slower: " + before + " m/s, then " + train.speed()));
+        locomotive.setControls(0, 1, Vehicle.NOTCHES);
+        for (int tick = 0; tick < 200 && train.speed() != 0; tick++) {
+            trains.tick(level);
+        }
+        helper.assertTrue(train.speed() == 0 && locomotive.train() == train, Component.literal("and brake to a stand, still coupled"));
+
+        StockDefinition definition = mp15dc(helper);
+        Vec3d beside = locomotive.face(definition, true).add(new Vec3d(0, 1.5, 2));
+        helper.assertValueEqual(trains.workNear(level, beside.add(new Vec3d(0, 0, 8)), 4), Trains.Coupling.NOTHING, Component.literal("from 10 blocks off"));
+        helper.assertValueEqual(trains.workNear(level, beside, 4), Trains.Coupling.UNCOUPLED, Component.literal("from beside the couplers"));
+        helper.assertTrue(locomotive.train() != car.train(), Component.literal("parted"));
+        helper.assertValueEqual(trains.workNear(level, beside, 4), Trains.Coupling.COUPLED, Component.literal("and from beside them again"));
+        helper.assertTrue(locomotive.train() == car.train(), Component.literal("coupled again"));
         done(helper, locomotive, car);
     }
 

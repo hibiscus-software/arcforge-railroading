@@ -57,6 +57,9 @@ public final class Train {
     private final UUID id;
     private final List<Vehicle> vehicles;
     private double speed;
+    // Not saved: the speed it had when it was last stopped short, by the end of the track or by other stock, until
+    // that's been asked for.
+    private double struck;
 
     Train(List<Vehicle> vehicles, double speed) {
         this(UUID.randomUUID(), vehicles, speed);
@@ -87,6 +90,13 @@ public final class Train {
         this.speed = speed;
     }
 
+    // The speed it had when it was stopped short since this was last asked, or 0 when it wasn't.
+    double takeStruck() {
+        double was = struck;
+        struck = 0;
+        return was;
+    }
+
     // Whether one of its vehicles' couplers, its front one or its rear one, is coupled to the next vehicle in the train.
     public boolean coupled(Vehicle vehicle, boolean front) {
         int index = vehicles.indexOf(vehicle);
@@ -112,7 +122,8 @@ public final class Train {
         }
         double distance = speed * TICK;
         if (roll(registries, definitions, graph, trains, distance) != distance) {
-            // The end of the track, or other stock: it stops there.
+            // The end of the track, or other stock: it stops there. (Against stock, the Trains couple it on.)
+            struck = speed;
             speed = 0;
         }
         return true;

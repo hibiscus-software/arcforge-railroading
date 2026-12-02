@@ -149,16 +149,15 @@ loaded, and is there when you catch up with it.
 
 ### Coupling
 
-Run a locomotive up to other stock until it stops against it, look towards that end of the locomotive, and press the
-**Couple / Uncouple** key (C unless you change it in Controls). The two couplers' knuckles swing shut, and the stock is
-part of your train: it goes where the locomotive goes, pulled or pushed, either way round, and the locomotive's brake
-works the whole train's.
+Run a locomotive into other stock and the two couple where they meet: the couplers' knuckles swing shut, the stock
+rocks on its springs, and it's part of your train. It goes where the locomotive goes, pulled or pushed, either way
+round, and the locomotive's brake works the whole train's. What the locomotive was doing when it met the stock is
+shared with it: run in fast and the train rolls on.
 
-The same key lets go again: look towards the end that's coupled and press it. The train parts there. Stock left
-without a locomotive stands with its brakes on.
-
-For now couplers are only worked from a locomotive's cab, at its own two ends: a train is put together, and taken
-apart, one piece at a time.
+The **Couple / Uncouple** key (C unless you change it in Controls) works a coupler by hand. In a locomotive's cab it's
+the coupler at the end of the locomotive you're looking towards; on foot, the coupler nearest you, within four blocks.
+One that's coupled lets go, and the train parts there; one that's free couples to stock standing against it (within
+half a block). Stock left without a locomotive stands with its brakes on.
 
 ### Taking it off
 
@@ -169,9 +168,11 @@ middle of a train, it leaves the stock either side of it as two trains.
 ### Walking on it
 
 Stock is solid where its model is. You can walk its decks and platforms, climb its steps by walking at them (the first
-step up from the ground too), and stand on its hood and roofs; its hood and cab stop you, and you can't build inside
-it. This works whichever way it stands on the track. Handrails and ladders are only for show: you walk through the one
-and can't climb the other.
+step up from the ground too), and stand on its hood and roofs; its hood and cab stop you, its handrails keep you on
+its decks, and you can't build inside it. This works whichever way it stands on the track.
+
+Ladders are climbed as any ladder is: walk into one and hold forward (or jump) to go up, sneak to hold on. The tank
+car has one up each side to the walkway on top, and the MP15DC has rungs up the side of its hood.
 
 When it moves it takes you with it, turning you as it turns, a jump included, until you're back on the ground.
 
@@ -242,9 +243,11 @@ wound anticlockwise seen from outside; any normals in the file are ignored. An o
 from outside only, so a driver sitting inside the cab's box sees out of it; one that isn't (a pipe without ends, a
 sheet) is drawn from both sides.
 
-What players stand on and bump into is taken from the model too: the box round each closed object that fills at least
-half of its box, unless it's under 1.1 px across or along (a rail, a post). So a deck, a step's tread, a hood or a tank
-is solid, and a handrail or a sloping sheet isn't. A step up to 0.85 of a block (13.6 px) is walked up, and a player
+What players stand on and bump into is taken from the model too: the box round each object that fills at least 0.4 of
+its box, unless it's under 1.1 px both across and along (a post), or under 1.1 px one way and 4 px the other (a stub).
+So a deck, a step's tread, a hood or a straight handrail is solid, and a handrail's post, a bent grab iron or a sloping
+sheet isn't. A drum a block or more across (a tank) is solid as an eight-sided shape, not a square one. Three or more
+thin bars one above another, 3 to 12 px apart, are a ladder, to climb. A step up to 0.85 of a block (13.6 px) is walked up, and a player
 fits where there's 0.4 of a block (6.4 px) across.
 
 The couplers' sounds are `arcforge_railroading:stock.couple` and `stock.uncouple`, made for now of the game's own

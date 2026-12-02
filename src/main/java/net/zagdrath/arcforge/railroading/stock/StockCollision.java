@@ -23,6 +23,8 @@ public final class StockCollision {
     // them (0.3), as stock is built to a scale its players are big for across. A locomotive's end steps are in a well
     // 0.59 of a block wide.
     public static final double HALF_WIDTH = 0.2;
+    // How far under a box a part is looked for, to tell whether the box is standing on it.
+    private static final double REST = 1e-3;
     // How near two faces are and still count as touching.
     private static final double TOUCH = 1e-7;
 
@@ -39,8 +41,9 @@ public final class StockCollision {
         }
     }
 
-    // How far a move got, and what stopped it: landed when it was stopped going down (it's standing on a part), and
-    // blocked along each axis it was stopped on (for up and down, only when going up).
+    // How far a move got, and what stopped it: landed when it ends standing on a part (stopped going down, or not going
+    // up and with a part right under it), and blocked along each axis it was stopped on (for up and down, only when
+    // going up).
     public record Move(Vec3d moved, boolean landed, boolean blockedX, boolean blockedUp, boolean blockedZ) {
         public boolean stopped() {
             return landed || blockedX || blockedUp || blockedZ;
@@ -69,8 +72,12 @@ public final class StockCollision {
             if (acrossX * acrossX + acrossZ * acrossZ > x * x + z * z + TOUCH) {
                 return new Move(new Vec3d(acrossX, up + down, acrossZ), down != wanted, acrossX != delta.x(), false, acrossZ != delta.z());
             }
+            // Not from a step up: back where the move without one ended.
+            low = new double[] {min[0] + x, min[1] + y, min[2] + z};
+            high = new double[] {max[0] + x, max[1] + y, max[2] + z};
         }
-        return new Move(new Vec3d(x, y, z), landed, x != delta.x(), delta.y() > 0 && y != delta.y(), z != delta.z());
+        boolean resting = landed || delta.y() <= 0 && clip(boxes, 1, low, high, -REST) != -REST;
+        return new Move(new Vec3d(x, y, z), resting, x != delta.x(), delta.y() > 0 && y != delta.y(), z != delta.z());
     }
 
     // Moves the box between low and high by delta along an axis, stopping it at the nearest face in its way of a part

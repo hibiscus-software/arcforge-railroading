@@ -45,7 +45,8 @@ import net.zagdrath.arcforge.railroading.track.graph.TrackGraph;
 // chunk is loaded. Every tick each train moves (Train.tick), and each vehicle whose chunk is loaded is given an entity to
 // show it (StockEntity), which goes again when the chunk does. The entities aren't saved: the trains are.
 //
-// Trains are coupled into one, and parted again, here: a train is never changed, its vehicles go into new ones.
+// Trains are coupled into one, and parted again, here: a train is never changed, its vehicles go into new ones. One
+// that runs into another couples to it there.
 public final class Trains extends SavedData {
     public static final Codec<Trains> CODEC = RecordCodecBuilder.create(i -> i.group(
             Train.CODEC.listOf().fieldOf("trains").forGetter(trains -> List.copyOf(trains.trains.values()))
@@ -59,6 +60,8 @@ public final class Trains extends SavedData {
     // How far apart two couplers' faces may be and still couple, in blocks, and how nearly in line the two vehicles have
     // to be (the cosine of the angle between them).
     private static final double COUPLING_REACH = 0.5, COUPLING_LINE = 0.9;
+    // How far apart they are at the most when one has run into the other.
+    private static final double CONTACT = 0.05;
     // How often the track under a vehicle is checked, in ticks, and how many checks in a row have to find it gone: track
     // the graph hasn't caught up with (it joins a tick after its chunk loads) is only missing once.
     private static final int TRACK_CHECK_INTERVAL = 20;
@@ -179,7 +182,44 @@ public final class Trains extends SavedData {
             sound(level, at, ModSounds.UNCOUPLE.get());
             return Coupling.UNCOUPLED;
         }
-        for (Train other : trains()) {
+        Meeting meeting = meeting(registries, train, at, vehicle.pose().forward(), COUPLING_REACH);
+        if (meeting == null) {
+            return Coupling.NOTHING;
+        }
+        couple(registries, train, ahead, meeting.train(), meeting.front());
+        sound(level, at, ModSounds.COUPLE.get());
+        return Coupling.COUPLED;
+    }
+
+    // Works the coupler nearest a point, within reach of it: for a player on foot, who has no locomotive's end to mean.
+    public Coupling workNear(ServerLevel level, Vec3d point, double reach) {
+        Vehicle nearest = null;
+        boolean nearestFront = false;
+        double nearestDistance = reach;
+        for (Train train : trains.values()) {
+            for (Vehicle vehicle : train.vehicles()) {
+                StockDefinition definition = vehicle.definition(level.registryAccess());
+                for (boolean front : new boolean[] {true, false}) {
+                    // A coupler is a little over a block above the rail top.
+                    double distance = definition == null ? reach : vehicle.face(definition, front).add(new Vec3d(0, 1.1, 0)).distanceTo(point);
+                    if (distance < nearestDistance) {
+                        nearest = vehicle;
+                        nearestFront = front;
+                        nearestDistance = distance;
+                    }
+                }
+            }
+        }
+        return nearest == null ? Coupling.NOTHING : work(level, nearest, nearestFront);
+    }
+
+    // Another train's end: the train, and whether it's its front.
+    private record Meeting(Train train, boolean front) {}
+
+    // The end of another train that's against a coupler's face, within reach of it and in line with the vehicle facing
+    // forward there. Null when there's none.
+    private @Nullable Meeting meeting(HolderLookup.Provider registries, Train train, Vec3d at, Vec3d forward, double reach) {
+        for (Train other : trains.values()) {
             if (other == train) {
                 continue;
             }
@@ -188,15 +228,32 @@ public final class Trains extends SavedData {
                 StockDefinition endDefinition = end.definition(registries);
                 // The train's front end is its first vehicle's own front, its rear end its last one's own rear, unless
                 // that vehicle is flipped.
-                if (endDefinition != null && end.face(endDefinition, otherFront != end.flipped()).distanceTo(at) <= COUPLING_REACH
-                        && Math.abs(end.pose().forward().dot(vehicle.pose().forward())) >= COUPLING_LINE) {
-                    couple(registries, train, ahead, other, otherFront);
-                    sound(level, at, ModSounds.COUPLE.get());
-                    return Coupling.COUPLED;
+                if (endDefinition != null && end.face(endDefinition, otherFront != end.flipped()).distanceTo(at) <= reach
+                        && Math.abs(end.pose().forward().dot(forward)) >= COUPLING_LINE) {
+                    return new Meeting(other, otherFront);
                 }
             }
         }
-        return Coupling.NOTHING;
+        return null;
+    }
+
+    // A train has been stopped short, going at struck: if it was by running into another train's end, the two couple
+    // there, as couplers do when they meet, and go on together with what the one brought to both.
+    private void meet(ServerLevel level, Train train, double struck) {
+        HolderLookup.Provider registries = level.registryAccess();
+        boolean front = struck > 0;
+        Vehicle end = front ? train.vehicles().getFirst() : train.vehicles().getLast();
+        StockDefinition definition = end.definition(registries);
+        if (definition == null) {
+            return;
+        }
+        Vec3d at = end.face(definition, front != end.flipped());
+        Meeting meeting = meeting(registries, train, at, end.pose().forward(), CONTACT);
+        if (meeting != null) {
+            train.setSpeed(struck);
+            couple(registries, train, front, meeting.train(), meeting.front());
+            sound(level, at, ModSounds.COUPLE.get());
+        }
     }
 
     private static void sound(ServerLevel level, Vec3d at, SoundEvent sound) {
@@ -279,8 +336,16 @@ public final class Trains extends SavedData {
     public void tick(ServerLevel level) {
         TrackGraph graph = TrackGraph.get(level);
         for (Train train : trains()) {
+            if (!trains.containsKey(train.id())) {
+                // Coupled onto another this tick.
+                continue;
+            }
             if (train.tick(level.registryAccess(), graph, this)) {
                 setDirty();
+            }
+            double struck = train.takeStruck();
+            if (struck != 0) {
+                meet(level, train, struck);
             }
             for (Vehicle vehicle : train.vehicles()) {
                 if (show(level, vehicle) && (level.getGameTime() + vehicle.id().hashCode()) % TRACK_CHECK_INTERVAL == 0) {

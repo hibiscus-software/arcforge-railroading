@@ -44,6 +44,8 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         float wheelTurn;
         // How far open the front and rear couplers' knuckles are, 0 shut to 1 wide open.
         float frontKnuckle, rearKnuckle;
+        // How far along the way it faces it's drawn from where it is: the rocking after a coupler has closed.
+        double jolt;
     }
 
     public StockRenderer(EntityRendererProvider.Context context) {
@@ -67,6 +69,7 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         state.wheelTurn = (float) -(stock.drawnRoll(partialTicks) / radius % (2 * Math.PI));
         state.frontKnuckle = stock.drawnKnuckle(true, partialTicks);
         state.rearKnuckle = stock.drawnKnuckle(false, partialTicks);
+        state.jolt = stock.drawnJolt(partialTicks);
     }
 
     @Override
@@ -78,6 +81,8 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
             int light = state.lightCoords;
             StockFrame body = StockFrame.of(state.forward);
             poseStack.pushPose();
+            poseStack.translate(body.forward().x() * state.jolt, body.forward().y() * state.jolt, body.forward().z() * state.jolt);
+            poseStack.pushPose();
             poseStack.mulPose(matrix(body));
             submit(collector, poseStack, types, model.body(), light);
             submit(collector, poseStack, types, model.frontKnuckle(), definition.couplers().front(), state.frontKnuckle, light);
@@ -85,6 +90,7 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
             poseStack.popPose();
             submit(collector, poseStack, types, model.front(), body, definition, definition.trucks().front(), state.frontForward, state.wheelTurn, light);
             submit(collector, poseStack, types, model.rear(), body, definition, definition.trucks().rear(), state.rearForward, state.wheelTurn, light);
+            poseStack.popPose();
         }
         super.submit(state, poseStack, collector, camera);
     }
