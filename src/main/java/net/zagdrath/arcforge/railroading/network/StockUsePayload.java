@@ -17,10 +17,10 @@ import net.zagdrath.arcforge.railroading.stock.LocomotiveEntity;
 import net.zagdrath.arcforge.railroading.stock.StockEntity;
 
 // Client to server: the player used a part of a stock they were looking at (StockTargets). The stock by its entity's
-// id; the part is one of its doors, by its place in the definition, which opens or shuts, or CHAIR, the driver's chair,
-// which they sit down in. The stock checks they're near enough.
+// id; the part is one of its doors, by its place in the definition, which opens or shuts; or CHAIR, the driver's chair,
+// which they sit down in; or TANK, a locomotive's fuel tank, which they open. The stock checks they're near enough.
 public record StockUsePayload(int stock, int part) implements CustomPacketPayload {
-    public static final int CHAIR = -1;
+    public static final int CHAIR = -1, TANK = -2;
     public static final Type<StockUsePayload> TYPE = new Type<>(ArcforgeRailroading.id("stock_use"));
     public static final StreamCodec<ByteBuf, StockUsePayload> STREAM_CODEC = StreamCodec.composite(
             ByteBufCodecs.VAR_INT, StockUsePayload::stock,
@@ -40,6 +40,10 @@ public record StockUsePayload(int stock, int part) implements CustomPacketPayloa
         if (payload.part() == CHAIR) {
             if (entity instanceof LocomotiveEntity locomotive) {
                 locomotive.sit(player);
+            }
+        } else if (payload.part() == TANK) {
+            if (entity instanceof LocomotiveEntity locomotive) {
+                locomotive.useTank(player);
             }
         } else if (entity instanceof StockEntity stock) {
             stock.useDoor(player, payload.part());

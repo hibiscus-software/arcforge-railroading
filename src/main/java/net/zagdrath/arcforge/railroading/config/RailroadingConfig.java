@@ -41,6 +41,17 @@ public final class RailroadingConfig {
 
     static {
         BUILDER.pop();
+        BUILDER.comment("Locomotives and rolling stock.").push("stock");
+    }
+
+    public static final ModConfigSpec.DoubleValue FUEL_USE = BUILDER
+            .comment("How fast locomotives use their fuel, as a multiple of what the real engine burns (a mB being a litre): at 1 an",
+                    "EMD MP15DC's 4,164 mB tank lasts about twelve hours of play in the last notch, as the real one's 1,100",
+                    "gallons do. 72 is a day's fuel in a Minecraft day. At 0 they still need fuel to run but never use any up.")
+            .defineInRange("fuelUse", 1.0, 0.0, 10_000.0);
+
+    static {
+        BUILDER.pop();
     }
 
     public static final ModConfigSpec SPEC = BUILDER.build();

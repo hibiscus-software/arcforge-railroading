@@ -6,7 +6,7 @@ stock to run on it: a locomotive you can drive, and a tank car to couple to it.
 
 There are no signals yet.
 
-**Requires:** Arcforge 2.6.0 or later, on NeoForge 26.3.
+**Requires:** Arcforge 2.7.0 or later, on NeoForge 26.3.
 
 ## Track
 
@@ -102,7 +102,10 @@ the blocks. A copy that leaves out one end of a curve drops that curve when it's
 There are two kinds of stock: **locomotives**, which move themselves, and **rolling stock**, which they pull and push.
 Both are carried as **Stock** items, one for each locomotive or wagon there is, found in the
 **Arcforge: Railroading** creative tab. There's no crafting recipe yet. There are two so far: the **EMD MP15DC**, a
-diesel switcher in Burlington Northern green, and the **DOT-111 Tank Car (23,000 gal)**.
+diesel-electric switcher in Burlington Northern green, and the **DOT-111 Tank Car (23,000 gal)**.
+
+A locomotive is one of three kinds by what moves it: **diesel-electric**, whose diesel engine turns a generator that
+feeds the motors on its axles, and steam and electric, which are still to come.
 
 ### Putting stock on the track
 
@@ -137,6 +140,9 @@ controls, shown above the hotbar with its speed (`Throttle 3 - Forward - Brake 0
 The throttle does nothing with the reverser in neutral, which is where it starts. The controls stay as you leave them:
 get out with the throttle open and the locomotive carries on without you.
 
+A diesel-electric needs fuel in its tank (see [Fuel](#fuel)): with none, the line ends `- No Fuel` and the throttle
+does nothing.
+
 Each notch of the throttle is a share of the engine's pull and power, small in the low notches, and a speed it won't
 pull beyond, an eighth of the locomotive's top speed a notch. So an MP15DC on its own settles at about 12 km/h in notch
 1, 25 in notch 2, and so on up to about 100 in notch 8, just under its top speed of 105 km/h (65 mph); a train behind
@@ -163,6 +169,29 @@ The MP15DC has a **Front Cab Door**, on the left beside the hood, up two steps f
 Door**, in the middle of the back wall, up the steps between the aprons. Using one swings it open into the cab, with a
 sound, and using it again shuts it; it stays as it's left, for everyone. Shut, a door is as solid as the wall; open,
 you walk through its doorway. The cab's windows are glass you see through, from outside and from in.
+
+### Fuel
+
+The MP15DC burns Arcforge's **Diesel**, from its tank under the frame between the trucks. Look at the tank and the
+strip says `Diesel Tank` / `[Right Click] to Open`: using it opens the tank, which is Arcforge's Fluid Tank screen
+without its side tabs. Put a bucket (or anything else that holds fluid, such as a Canister) of Diesel in the top slot
+and it's emptied into the tank, the empty going to the bottom slot; put an empty one in and it's filled from the tank.
+The gauge and the panel beside it show what's in it, in mB, and pointing at the gauge says what the engine is doing
+with it. The locomotive is placed with its tank empty, and what's in it is kept with it in the world.
+
+The numbers are the real locomotive's, a mB counting as a litre (a bucket is a cubic metre, as a block is):
+
+- The tank holds **4,164 mB**: 1,100 US gallons.
+- The engine runs while the reverser is out of neutral, and is shut down, burning nothing, with it centred.
+- Running with the throttle closed it idles on **15 mB an hour** (4 gallons).
+- In a notch it turns faster and is loaded by what its motors draw, up to that notch's share of its 1,119 kW (1,500
+  hp): about 33 mB an hour pulling in notch 1, 58 in 2, 94 in 3, 136 in 4, 184 in 5, 236 in 6, 290 in 7 and **341 in
+  notch 8** (90 gallons). Standing at a stall, or running light at its notch's speed, it burns less: the motors draw
+  only what the pull at that speed takes.
+- Out of fuel the engine stops and the locomotive coasts.
+
+That's real time, so a full tank is about twelve hours of play in notch 8 and far longer switching. `fuelUse` in the
+config multiplies what's burnt (72 makes it a day's fuel in a Minecraft day).
 
 ### Coupling
 
@@ -256,7 +285,14 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
     }
   },
   "mass": 112000,
-  "engine": {"power": 1119000, "tractive_effort": 276000, "max_speed": 29},
+  "engine": {
+    "power": 1119000, "tractive_effort": 276000, "max_speed": 29,
+    "diesel": {
+      "tank": {"name": "diesel_tank", "box": {"min": [-30, 4, -27], "max": [30, 21, 21]}, "capacity": 4164},
+      "fuel": "#arcforge_railroading:locomotive_diesel",
+      "idle": 15, "full": 341, "rpm": [315, 900]
+    }
+  },
   "cab": {"seat": [24, 66, 93], "exit": [6, 51, 93], "chair": {"name": "engineer_chair", "group": "chair_engineer", "pivot": [24, 93]}},
   "doors": [
     {"name": "front_cab_door", "group": "door_front", "hinge": [-31.5, 74], "swing": -90},
@@ -275,7 +311,8 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
 | `trucks` | The `front` and `rear` trucks: the model `group` that turns, where its `pivot` is along the stock, and its `axles` from the front, each with the `group` that rolls and its place along the stock |
 | `couplers` | The `front` and `rear` couplers: the model `group` that swings, the point in the model it swings about (its `pivot`, where its shank leaves the stock), where its pulling `face` is along the stock (from one face to the other is the length of track the stock takes up), and optionally its `knuckle`, the model `groups` that swing shut when it couples and where the `pin` they swing about is, across and along the stock |
 | `mass` | Its mass in kg |
-| `engine` | A locomotive's engine, and only a locomotive's: its `power` in W, its `tractive_effort` in N (the most it pulls with, from a stand), and its `max_speed` in m/s, which it reaches in notch 8 |
+| `engine` | A locomotive's engine, and only a locomotive's: its `power` in W, its `tractive_effort` in N (the most it pulls with, from a stand), and its `max_speed` in m/s, which it reaches in notch 8. With `diesel` it's a diesel-electric; without, it runs on nothing |
+| `engine.diesel` | The fuel `tank`: its `name`, the `box` in the model players look at to open it (`min` and `max`), and its `capacity` in mB. The `fuel` it burns, a fluid tag. What it burns in mB an hour, `idle` and at `full` power. And its `rpm`, idling and in notch 8: turning over unloaded in a notch it burns `idle` times that notch's rpm over the idle rpm, and its load adds the rest in proportion |
 | `cab` | A locomotive's cab: the point in the model its driver's `seat` is at (the top of the cushion; the driver's eyes are about a block above it). Optionally the point they're stood at when they get up (`exit`: without it they're put down on the ground beside the locomotive), and the `chair`: its `name`, the model `group` it's made of, and where its post stands, across and along the stock (`pivot`), which it turns on. With a chair, a player drives by using the chair; without one, by using the locomotive anywhere |
 | `doors` | Up to eight doors players open and shut, each with its `name`, the model `group` that swings, where its `hinge` stands, across and along the stock, and its `swing` to stand open, in degrees (seen from above with the front at the top, positive is anticlockwise) |
 
@@ -305,8 +342,9 @@ fits where there's 0.4 of a block (6.4 px) across.
 The couplers' sounds are `arcforge_railroading:stock.couple` and `stock.uncouple`, made for now of the game's own
 sounds; a resource pack can give them recordings.
 
-The stock's name is `stock.<namespace>.<name>` in the language file, and each door's and the chair's is
-`stock.<namespace>.<name>.<their name>`. A door's sounds are `arcforge_railroading:stock.door_open` and
+The stock's name is `stock.<namespace>.<name>` in the language file, and each door's, the chair's and the fuel tank's is
+`stock.<namespace>.<name>.<their name>`. The fluid tag `arcforge_railroading:locomotive_diesel` is what the MP15DC
+burns: Arcforge's Diesel, and whatever a data pack adds to it. A door's sounds are `arcforge_railroading:stock.door_open` and
 `stock.door_close`. Its item's icon is a case for it in
 `assets/arcforge_railroading/items/stock.json`; without one it shows the MP15DC's. `java tools/StockIconGen.java <name>`
 draws an icon from one of the mod's own models.
@@ -318,7 +356,7 @@ the game's own files it's `dot-111_tank_car_23000_gal`, as near its name as a re
 
 ## Config
 
-`config/arcforge_railroading-common.toml`, section `track`. Changes apply straight away.
+`config/arcforge_railroading-common.toml`. Changes apply straight away. Section `track`:
 
 | Key | Default | What it does |
 |---|---|---|
@@ -330,6 +368,12 @@ the game's own files it's `dot-111_tank_car_23000_gal`, as near its name as a re
 
 The server checks every build against its own config. If a player's config differs from the server's, their ghost can
 disagree with what the server allows.
+
+Section `stock`:
+
+| Key | Default | What it does |
+|---|---|---|
+| `fuelUse` | 1.0 | How fast locomotives use their fuel, as a multiple of what the real engine burns. 72 is a day's fuel in a Minecraft day; at 0 they need fuel to run but never use any up |
 
 ## For mod developers
 
@@ -363,12 +407,12 @@ loaded (`vehicle.entity()`, `entity.vehicle()`), and aren't saved.
 ## Building
 
 The mod compiles against Arcforge's API, which is kept in `libs/maven`. Arcforge is required, so to run the game or the
-game tests, point `arcforge_jar` at an Arcforge 2.6.0 or later jar:
+game tests, point `arcforge_jar` at an Arcforge 2.7.0 or later jar:
 
 ```
 ./gradlew build
-./gradlew runClient -Parcforge_jar=path/to/arcforge-2.6.0+26.3.jar
-./gradlew runGameTestServer -Parcforge_jar=path/to/arcforge-2.6.0+26.3.jar
+./gradlew runClient -Parcforge_jar=path/to/arcforge-2.7.0+26.3.jar
+./gradlew runGameTestServer -Parcforge_jar=path/to/arcforge-2.7.0+26.3.jar
 ```
 
 `arcforge_jar` can also go in `~/.gradle/gradle.properties`.

@@ -50,7 +50,21 @@
   "engine": {
     "power": 1119000,
     "tractive_effort": 276000,
-    "max_speed": 29
+    "max_speed": 29,
+    "diesel": {
+      "tank": {
+        "name": "diesel_tank",
+        "box": {
+          "min": [-30, 4, -27],
+          "max": [30, 21, 21]
+        },
+        "capacity": 4164
+      },
+      "fuel": "#arcforge_railroading:locomotive_diesel",
+      "idle": 15,
+      "full": 341,
+      "rpm": [315, 900]
+    }
   },
   "cab": {
     "seat": [24, 66, 93],

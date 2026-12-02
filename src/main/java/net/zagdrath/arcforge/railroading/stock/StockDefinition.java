@@ -12,8 +12,11 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.tags.TagKey;
 import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.level.material.Fluid;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // One kind of thing that runs on the rails (an EMD MP15DC, say), as data: a file in a data pack at
@@ -29,7 +32,8 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // It stands on two trucks, front and rear. Each has a pivot on the body's centre line and one axle or more, front one
 // first; its first and last axles are the ones kept on the rails.
 //
-// How it moves is in real units, a block counting as a metre: its mass in kg, and for a locomotive its engine.
+// How it moves is in real units, a block counting as a metre: its mass in kg, and for a locomotive its engine. Fluids
+// are in real units too: a block of one is a cubic metre and a bucket of it, so a mB is a litre.
 public record StockDefinition(Kind kind, Identifier model, Identifier texture, Bounds bounds, double bodyWidth, double wheelRadius, Trucks trucks,
         Couplers couplers, double mass, Optional<Engine> engine, Optional<Cab> cab, List<Door> doors) {
     // Blocks per px.
@@ -137,14 +141,72 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         ).apply(i, Couplers::new));
     }
 
+    // A tank on a stock that players open by looking at it and using it: the name it goes by (see StockEntity.partName),
+    // the box in the model that's looked at, and how much it holds in mB.
+    public record Tank(String name, Bounds box, int capacity) {
+        static final Codec<Tank> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.fieldOf("name").forGetter(Tank::name),
+                Bounds.CODEC.fieldOf("box").forGetter(Tank::box),
+                Codec.intRange(1, 100_000_000).fieldOf("capacity").forGetter(Tank::capacity)
+        ).apply(i, Tank::new));
+    }
+
+    // What makes a locomotive a diesel-electric: a diesel engine that turns a generator, which feeds the motors on its
+    // axles. Its fuel tank; the fluids it burns, as a tag; how much of them it burns an hour, in mB, idling and with the
+    // generator giving the engine's whole power; and how fast it turns, in rpm, idling and in the last notch.
+    public record Diesel(Tank tank, TagKey<Fluid> fuel, double idle, double full, double idleRpm, double maxRpm) {
+        static final Codec<Diesel> CODEC = RecordCodecBuilder.<Diesel>create(i -> i.group(
+                Tank.CODEC.fieldOf("tank").forGetter(Diesel::tank),
+                TagKey.hashedCodec(Registries.FLUID).fieldOf("fuel").forGetter(Diesel::fuel),
+                Codec.doubleRange(0, 1e6).fieldOf("idle").forGetter(Diesel::idle),
+                Codec.doubleRange(0, 1e6).fieldOf("full").forGetter(Diesel::full),
+                Codec.doubleRange(1, 1e5).listOf(2, 2).fieldOf("rpm").forGetter(diesel -> List.of(diesel.idleRpm, diesel.maxRpm))
+        ).apply(i, (tank, fuel, idle, full, rpm) -> new Diesel(tank, fuel, idle, full, rpm.get(0), rpm.get(1)))).validate(diesel ->
+                diesel.maxRpm < diesel.idleRpm ? DataResult.error(() -> "A diesel engine turns no slower in its last notch than idling")
+                        : diesel.full < diesel.idle * diesel.maxRpm / diesel.idleRpm ? DataResult.error(() -> "A diesel engine burns more at full power than turning over at its top speed")
+                        : DataResult.success(diesel));
+
+        // How fast it turns with the throttle some share of the way open (0 closed, 1 the last notch), in rpm: evenly
+        // from idling to its fastest.
+        public double rpm(double throttle) {
+            return idleRpm + (maxRpm - idleRpm) * Math.clamp(throttle, 0, 1);
+        }
+
+        // What it burns, in mB an hour, turning at that throttle's speed with its generator giving some share of the
+        // engine's power. Turning over with no load it burns as it does idling, more the faster it turns; the load adds
+        // to that in proportion, up to `full` at the whole power in the last notch.
+        public double burn(double throttle, double load) {
+            return idle * rpm(throttle) / idleRpm + (full - idle * maxRpm / idleRpm) * Math.clamp(load, 0, 1);
+        }
+    }
+
     // A locomotive's engine: its power in W, the most it can pull with in N (from a stand, before its power is the
-    // limit), and the speed in m/s above which it pulls no more.
-    public record Engine(double power, double tractiveEffort, double maxSpeed) {
+    // limit), the speed in m/s above which it pulls no more, and what kind it is: a diesel-electric has its diesel. One
+    // that's no kind runs on nothing.
+    public record Engine(double power, double tractiveEffort, double maxSpeed, Optional<Diesel> diesel) {
         static final Codec<Engine> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.doubleRange(1, 1e9).fieldOf("power").forGetter(Engine::power),
                 Codec.doubleRange(1, 1e9).fieldOf("tractive_effort").forGetter(Engine::tractiveEffort),
-                Codec.doubleRange(0.1, 200).fieldOf("max_speed").forGetter(Engine::maxSpeed)
+                Codec.doubleRange(0.1, 200).fieldOf("max_speed").forGetter(Engine::maxSpeed),
+                Diesel.CODEC.optionalFieldOf("diesel").forGetter(Engine::diesel)
         ).apply(i, Engine::new));
+
+        // The share of the motors' hardest pull that's lost in their windings as heat, as a share of the engine's power.
+        private static final double WINDINGS = 0.1;
+
+        // The electricity its motors draw, in W, pulling with some force (in N) at a speed (in m/s, the way it pulls):
+        // the work they do on the train, and the heat of the current through them, which grows with the square of how
+        // hard they pull and is all there is from a stand. Never more than the share of the engine's power the notch
+        // gives (`most`, in W): the generator is loaded no further.
+        public double draw(double pull, double along, double most) {
+            double hard = pull / tractiveEffort;
+            return Math.min(most, pull * Math.max(along, 0) + WINDINGS * power * hard * hard);
+        }
+
+        // Its fuel tank, if it has one.
+        public Optional<Tank> tank() {
+            return diesel.map(Diesel::tank);
+        }
     }
 
     // The driver's chair, when the model has one: the name it goes by (see StockEntity.partName), the model group it's

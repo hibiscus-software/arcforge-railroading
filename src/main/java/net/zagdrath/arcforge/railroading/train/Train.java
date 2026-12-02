@@ -16,6 +16,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.UUIDUtil;
+import net.zagdrath.arcforge.railroading.config.RailroadingConfig;
 import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 import net.zagdrath.arcforge.railroading.stock.StockPose;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
@@ -131,9 +132,9 @@ public final class Train {
             definitions.add(definition);
         }
         double before = speed;
-        accelerate(definitions);
+        boolean burnt = accelerate(definitions);
         if (speed == 0) {
-            return before != 0;
+            return before != 0 || burnt;
         }
         double distance = speed * TICK;
         if (roll(registries, definitions, graph, trains, distance) != distance) {
@@ -146,8 +147,9 @@ public final class Train {
 
     // Changes the speed by a tick of the forces on the train: its locomotives' pull, its weight on a slope, and against
     // whichever way it's moving (or would start to) its brakes and drag. With a locomotive in it, the hardest any of its
-    // locomotives is braking is how hard every vehicle brakes; without one, each has its own brake.
-    private void accelerate(List<StockDefinition> definitions) {
+    // locomotives is braking is how hard every vehicle brakes; without one, each has its own brake. Its locomotives' engines
+    // run for the tick too: says whether any burnt fuel out of its tank.
+    private boolean accelerate(List<StockDefinition> definitions) {
         int trainBrake = -1;
         for (int i = 0; i < vehicles.size(); i++) {
             if (definitions.get(i).engine().isPresent()) {
@@ -155,6 +157,7 @@ public final class Train {
             }
         }
         double mass = 0, pull = 0, hold = 0;
+        boolean burnt = false;
         for (int i = 0; i < vehicles.size(); i++) {
             Vehicle vehicle = vehicles.get(i);
             StockDefinition definition = definitions.get(i);
@@ -164,21 +167,45 @@ public final class Train {
             // The way it faces tips up on a climb, which its weight pulls it back down.
             pull -= weight * vehicle.pose().forward().y() * vehicle.facing();
             hold += weight * (ROLLING + BRAKING * brake / Vehicle.NOTCHES) + AIR * speed * speed;
-            if (definition.engine().isPresent() && vehicle.reverser() != 0) {
+            if (definition.engine().isPresent()) {
                 // The way it's pulling, along the train, and how hard at the train's speed that way.
                 int way = vehicle.reverser() * vehicle.facing();
-                pull += way * pull(definition.engine().get(), vehicle.throttle(), speed * way);
+                double pulls = run(vehicle, definition.engine().get(), speed * way);
+                pull += way * pulls;
+                burnt |= definition.engine().get().diesel().isPresent() && vehicle.burn(vehicle.burning() * RailroadingConfig.FUEL_USE.get() * TICK / 3600);
             }
         }
         if (speed == 0) {
             if (Math.abs(pull) > hold) {
                 speed = (pull - Math.signum(pull) * hold) / mass * TICK;
             }
-            return;
+            return burnt;
         }
         double next = speed + (pull - Math.signum(speed) * hold) / mass * TICK;
         // Slowed through a stand, it stops: whether it sets off the other way is the next tick's question.
         speed = next * speed < 0 ? 0 : next;
+        return burnt;
+    }
+
+    // A tick of a locomotive's engine, at the train's speed the way its reverser is set (in m/s): says how hard it
+    // pulls, in N, and leaves with the vehicle what the engine is doing (Vehicle.output, Vehicle.burning).
+    //
+    // A diesel-electric's engine runs while its reverser is out of neutral and there's fuel in its tank; with the
+    // reverser centred it's shut down, and burns nothing. Running, it turns at its notch's speed and is loaded by what
+    // its motors draw: idling with the throttle closed, and in a notch whatever pulling at this speed takes, up to the
+    // notch's share of its power. Out of fuel it stops, and pulls nothing. An engine that's no kind pulls on nothing.
+    public static double run(Vehicle vehicle, StockDefinition.Engine engine, double along) {
+        StockDefinition.Diesel diesel = engine.diesel().orElse(null);
+        boolean running = vehicle.reverser() != 0 && (diesel == null || vehicle.fuelAmount() > 0);
+        if (!running) {
+            vehicle.setPlant(0, 0);
+            return 0;
+        }
+        int notch = Math.clamp(vehicle.throttle(), 0, Vehicle.NOTCHES);
+        double pulls = pull(engine, notch, along);
+        double output = engine.draw(pulls, along, engine.power() * NOTCH_POWER[notch]);
+        vehicle.setPlant(output, diesel == null ? 0 : diesel.burn((double) notch / Vehicle.NOTCHES, output / engine.power()));
+        return pulls;
     }
 
     // How hard an engine pulls, in N, in a throttle notch at a speed (in m/s, the way it's pulling). Each notch is a

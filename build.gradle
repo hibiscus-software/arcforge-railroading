@@ -74,8 +74,8 @@ dependencies {
     implementation "net.neoforged:neoforge:${neo_version}"
 
     // Arcforge: its API at compile time only; players install Arcforge itself, which contains the API. Arcforge is
-    // required, so the dev runs need an Arcforge jar: point arcforge_jar at one (2.6.0 or later), e.g.
-    // -Parcforge_jar=../arcforge-template-26.3/build/libs/arcforge-2.6.0+26.3.jar or in ~/.gradle/gradle.properties.
+    // required, so the dev runs need an Arcforge jar: point arcforge_jar at one (2.7.0 or later), e.g.
+    // -Parcforge_jar=../arcforge-template-26.3/build/libs/arcforge-2.7.0+26.3.jar or in ~/.gradle/gradle.properties.
     compileOnly "net.zagdrath.arcforge:arcforge-api:${arcforge_api_version}"
     if (project.findProperty('arcforge_jar')) {
         localRuntime files(project.property('arcforge_jar'))

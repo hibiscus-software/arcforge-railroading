@@ -19,7 +19,8 @@ import net.zagdrath.arcforge.railroading.track.TrackMessages;
 import org.jspecify.annotations.Nullable;
 
 // What a driver sees of their locomotive: a line above the hotbar with the throttle's notch, the reverser, the brake's
-// notch and the speed, on a strip of the chat's own see-through black. For a couple of seconds after the couple key or
+// notch and the speed, on a strip of the chat's own see-through black; and after them, that there's no fuel, when its
+// tank is empty. For a couple of seconds after the couple key or
 // the switch key is pressed it says what that did instead. And what anyone sees who is looking at a part of a stock
 // they can use (StockTargets), on a strip of the same kind half way between the crosshair and the hotbar: the part's
 // name, and under it what using it does.
@@ -81,7 +82,7 @@ public final class StockHud {
         }
         noticeSeen = notice;
         if (time >= noticeUntil) {
-            return Component.translatable(PREFIX + "controls", locomotive.throttle(),
+            return Component.translatable(PREFIX + (locomotive.outOfFuel() ? "controls_no_fuel" : "controls"), locomotive.throttle(),
                     Component.translatable(PREFIX + (locomotive.reverser() > 0 ? "forward" : locomotive.reverser() < 0 ? "reverse" : "neutral")),
                     locomotive.brake(), locomotive.speedKmh());
         }
