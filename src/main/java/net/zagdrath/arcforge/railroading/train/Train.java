@@ -53,6 +53,10 @@ public final class Train {
     private static final double[] NOTCH_POWER = {0, 0.05, 0.12, 0.23, 0.36, 0.51, 0.67, 0.84, 1};
     // A notch stops pulling at its own top speed (see pull); over this last share of the way there its pull falls away.
     private static final double FADE = 0.25;
+    // How fast an engine warms to its working heat, as the share of the way from cold it goes each tick: idling, which
+    // takes it five minutes, and working at its whole power, which takes one. And how fast one that's off cools: twenty
+    // minutes from its working heat to cold.
+    private static final double WARMS_IDLING = 1.0 / 6000, WARMS_WORKING = 1.0 / 1200, COOLS = 1.0 / 24000;
     // How finely the last of a move is found when something stops it short: halved this many times.
     private static final int STOP_STEPS = 12;
     // How closely a vehicle is drawn up to the one ahead of it, in blocks; how many steps that's given; and how far
@@ -213,7 +217,8 @@ public final class Train {
     // An engine runs once it's been started (Vehicle.start: a diesel's takes a few seconds of cranking) until it's stopped,
     // and while it has what it runs on (fed): out of that it stops, and has to be started again. Off or starting it
     // uses nothing and pulls nothing. Running, it works as hard as pulling at this speed takes, up to its notch's share
-    // of its power (nothing, with the reverser centred or the throttle closed), and uses what that takes:
+    // of its power (nothing, with the reverser centred or the throttle closed), and uses what that takes. It warms as
+    // it runs and cools while it's off (Vehicle.warmth), which its exhaust shows:
     // - a diesel-electric turns at its notch's speed, loaded by what its motors draw, and burns fuel by both;
     // - a steam locomotive boils water for the work, on top of what it uses standing in steam, and burns the coal that
     //   boils it;
@@ -226,12 +231,15 @@ public final class Train {
         vehicle.turnOver(fed(vehicle, engine));
         if (vehicle.engine() != Vehicle.ENGINE_RUNNING) {
             vehicle.setPlant(0, 0, 0);
+            vehicle.warm(-COOLS, false);
             return 0;
         }
         int notch = vehicle.reverser() == 0 ? 0 : Math.clamp(vehicle.throttle(), 0, Vehicle.NOTCHES);
         double pulls = pull(engine, notch, along);
         double output = engine.draw(pulls, along, engine.power() * NOTCH_POWER[notch]);
         double load = output / engine.power();
+        // It warms as it runs, the faster the harder it works; and with the throttle closed it's idling.
+        vehicle.warm(WARMS_IDLING + (WARMS_WORKING - WARMS_IDLING) * Math.clamp(load, 0, 1), notch == 0);
         if (diesel != null) {
             vehicle.setPlant(output, diesel.burn((double) notch / Vehicle.NOTCHES, load), 0);
         } else if (steam != null) {

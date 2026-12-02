@@ -43,7 +43,8 @@ public final class Vehicle {
             Tank.CODEC.optionalFieldOf("tank", Tank.NONE).forGetter(vehicle -> new Tank(vehicle.fluid, vehicle.fluidAmount, vehicle.fluidUsed)),
             Codec.doubleRange(0, 1e12).optionalFieldOf("coal", 0.0).forGetter(Vehicle::coal),
             Codec.doubleRange(0, 1e12).optionalFieldOf("energy", 0.0).forGetter(Vehicle::energy),
-            Codec.BOOL.optionalFieldOf("started", false).forGetter(vehicle -> vehicle.started)
+            Codec.BOOL.optionalFieldOf("started", false).forGetter(vehicle -> vehicle.started),
+            Codec.doubleRange(0, 1).optionalFieldOf("warmth", 0.0).forGetter(Vehicle::warmth)
     ).apply(i, Vehicle::new));
 
     // What a locomotive's engine is doing: off, being started (a diesel's starter cranking it), or running.
@@ -81,6 +82,10 @@ public final class Vehicle {
     // saved (one saved part way through starting is off).
     private boolean started;
     private int cranking;
+    // And how warm it is, from 0, stone cold, to 1, at its working heat; and how many ticks it has been idling, running
+    // with nothing asked of it, which isn't saved.
+    private double warmth;
+    private int idled;
     // Not saved: the train it's in, the entity showing it, and how many checks in a row have found its track gone.
     @Nullable Train train;
     @Nullable StockEntity entity;
@@ -91,13 +96,14 @@ public final class Vehicle {
 
     // New stock stands with its brake on.
     public Vehicle(ResourceKey<StockDefinition> stock, StockPose pose) {
-        this(UUID.randomUUID(), stock, pose, false, 0, 0, NOTCHES, 0, Tank.NONE, 0, 0, false);
+        this(UUID.randomUUID(), stock, pose, false, 0, 0, NOTCHES, 0, Tank.NONE, 0, 0, false, 0);
     }
 
     private Vehicle(UUID id, ResourceKey<StockDefinition> stock, StockPose pose, boolean flipped, int throttle, int reverser, int brake, int doors,
-            Tank tank, double coal, double energy, boolean started) {
+            Tank tank, double coal, double energy, boolean started, double warmth) {
         this.doors = doors;
         this.started = started;
+        this.warmth = warmth;
         setFluid(tank.fluid, tank.amount);
         this.fluidUsed = this.fluidAmount > 0 ? tank.used : 0;
         this.coal = coal;
@@ -272,6 +278,25 @@ public final class Vehicle {
     public void stop() {
         started = false;
         cranking = 0;
+    }
+
+    // How warm its engine is, from 0, stone cold, to 1, at its working heat; and how many ticks it has been idling.
+    public double warmth() {
+        return warmth;
+    }
+
+    public int idled() {
+        return idled;
+    }
+
+    public void setWarmth(double warmth) {
+        this.warmth = Math.clamp(warmth, 0, 1);
+    }
+
+    // A tick of its engine warming (or, by less than nothing, cooling), and of its idling or not.
+    void warm(double by, boolean idling) {
+        setWarmth(warmth + by);
+        idled = idling ? idled + 1 : 0;
     }
 
     // A tick of its engine's own: one being started is a tick nearer running, and one without what it runs on stops.

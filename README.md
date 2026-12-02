@@ -151,10 +151,19 @@ A locomotive needs what it runs on (see [Fuel](#fuel)): out of it, the engine st
 of (`- No Fuel`, `- No Water`, `- No Coal`, `- No Power`), and it won't start again until it has some.
 
 You hear the engine and see its exhaust from wherever you are, and both follow the throttle. At an idle it turns over
-slowly and quietly, with a thin white haze from the two stacks on the hood. Each notch brings the engine's speed up,
-from 315 rpm to 900 in notch 8, easing from one to the next, and louder; and more smoke, faster, thicker and greyer:
-white at an idle, light grey in the middle notches, grey in the last. The smoke leaves the stack going up and going
-the way the locomotive is, and the air stops it and spreads it: from a moving locomotive it lies back along the train.
+slowly and quietly, with a little smoke from the two stacks on the hood. Each notch brings the engine's speed up, from
+315 rpm to 900 in notch 8, easing from one to the next, and louder; and more smoke, leaving faster. The smoke leaves
+the stack going up and going the way the locomotive is, and the air stops it and spreads it: from a moving locomotive
+it lies back along the train.
+
+The smoke's colour says how the engine is burning:
+
+| Smoke | When |
+|---|---|
+| White, and thick | The engine is cold: started cold, or idling cold. It thins and greys as the engine warms, which takes five minutes at an idle and one at full power; stopped, it takes twenty minutes to go cold again |
+| A light grey haze | A warm engine at a steady load, in any notch |
+| Black | For a couple of seconds whenever the throttle is opened, the blacker the more notches at once |
+| Slightly blue grey | A warm engine left idling a long while: it comes on after a minute and is all there after three, and clears when the throttle is opened |
 
 Each notch of the throttle is a share of the engine's pull and power, small in the low notches, and a speed it won't
 pull beyond, an eighth of the locomotive's top speed a notch. So an MP15DC on its own settles at about 12 km/h in notch

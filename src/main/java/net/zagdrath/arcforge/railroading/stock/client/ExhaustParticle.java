@@ -18,7 +18,7 @@ import net.minecraft.world.phys.Vec3;
 // A puff of a locomotive's exhaust. It leaves the stack with the gas's own speed upward and the locomotive's along the
 // track, and the air it's blown into takes both off it within a second or so: a plume from a moving locomotive lies
 // back along the train. Hot, it goes on rising, slower as it cools, while the air stirs it about; and it spreads, fast
-// at first, thinning as it does until it's gone. How grey it is and how thick are what the engine was doing when it
+// at first, thinning as it does until it's gone. Its colour and how thick it is are what the engine was doing when it
 // left (StockEffects): they don't change after.
 //
 // It's made straight into the particle engine, not through a particle type's options, which have no room for those; the
@@ -36,12 +36,12 @@ public class ExhaustParticle extends SingleQuadParticle {
     // How hard its heat lifts it when it's new, in blocks a tick each tick.
     private final double lift;
 
-    private ExhaustParticle(ClientLevel level, Vec3 at, Vec3 speed, float shade, float thickness, TextureAtlasSprite sprite) {
+    private ExhaustParticle(ClientLevel level, Vec3 at, Vec3 speed, float red, float green, float blue, float thickness, TextureAtlasSprite sprite) {
         super(level, at.x, at.y, at.z, sprite);
         xd = speed.x;
         yd = speed.y;
         zd = speed.z;
-        setColor(shade, shade, shade);
+        setColor(red, green, blue);
         startAlpha = thickness;
         alpha = thickness;
         lifetime = 70 + random.nextInt(50);
@@ -60,11 +60,11 @@ public class ExhaustParticle extends SingleQuadParticle {
         sprites = set;
     }
 
-    // Puts a puff in the world: where, how fast it's going (in blocks a tick), how grey (1 white, 0 black) and how
-    // thick (its opacity when new).
-    public static void spawn(ClientLevel level, Vec3 at, Vec3 speed, float shade, float thickness) {
+    // Puts a puff in the world: where, how fast it's going (in blocks a tick), its colour (each of red, green and blue
+    // from 0 to 1) and how thick (its opacity when new).
+    public static void spawn(ClientLevel level, Vec3 at, Vec3 speed, float red, float green, float blue, float thickness) {
         if (sprites != null) {
-            Minecraft.getInstance().particleEngine.add(new ExhaustParticle(level, at, speed, shade, thickness, sprites.get(level.getRandom())));
+            Minecraft.getInstance().particleEngine.add(new ExhaustParticle(level, at, speed, red, green, blue, thickness, sprites.get(level.getRandom())));
         }
     }
 

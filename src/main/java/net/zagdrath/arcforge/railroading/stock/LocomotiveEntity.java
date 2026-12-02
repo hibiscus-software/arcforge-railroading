@@ -53,7 +53,8 @@ public class LocomotiveEntity extends StockEntity {
     // How many ticks a held key takes to move its handle another notch.
     private static final int REPEAT = 4;
     // What a driver's client shows them (StockHud): the controls, packed as the throttle's notch, then the reverser, then
-    // the brake's notch, four bits each, and then what the engine is doing (Vehicle's ENGINE_ numbers), two bits; the train's speed in km/h; and what the couple or switch key last did, which
+    // the brake's notch, four bits each, and then of the engine: what it's doing (Vehicle's ENGINE_ numbers), two bits;
+    // how warm it is, in 255ths; and how long it's been idling, in couples of seconds up to 510, eight bits each; the train's speed in km/h; and what the couple or switch key last did, which
     // changes each time one is pressed (see notice).
     private static final EntityDataAccessor<Integer> DATA_CONTROLS = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> DATA_SPEED = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.INT);
@@ -149,6 +150,16 @@ public class LocomotiveEntity extends StockEntity {
     // What its engine is doing, as a client has it: one of Vehicle's ENGINE_ numbers.
     public int engine() {
         return entityData.get(DATA_CONTROLS) >> 12 & 3;
+    }
+
+    // How warm its engine is, as a client has it, from 0, stone cold, to 1; and how long it's been idling, in seconds
+    // (up to 510).
+    public float warmth() {
+        return (entityData.get(DATA_CONTROLS) >> 14 & 255) / 255F;
+    }
+
+    public int idledSeconds() {
+        return (entityData.get(DATA_CONTROLS) >> 22 & 255) * 2;
     }
 
     // The driver pressed the engine key: an engine that's off is started, if it has what it runs on (a diesel's starter
@@ -283,7 +294,8 @@ public class LocomotiveEntity extends StockEntity {
             held = 0;
             levered = false;
         }
-        entityData.set(DATA_CONTROLS, vehicle.throttle() | vehicle.reverser() + 1 << 4 | vehicle.brake() << 8 | vehicle.engine() << 12);
+        entityData.set(DATA_CONTROLS, vehicle.throttle() | vehicle.reverser() + 1 << 4 | vehicle.brake() << 8 | vehicle.engine() << 12
+                | (int) Math.round(vehicle.warmth() * 255) << 14 | Math.min(255, vehicle.idled() / 40) << 22);
         entityData.set(DATA_SPEED, (int) Math.round(Math.abs(vehicle.train().speed()) * 3.6));
         double fuelUse = RailroadingConfig.FUEL_USE.get();
         entityData.set(DATA_PLANT, (int) Math.clamp(Math.round(vehicle.output() / 1000), 0, 0xFFFF)

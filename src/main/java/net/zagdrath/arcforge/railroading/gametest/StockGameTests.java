@@ -682,15 +682,20 @@ final class StockGameTests {
         train.tick(level.registryAccess(), graph, trains);
         helper.assertTrue(vehicle.engine() == Vehicle.ENGINE_RUNNING && near(vehicle.using(), 15) && vehicle.output() == 0,
                 Component.literal("after three seconds it idles on 15 mB an hour, got " + vehicle.using()));
+        // From cold it starts to warm, at an idle five minutes' worth a tick, and it's idling.
+        helper.assertTrue(Math.abs(vehicle.warmth() - 1 / 6000.0) < 1e-9 && vehicle.idled() == 1, Component.literal("a tick's warming, idling: " + vehicle.warmth()));
         helper.assertValueEqual(Vehicle.CODEC.parse(NbtOps.INSTANCE, Vehicle.CODEC.encodeStart(NbtOps.INSTANCE, vehicle).getOrThrow()).getOrThrow().engine(),
                 Vehicle.ENGINE_RUNNING, Component.literal("the engine, saved running"));
         vehicle.setControls(0, 0, Vehicle.NOTCHES);
         train.tick(level.registryAccess(), graph, trains);
-        helper.assertTrue(near(vehicle.using(), 15), Component.literal("in neutral it idles too"));
+        helper.assertTrue(near(vehicle.using(), 15) && vehicle.idled() == 2, Component.literal("in neutral it idles too"));
         locomotive.ignition();
+        double warm = vehicle.warmth();
         train.tick(level.registryAccess(), graph, trains);
         helper.assertTrue(vehicle.engine() == Vehicle.ENGINE_OFF && vehicle.using() == 0, Component.literal("the key again stops it"));
+        helper.assertTrue(vehicle.warmth() < warm && vehicle.idled() == 0, Component.literal("off, it cools, and isn't idling"));
         vehicle.start(0);
+        vehicle.setWarmth(0);
         // The last notch: it pulls away, burning more as its generator is loaded, and never more than flat out.
         vehicle.setControls(Vehicle.NOTCHES, 1, 0);
         train.tick(level.registryAccess(), graph, trains);
@@ -700,6 +705,10 @@ final class StockGameTests {
             most = Math.max(most, vehicle.using());
             helper.assertTrue(vehicle.using() <= 341 + 1e-6 && vehicle.output() <= 1119000 + 1e-6, Component.literal("no more than flat out, got " + vehicle.using()));
         }
+        // Working, it warms faster than idling (which would be 0.01 by now), and isn't idling. Its warmth is saved.
+        helper.assertTrue(vehicle.warmth() > 0.03 && vehicle.idled() == 0, Component.literal("a few seconds' work warms it to " + vehicle.warmth()));
+        helper.assertTrue(Math.abs(Vehicle.CODEC.parse(NbtOps.INSTANCE, Vehicle.CODEC.encodeStart(NbtOps.INSTANCE, vehicle).getOrThrow()).getOrThrow().warmth()
+                - vehicle.warmth()) < 1e-9, Component.literal("its warmth is saved"));
         helper.assertTrue(train.speed() > 2 && first > 15 * 900 / 315.0 && most > 2 * first, Component.literal("it pulls away, loading up: from " + first + " to " + most
                 + " mB an hour, at " + train.speed()));
         // A notch pulls only as fast as its own speed: beyond it the engine turns over unloaded.
