@@ -214,7 +214,8 @@ public final class Vehicle {
         fluidAmount = none ? 0 : amount;
     }
 
-    // What its tank's fluid weighs, in kg: a mB is a litre, at the fluid's own density.
+    // What its tank's fluid weighs, in kg, a mB being a litre, at the fluid's own density. (A tank that holds more mB
+    // than it has litres weighs less: StockDefinition.Store.litres.)
     public double load() {
         return fluidAmount <= 0 ? 0 : fluidAmount * Math.max(0, fluid.getFluidType().getDensity()) / 1000.0;
     }

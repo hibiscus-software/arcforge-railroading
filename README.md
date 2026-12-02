@@ -159,8 +159,8 @@ Turn the scroll wheel while you look at it: up for the next place, down for the 
 reverser moves only with the throttle closed.
 
 The engine has to be running. The **Start / Stop Engine** key (I by default) starts it from the seat: the MP15DC's
-starter cranks it for three seconds, with the sound of it and thick white smoke from its stacks, and then it idles.
-The same key stops it. While it's off the line ends `- Engine Off`, and while it's cranking `- Starting`; the throttle
+starter cranks it for three seconds, with the sound of it and thick white smoke from its stacks, and then it runs,
+picking itself up to its idle over the next two. The same key stops it. While it's off the line ends `- Engine Off`, and while it's cranking `- Starting`; the throttle
 does nothing until it runs. It stays as you leave it, running or stopped.
 
 A locomotive needs what it runs on (see [Fuel](#fuel)): out of it, the engine stops, the line ends with what it's out
@@ -240,9 +240,9 @@ whose top slot drains what holds FE until it's empty and passes it to the bottom
 
 The **DOT-111 Tank Car (23,000 gal)** carries fluid. Look at its tank and the strip says `Tank` /
 `[Right Click] to Open`: it opens on the same screen as a locomotive's tank, and is filled and drained the same way.
-It holds **87,064 mB** (23,000 US gallons at 3.785 litres) of any one liquid, but not a gas, which wants a pressure
-vessel. What's in it is weight: a mB is a litre at the fluid's own density, so full of water the car is 87 tonnes
-heavier than its 29.5 empty, and the train pulls away, climbs and stops as that much more.
+It holds **512,000 mB** of any one liquid, but not a gas, which wants a pressure vessel. What's in it is weight, at
+the fluid's own density, and full it weighs what the real car's 23,000 US gallons (87,064 litres) do: full of water the
+car is 87 tonnes heavier than its 29.5 empty, and the train pulls away, climbs and stops as that much more.
 
 ### Coupling
 
@@ -398,15 +398,19 @@ fits where there's 0.4 of a block (6.4 px) across.
 
 The couplers' sounds are `arcforge_railroading:stock.couple` and `stock.uncouple`, made for now of the game's own
 sounds; a resource pack can give them recordings. The engine's are `stock.engine_run`, a loop of the engine at 525
-rpm that the game plays from 0.6 of its speed at an idle to 1.71 in notch 8, and `stock.engine_crank`, the three
-seconds of its starting and a short tail that fades. They aren't recordings: `tools/engine_sound_gen.py` works them
-out (an EMD two-stroke V12's uneven firing, its exhaust, its blower and its starter), and a resource pack can replace
+rpm that the game plays from 0.6 of its speed at an idle to 1.71 in notch 8, and `stock.engine_crank`, five seconds:
+the starter's clack and growl, the cylinders catching, the starter dropping out at two and a half, and the engine
+picking up to its idle, which it's at from a little after four; the loop comes in under its last second. They aren't
+recordings: `tools/engine_sound_gen.py` works them out (an EMD two-stroke V12's uneven firing, its exhaust, its blower
+and its starter, laid out to the times and tones measured off an EMD being started), and a resource pack can replace
 them with the real thing. The exhaust is the particle `arcforge_railroading:exhaust`, drawn with the game's own big
 smoke.
 
 A store (a tank, a bunker, a battery) is `{"name": ..., "box": {"min": [x, y, z], "max": [x, y, z]}, "capacity": ...}`:
-the name it goes by, the box in the model players look at to open it, and how much it holds. Stock has one tank at
-most: its engine's or one for a load.
+the name it goes by, the box in the model players look at to open it, and how much it holds. A tank for a load can
+have a `volume` too, the litres the real one holds, when its `capacity` is more than that: what's in it then weighs as
+that share of the real load (left out, a mB weighs as a litre). Stock has one tank at most: its engine's or one for a
+load.
 
 What a locomotive of each kind uses, for one whose real figures you don't have:
 

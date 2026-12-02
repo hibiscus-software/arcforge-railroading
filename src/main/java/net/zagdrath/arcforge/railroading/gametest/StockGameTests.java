@@ -729,12 +729,13 @@ final class StockGameTests {
         done(helper, vehicle);
     }
 
-    // The DOT-111's tank is its load: 23,000 gallons (87,064 mB) of any liquid, but not a gas, filled and drained through
-    // the same menu as a locomotive's tank. What's in it is weight the train has to move.
+    // The DOT-111's tank is its load: 512,000 mB of any liquid, but not a gas, filled and drained through the same menu
+    // as a locomotive's tank. What's in it is weight the train has to move: full, the 23,000 gallons (87,064 litres)
+    // the real car carries.
     static void tankCarTank(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         StockDefinition definition = ModRegistries.stock(level.registryAccess(), TANK_CAR);
-        helper.assertTrue(definition != null && definition.tank().isPresent() && definition.tank().get().capacity() == 87064
+        helper.assertTrue(definition != null && definition.tank().isPresent() && definition.tank().get().capacity() == 512000 && near(definition.tank().get().volume(), 87064)
                 && definition.store(StockDefinition.Hold.TANK).equals(definition.tank()) && definition.store(StockDefinition.Hold.BUNKER).isEmpty()
                 && definition.store(StockDefinition.Hold.BATTERY).isEmpty(), Component.literal("the tank car's tank, and nothing else"));
         Fluid diesel = BuiltInRegistries.FLUID.getValue(Identifier.parse("arcforge:diesel"));
@@ -761,14 +762,15 @@ final class StockGameTests {
         menu.getSlot(StockStoreMenu.SLOT_IN).set(new ItemStack(Items.LAVA_BUCKET));
         helper.assertTrue(!menu.transfer() && vehicle.fluidAmount() == 1000, Component.literal("lava doesn't go in on top of it"));
         menu.getSlot(StockStoreMenu.SLOT_IN).set(ItemStack.EMPTY);
-        helper.assertTrue(near(vehicle.load(), 1000), Component.literal("a bucket of water is a tonne, got " + vehicle.load()));
+        helper.assertTrue(near(vehicle.load(), 1000) && near(definition.tank().get().litres() * 512, 87.064),
+                Component.literal("a bucket of water is a tonne where a mB is a litre, and 170 kg here, got " + vehicle.load()));
 
         // Full of water it's 87 t heavier, and the air slows it less than it slows the empty car.
         Train train = vehicle.train();
         vehicle.setControls(0, 0, 0);
-        vehicle.setFluid(Fluids.WATER, 87064);
+        vehicle.setFluid(Fluids.WATER, 512000);
         Vehicle saved = Vehicle.CODEC.parse(NbtOps.INSTANCE, Vehicle.CODEC.encodeStart(NbtOps.INSTANCE, vehicle).getOrThrow()).getOrThrow();
-        helper.assertTrue(saved.fluid() == Fluids.WATER && saved.fluidAmount() == 87064, Component.literal("its load is saved"));
+        helper.assertTrue(saved.fluid() == Fluids.WATER && saved.fluidAmount() == 512000, Component.literal("its load is saved"));
         train.setSpeed(10);
         for (int tick = 0; tick < 20; tick++) {
             train.tick(level.registryAccess(), graph, trains);

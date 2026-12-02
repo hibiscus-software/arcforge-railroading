@@ -117,7 +117,9 @@ public final class StockEffects {
         if (sound != null && sound.locomotive() == locomotive && !sound.isStopped() && sounds.isActive(sound)) {
             return;
         }
-        sound = new EngineSound(locomotive, cranking);
+        // An engine heard being started has its running held back while that plays out.
+        EngineSound started = cranking ? null : CRANKING.get(locomotive.getId());
+        sound = new EngineSound(locomotive, cranking, started != null && !started.isStopped() && sounds.isActive(started) ? EngineSound.HELD : 0);
         playing.put(locomotive.getId(), sound);
         sounds.play(sound);
     }

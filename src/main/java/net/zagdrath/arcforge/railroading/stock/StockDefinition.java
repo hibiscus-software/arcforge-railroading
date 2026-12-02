@@ -156,13 +156,21 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
     }
 
     // A store on a stock that players open by looking at it and using it: the name it goes by (see
-    // StockEntity.partName), the box in the model that's looked at, and how much it holds, in its hold's units.
-    public record Store(String name, Bounds box, int capacity) {
+    // StockEntity.partName), the box in the model that's looked at, and how much it holds, in its hold's units. And
+    // for a tank that holds more mB than the real one has litres, the litres the real one has: full, it weighs as
+    // that much (left out, a mB is a litre).
+    public record Store(String name, Bounds box, int capacity, double volume) {
         static final Codec<Store> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.STRING.fieldOf("name").forGetter(Store::name),
                 Bounds.CODEC.fieldOf("box").forGetter(Store::box),
-                Codec.intRange(1, 2_000_000_000).fieldOf("capacity").forGetter(Store::capacity)
-        ).apply(i, Store::new));
+                Codec.intRange(1, 2_000_000_000).fieldOf("capacity").forGetter(Store::capacity),
+                Codec.doubleRange(0, 2_000_000_000).optionalFieldOf("volume").forGetter(store -> store.volume == store.capacity ? Optional.empty() : Optional.of(store.volume))
+        ).apply(i, (name, box, capacity, volume) -> new Store(name, box, capacity, volume.orElse((double) capacity))));
+
+        // The litres a mB in it stands for.
+        public double litres() {
+            return volume / capacity;
+        }
     }
 
     // What makes a locomotive a diesel-electric: a diesel engine that turns a generator, which feeds the motors on its

@@ -166,7 +166,7 @@ public final class Train {
             Vehicle vehicle = vehicles.get(i);
             StockDefinition definition = definitions.get(i);
             // A tank for a load weighs what's in it too. (A locomotive's weight is with its fuel and water aboard.)
-            double loaded = definition.mass() + (definition.tank().isPresent() ? vehicle.load() : 0);
+            double loaded = definition.mass() + definition.tank().map(tank -> vehicle.load() * tank.litres()).orElse(0.0);
             double weight = loaded * GRAVITY;
             int brake = trainBrake < 0 ? vehicle.brake() : trainBrake;
             mass += loaded;
