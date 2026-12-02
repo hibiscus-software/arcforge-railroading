@@ -754,13 +754,7 @@ public final class TurnoutMesher {
                 // Bent out a flangeway from the frog's other rail on its throat side: the nearer frog's, if both.
                 Frog bend = afterWing && (!beforeWing || after.index() - i < i - before.index()) ? after : beforeWing ? before : null;
                 if (bend != null) {
-                    int side = veeSide(bend);
-                    point = wing(rail, i, rail.offset(i, bend.partner(), 24), side);
-                    if (bend == after && i > after.index()) {
-                        point = flared(point, rail.dirs[i], side, (rail.s[after.index()] + WING) - rail.s[i]);
-                    } else if (bend == before && i < before.index()) {
-                        point = flared(point, rail.dirs[i], side, rail.s[i] - (rail.s[before.index()] - WING));
-                    }
+                    point = wing(rail, i, bend, bend == after);
                 }
                 if (before == null && rail.blades[0] != null && i < heel[0]) {
                     point = blade(rail, i, rail.blades[0], (double) i / heel[0]);
@@ -772,7 +766,8 @@ public final class TurnoutMesher {
                 // Its own side of the vee, near a frog on its vee side.
                 for (Frog vee : new Frog[] {beforeVee ? before : null, afterNose ? after : null}) {
                     if (vee != null) {
-                        double[] head = nose(rail.offset(i, vee.partner(), 24), veeSide(vee));
+                        double toOther = rail.offset(i, vee.partner(), 24);
+                        double[] head = nose(toOther, Double.isNaN(toOther) ? 1 : cos(rail, i, vee.partner()), veeSide(vee));
                         double lo = Math.max(point.lo(), head[0]), hi = Math.min(point.hi(), head[1]);
                         point = hi > lo ? new TrackMesher.RailPoint(point.centre(), point.dir(), lo, hi) : absent(rail, i);
                     }
@@ -1418,12 +1413,15 @@ public final class TurnoutMesher {
 
     // A vee rail's head (px) with the other vee rail's centre offset across, the other ending up on side (-1 left, 1
     // right) past the crossing: its own side of the line halfway between, out to its outer (running) face. The two
-    // halves start at a point where the outer faces meet, a little before the centres cross, and widen from there.
-    private static double[] nose(double toOther, int side) {
+    // halves start at a point where the outer faces meet, a little before the centres cross, and widen from there. The
+    // two meet at an angle (cos, its cosine): the line halfway between them is across this rail by the other's nearest
+    // point's offset over cos (1 + cos), half of it only where they're all but parallel.
+    private static double[] nose(double toOther, double cos, int side) {
         if (Double.isNaN(toOther)) {
             return new double[] {-HEAD, HEAD};
         }
-        return side < 0 ? new double[] {Math.max(-HEAD, toOther / 2), HEAD} : new double[] {-HEAD, Math.min(HEAD, toOther / 2)};
+        double halfway = toOther / (cos * (1 + cos));
+        return side < 0 ? new double[] {Math.max(-HEAD, halfway), HEAD} : new double[] {-HEAD, Math.min(HEAD, halfway)};
     }
 
     // Where a vee rail's nose starts, past frog: back from the crossing to where its outer face meets the other's.
@@ -1440,16 +1438,45 @@ public final class TurnoutMesher {
         return i;
     }
 
-    // A rail's point at i kept a flangeway outside the other rail's head (whose centre is toOther px across; side -1 keeps
-    // to its left, 1 to its right): its own place until it would come closer, then held there, the change rounded off
-    // over KNEE px so it bends rather than kinks.
-    private static TrackMesher.RailPoint wing(Rail rail, int i, double toOther, int side) {
-        if (Double.isNaN(toOther)) {
+    // A rail's point at i as a wing rail of frog, which is after it along the rail or before it: kept a flangeway outside
+    // the frog's other rail, and past the crossing flared out from it towards its end. Where it's held off the other rail
+    // it runs the way that does, not its own, so it's cut square to the way it runs there.
+    private static TrackMesher.RailPoint wing(Rail rail, int i, Frog frog, boolean after) {
+        if (Double.isNaN(rail.offset(i, frog.partner(), 24))) {
             return full(rail, i);
         }
-        double gap = 2 * HEAD + FLANGEWAY;
-        double shift = side < 0 ? softMin(0, toOther - gap) : -softMin(0, -(toOther + gap));
-        return new TrackMesher.RailPoint(rail.centres[i].add(TrackMesher.across(rail.dirs[i]).scale(shift * PX)), rail.dirs[i], -HEAD, HEAD);
+        Vec3d run = wingCentre(rail, Math.min(rail.last(), i + 1), frog, after).subtract(wingCentre(rail, Math.max(0, i - 1), frog, after));
+        return new TrackMesher.RailPoint(wingCentre(rail, i, frog, after), run.length() < 1e-9 ? rail.dirs[i] : run.normalize(), -HEAD, HEAD);
+    }
+
+    // Where a wing rail's centre is at i: the rail's own place until that would come closer to the frog's other rail than
+    // a flangeway between their heads, then held there, the change rounded off over KNEE px so it bends rather than
+    // kinks. The two rails meet at an angle, and everything is measured across this one: the other's centre line is
+    // further off across it than its nearest point is (which is what offset gives, as far across), and so is the gap to
+    // keep, each by the angle's cosine.
+    private static Vec3d wingCentre(Rail rail, int i, Frog frog, boolean after) {
+        double toOther = rail.offset(i, frog.partner(), 24);
+        if (Double.isNaN(toOther)) {
+            return rail.centres[i];
+        }
+        // Past the crossing it flares out, by up to FLARE px over its last FLARE_LENGTH.
+        double toEnd = after ? rail.s[frog.index()] + WING - rail.s[i] : rail.s[i] - (rail.s[frog.index()] - WING);
+        boolean past = after ? i > frog.index() : i < frog.index();
+        double flare = !past || toEnd >= FLARE_LENGTH ? 0 : FLARE * (1 - Math.max(0, toEnd) / FLARE_LENGTH);
+        double cos = cos(rail, i, frog.partner());
+        double other = toOther / (cos * cos), gap = (2 * HEAD + FLANGEWAY + flare) / cos;
+        // Side -1 keeps to the other's left, 1 to its right.
+        double shift = veeSide(frog) < 0 ? softMin(0, other - gap) : -softMin(0, -(other + gap));
+        return rail.centres[i].add(TrackMesher.across(rail.dirs[i]).scale(shift * PX));
+    }
+
+    // The cosine of the angle between a rail at i and another where that runs by it, seen from above: never taken as
+    // less than a half (60 degrees, steeper than any frog).
+    private static double cos(Rail rail, int i, Rail other) {
+        Vec3d a = rail.dirs[i], b = other.dirs[nearestIndex(other, rail.centres[i])];
+        a = new Vec3d(a.x(), 0, a.z()).normalize();
+        b = new Vec3d(b.x(), 0, b.z()).normalize();
+        return Math.max(0.5, Math.abs(a.dot(b)));
     }
 
     // The smaller of a and b, rounded off where they're within KNEE of each other.

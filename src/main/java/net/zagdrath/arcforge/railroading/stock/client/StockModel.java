@@ -16,9 +16,9 @@ import net.zagdrath.arcforge.railroading.stock.StockCollision;
 import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 
 // A stock's model, read from its OBJ and split into the pieces that move on their own: the body, each truck's frame,
-// each axle's wheelset, and each coupler's knuckle. An object belongs to a group when its name is the group's or starts
-// with it and a dot (truck_front.wheelset_front.axle is in truck_front.wheelset_front); axles are looked for first,
-// then knuckles and trucks, and whatever is left is the body.
+// each axle's wheelset, each coupler, and each coupler's knuckle. An object belongs to a group when its name is the
+// group's or starts with it and a dot (truck_front.wheelset_front.axle is in truck_front.wheelset_front); axles are
+// looked for first, then knuckles, couplers and trucks, and whatever is left is the body.
 //
 // Every piece stays where the model has it, in blocks from the model's origin (the OBJ is in px, 16 to a block): the
 // renderer turns the trucks about their pivots. Faces are quads, as Minecraft draws entities: a triangle is a quad with
@@ -34,10 +34,12 @@ import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 // each object that mostly fills its box (a slab, a block, a straight rail; not a bent rail or a sloping sheet), unless
 // it's an upright post or a stub of rail. Handrails keep players on the decks; their posts and the grab irons by the
 // steps would only crowd the steps, which are narrow for a player as it is. A big drum, a tank or its domed end, is
-// three boxes, its corners cut off, so nobody stands in the air beside it. And three or more thin bars one above the
-// other are a ladder: not parts to stand on, but a space to climb in (StockCollider).
+// three boxes, its corners cut off, so nobody stands in the air beside it. A straight rail on a slant (a stair's
+// handrail) is a row of short boxes along it. And three or more thin bars one above the other are a ladder: not parts
+// to stand on, but rungs to climb (StockCollider), and the slanted rails beside them, its stiles, are left out so they
+// don't catch whoever is climbing.
 // Pure Java, so the game tests can read a model on a server.
-public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle, Piece rearKnuckle) {
+public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler, Piece rearCoupler, Piece frontKnuckle, Piece rearKnuckle) {
     // Floats per vertex: position, UV (0..1, v down as Minecraft has it), normal.
     public static final int STRIDE = 8;
 
@@ -63,9 +65,14 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
     // Rungs are a ladder when each is this far above the one before, and within RUNG_SHIFT of it across and along.
     private static final double RUNG_RISE_MIN = 3 * StockDefinition.PX, RUNG_RISE_MAX = 12 * StockDefinition.PX, RUNG_SHIFT = 5 * StockDefinition.PX;
 
+    // A slanted rail is cut into lengths this long, in blocks, and is a rail when its ends are no more than PIPE across.
+    private static final double SLICE = 2 * StockDefinition.PX, PIPE = 3 * StockDefinition.PX;
+    // A slanted rail this near a ladder is the ladder's own, and left out.
+    private static final double STILE = 1.5 * StockDefinition.PX;
+
     // One piece of the model: the faces of its solid objects, and of its open ones; its solid parts as boxes; and its
-    // ladders, each the box round its rungs.
-    public record Piece(Mesh solid, Mesh open, List<StockCollision.Box> boxes, List<StockCollision.Box> ladders) {
+    // ladders.
+    public record Piece(Mesh solid, Mesh open, List<StockCollision.Box> boxes, List<StockCollision.Ladder> ladders) {
         public int quads() {
             return solid.quads() + open.quads();
         }
@@ -84,7 +91,7 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
             return boxes;
         }
 
-        public List<StockCollision.Box> ladders() {
+        public List<StockCollision.Ladder> ladders() {
             return frame.ladders();
         }
     }
@@ -92,7 +99,7 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
     public static StockModel read(BufferedReader obj, StockDefinition definition) throws IOException {
         StockDefinition.Truck front = definition.trucks().front(), rear = definition.trucks().rear();
         // The groups, most particular first, and the piece each one's objects go in: the front truck's wheelsets, the
-        // rear's, the two knuckles, the two truck frames. The last piece, the body, takes the rest.
+        // rear's, the two knuckles, the two couplers, the two truck frames. The last piece, the body, takes the rest.
         List<String> groups = new ArrayList<>();
         List<Integer> owners = new ArrayList<>();
         int count = 0;
@@ -102,7 +109,8 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
                 owners.add(count++);
             }
         }
-        int frontKnuckle = count++, rearKnuckle = count++, frontFrame = count++, rearFrame = count++, body = count++;
+        int frontKnuckle = count++, rearKnuckle = count++, frontCoupler = count++, rearCoupler = count++, frontFrame = count++, rearFrame = count++;
+        int body = count++;
         definition.couplers().front().knuckle().ifPresent(knuckle -> knuckle.groups().forEach(group -> {
             groups.add(group);
             owners.add(frontKnuckle);
@@ -111,17 +119,22 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
             groups.add(group);
             owners.add(rearKnuckle);
         }));
+        groups.add(definition.couplers().front().group());
+        owners.add(frontCoupler);
+        groups.add(definition.couplers().rear().group());
+        owners.add(rearCoupler);
         groups.add(front.group());
         owners.add(frontFrame);
         groups.add(rear.group());
         owners.add(rearFrame);
         List<FloatList> solid = new ArrayList<>(), open = new ArrayList<>();
-        List<List<StockCollision.Box>> boxes = new ArrayList<>(), bars = new ArrayList<>();
+        List<List<StockCollision.Box>> boxes = new ArrayList<>(), bars = new ArrayList<>(), slants = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             solid.add(new FloatList());
             open.add(new FloatList());
             boxes.add(new ArrayList<>());
             bars.add(new ArrayList<>());
+            slants.add(new ArrayList<>());
         }
 
         List<float[]> positions = new ArrayList<>(), uvs = new ArrayList<>();
@@ -138,7 +151,7 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
                     case "v" -> positions.add(new float[] {px(words[1]), px(words[2]), px(words[3])});
                     case "vt" -> uvs.add(new float[] {Float.parseFloat(words[1]), 1 - Float.parseFloat(words[2])});
                     case "o", "g" -> {
-                        finish(object, edges, solid.get(piece), open.get(piece), boxes.get(piece), bars.get(piece));
+                        finish(object, edges, solid.get(piece), open.get(piece), boxes.get(piece), bars.get(piece), slants.get(piece));
                         piece = pieceOf(groups, owners, body, words.length > 1 ? words[1] : "");
                     }
                     case "f" -> face(object, edges, words, positions, uvs);
@@ -149,20 +162,32 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
             }
         }
 
-        finish(object, edges, solid.get(piece), open.get(piece), boxes.get(piece), bars.get(piece));
+        finish(object, edges, solid.get(piece), open.get(piece), boxes.get(piece), bars.get(piece), slants.get(piece));
 
         int frontAxles = front.axles().size(), rearAxles = rear.axles().size();
         List<Piece> pieces = new ArrayList<>();
         for (int i = 0; i < count; i++) {
-            // The bars that make ladders are ladders; the rest are rails, and solid.
-            List<StockCollision.Box> ladders = ladders(bars.get(i));
+            // The bars that make ladders are ladders; the rest are rails, and solid. So are the slanted rails, but for a
+            // ladder's stiles.
+            List<StockCollision.Ladder> ladders = ladders(bars.get(i));
             boxes.get(i).addAll(bars.get(i));
+            for (StockCollision.Box slant : slants.get(i)) {
+                boolean stile = false;
+                for (StockCollision.Ladder ladder : ladders) {
+                    StockCollision.Box space = ladder.space();
+                    stile |= slant.minX() < space.maxX() + STILE && slant.maxX() > space.minX() - STILE && slant.minY() < space.maxY() + STILE
+                            && slant.maxY() > space.minY() - STILE && slant.minZ() < space.maxZ() + STILE && slant.maxZ() > space.minZ() - STILE;
+                }
+                if (!stile) {
+                    boxes.get(i).add(slant);
+                }
+            }
             pieces.add(new Piece(solid.get(i).mesh(), open.get(i).mesh(), List.copyOf(boxes.get(i)), List.copyOf(ladders)));
         }
         return new StockModel(pieces.get(body),
                 new Truck(pieces.get(frontFrame), List.copyOf(pieces.subList(0, frontAxles))),
                 new Truck(pieces.get(rearFrame), List.copyOf(pieces.subList(frontAxles, frontAxles + rearAxles))),
-                pieces.get(frontKnuckle), pieces.get(rearKnuckle));
+                pieces.get(frontCoupler), pieces.get(rearCoupler), pieces.get(frontKnuckle), pieces.get(rearKnuckle));
     }
 
     // A face's edge, from one corner to the next, the corners rounded off so that those that meet are equal.
@@ -179,7 +204,7 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
     // The end of an object: its faces go with its piece's solid ones when it's closed, with the open ones when not, and
     // the next object starts. One that's a solid part adds its boxes, or, a thin bar, goes with the bars.
     private static void finish(FloatList object, Map<Edge, Integer> edges, FloatList solid, FloatList open, List<StockCollision.Box> boxes,
-            List<StockCollision.Box> bars) {
+            List<StockCollision.Box> bars, List<StockCollision.Box> slants) {
         boolean closed = !edges.isEmpty();
         for (Map.Entry<Edge, Integer> edge : edges.entrySet()) {
             if (!edge.getValue().equals(edges.get(edge.getKey().back()))) {
@@ -187,16 +212,18 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
                 break;
             }
         }
-        object.parts(boxes, bars);
+        object.parts(boxes, bars, slants);
         (closed ? solid : open).add(object);
         object.clear();
         edges.clear();
     }
 
     // Takes the ladders out of a piece's bars: each run of three or more, every one a rung's rise above the last and
-    // nearly over it, is a ladder, the box round its rungs. The bars left are no ladder's.
-    private static List<StockCollision.Box> ladders(List<StockCollision.Box> bars) {
-        List<StockCollision.Box> left = new ArrayList<>(bars), ladders = new ArrayList<>();
+    // nearly over it, is a ladder. The bars left are no ladder's. A ladder is climbed from the side of the stock it's on:
+    // its rungs are thin the way that's across them, and out is away from the stock's middle that way.
+    private static List<StockCollision.Ladder> ladders(List<StockCollision.Box> bars) {
+        List<StockCollision.Box> left = new ArrayList<>(bars);
+        List<StockCollision.Ladder> ladders = new ArrayList<>();
         left.sort(java.util.Comparator.comparingDouble(StockCollision.Box::minY));
         bars.clear();
         while (!left.isEmpty()) {
@@ -213,14 +240,21 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
                 bars.addAll(run);
                 continue;
             }
+            StockCollision.Box first = run.getFirst();
+            int axis = first.maxX() - first.minX() <= first.maxZ() - first.minZ() ? 0 : 2;
+            int out = (axis == 0 ? first.minX() + first.maxX() : first.minZ() + first.maxZ()) < 0 ? -1 : 1;
             double minX = Double.POSITIVE_INFINITY, minZ = minX, maxX = Double.NEGATIVE_INFINITY, maxZ = maxX;
-            for (StockCollision.Box rung : run) {
+            double[] heights = new double[run.size()], faces = new double[run.size()];
+            for (int i = 0; i < run.size(); i++) {
+                StockCollision.Box rung = run.get(i);
                 minX = Math.min(minX, rung.minX());
                 maxX = Math.max(maxX, rung.maxX());
                 minZ = Math.min(minZ, rung.minZ());
                 maxZ = Math.max(maxZ, rung.maxZ());
+                heights[i] = rung.minY();
+                faces[i] = axis == 0 ? (out > 0 ? rung.maxX() : rung.minX()) : (out > 0 ? rung.maxZ() : rung.minZ());
             }
-            ladders.add(new StockCollision.Box(minX, run.getFirst().minY(), minZ, maxX, run.getLast().maxY(), maxZ));
+            ladders.add(new StockCollision.Ladder(new StockCollision.Box(minX, first.minY(), minZ, maxX, run.getLast().maxY(), maxZ), axis, out, heights, faces));
         }
         return ladders;
     }
@@ -306,7 +340,7 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
         // (see THIN, RAIL and FILL); then that box, or for a drum three boxes; or, for a thin bar, the box goes with the
         // bars. How much they fill is the sum of the pyramids from the box's middle to each face, which the faces'
         // winding makes come out right, and nearly right for a shell that's open at its ends.
-        void parts(List<StockCollision.Box> boxes, List<StockCollision.Box> bars) {
+        void parts(List<StockCollision.Box> boxes, List<StockCollision.Box> bars, List<StockCollision.Box> slants) {
             if (size == 0) {
                 return;
             }
@@ -326,7 +360,11 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
             double x = max[0] - min[0], y = max[1] - min[1], z = max[2] - min[2];
             double fill = x * y * z <= 0 ? 0 : Math.abs(volume) / (x * y * z);
             boolean postOrStub = Math.min(x, z) < THIN && Math.max(x, z) < RAIL;
-            if (postOrStub || fill < FILL) {
+            if (postOrStub) {
+                return;
+            }
+            if (fill < FILL) {
+                slant(slants, min, max);
                 return;
             }
             StockCollision.Box box = new StockCollision.Box(min[0], min[1], min[2], max[0], max[1], max[2]);
@@ -353,6 +391,53 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
                 }
             }
             boxes.add(box);
+        }
+
+        // Adds these quads as a slanted rail, if that's what they are: a straight bar whose corners are all at its two
+        // ends, each end no more than PIPE across, running at least RAIL across or along the stock (a post leans less
+        // than that). It's cut into lengths of SLICE along the way it's longest, each a box round its part of the bar.
+        private void slant(List<StockCollision.Box> slants, double[] min, double[] max) {
+            double[] sizes = {max[0] - min[0], max[1] - min[1], max[2] - min[2]};
+            if (Math.max(sizes[0], sizes[2]) < RAIL) {
+                return;
+            }
+            int along = sizes[0] >= sizes[1] && sizes[0] >= sizes[2] ? 0 : sizes[1] >= sizes[2] ? 1 : 2;
+            double[][] low = new double[2][3], high = new double[2][3];
+            for (int end = 0; end < 2; end++) {
+                java.util.Arrays.fill(low[end], Double.POSITIVE_INFINITY);
+                java.util.Arrays.fill(high[end], Double.NEGATIVE_INFINITY);
+            }
+            for (int vertex = 0; vertex < size; vertex += STRIDE) {
+                double share = (values[vertex + along] - min[along]) / sizes[along];
+                if (share > 0.25 && share < 0.75) {
+                    return;
+                }
+                int end = share <= 0.25 ? 0 : 1;
+                for (int axis = 0; axis < 3; axis++) {
+                    low[end][axis] = Math.min(low[end][axis], values[vertex + axis]);
+                    high[end][axis] = Math.max(high[end][axis], values[vertex + axis]);
+                }
+            }
+            for (int axis = 0; axis < 3; axis++) {
+                if (axis != along && (high[0][axis] - low[0][axis] > PIPE || high[1][axis] - low[1][axis] > PIPE)) {
+                    return;
+                }
+            }
+            int slices = Math.max(1, (int) Math.ceil(sizes[along] / SLICE));
+            for (int slice = 0; slice < slices; slice++) {
+                double from = (double) slice / slices, to = (slice + 1.0) / slices;
+                double[] a = new double[3], b = new double[3];
+                for (int axis = 0; axis < 3; axis++) {
+                    if (axis == along) {
+                        a[axis] = min[axis] + from * sizes[axis];
+                        b[axis] = min[axis] + to * sizes[axis];
+                    } else {
+                        a[axis] = Math.min(low[0][axis] + (low[1][axis] - low[0][axis]) * from, low[0][axis] + (low[1][axis] - low[0][axis]) * to);
+                        b[axis] = Math.max(high[0][axis] + (high[1][axis] - high[0][axis]) * from, high[0][axis] + (high[1][axis] - high[0][axis]) * to);
+                    }
+                }
+                slants.add(new StockCollision.Box(a[0], a[1], a[2], b[0], b[1], b[2]));
+            }
         }
 
         // The signed volume of the pyramid from a point to the triangle of the vertices starting at a, b and c.

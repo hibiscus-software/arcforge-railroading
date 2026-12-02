@@ -376,6 +376,7 @@ MANWAY_Z = -13                  # the manway, and the two ladders up to it
 WALK = (-32, 23.5)              # the walkways each side of the fittings on top
 WALK_Y = 79.1                   # their top
 RAIL_Y = 92                     # the rail round them
+RAIL_FOOT = 72                  # where its legs stand: in the tank's shoulder, just under the jacket there
 
 PIVOTS = {}
 
@@ -599,11 +600,12 @@ def build():
         box(f"ladder_brace_{s}", rails, "steel", *x(11.5, 28.8), 22, 23, MANWAY_Z - 0.5, MANWAY_Z + 0.5)
 
         # On top: a grated walkway each side of the fittings, and the rail round the pair of them, open at the ladder.
-        grate = [("up", "grille", (side * 12.5, 0, WALK[0]), (side * 18.5, 0, WALK[1]))]
-        box(f"walkway_{s}", rails, "steel", *x(12.5, 18.5), WALK_Y - 1, WALK_Y, *WALK, decals=grate)
+        # (The walkway reaches out to the rail's legs and the ladder's stiles, which carry it.)
+        grate = [("up", "grille", (side * 12.5, 0, WALK[0]), (side * 19, 0, WALK[1]))]
+        box(f"walkway_{s}", rails, "steel", *x(12.5, 19), WALK_Y - 1, WALK_Y, *WALK, decals=grate)
         gap = (MANWAY_Z - 6.5, MANWAY_Z + 5.5)
-        short = [(gap[0], WALK_Y), (gap[0], RAIL_Y - 1.5), (gap[0] - 1.5, RAIL_Y), (WALK[0] + 1.5, RAIL_Y), (WALK[0], RAIL_Y - 1.5), (WALK[0], WALK_Y)]
-        long_ = [(gap[1], WALK_Y), (gap[1], RAIL_Y - 1.5), (gap[1] + 1.5, RAIL_Y), (WALK[1] - 1, RAIL_Y), (WALK[1] + 0.5, RAIL_Y - 1.5), (WALK[1] + 0.5, WALK_Y)]
+        short = [(gap[0], RAIL_FOOT), (gap[0], RAIL_Y - 1.5), (gap[0] - 1.5, RAIL_Y), (WALK[0] + 1.5, RAIL_Y), (WALK[0], RAIL_Y - 1.5), (WALK[0], RAIL_FOOT)]
+        long_ = [(gap[1], RAIL_FOOT), (gap[1], RAIL_Y - 1.5), (gap[1] + 1.5, RAIL_Y), (WALK[1] - 1, RAIL_Y), (WALK[1] + 0.5, RAIL_Y - 1.5), (WALK[1] + 0.5, RAIL_FOOT)]
         pipe(f"top_rail_{s}0", rails, "steel", short, "zy", *x(19, 20))
         pipe(f"top_rail_{s}1", rails, "steel", long_, "zy", *x(19, 20))
     for i, at in enumerate((WALK[0], WALK[1] + 0.5)):

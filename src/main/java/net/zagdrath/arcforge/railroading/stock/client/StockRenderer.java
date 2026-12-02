@@ -7,6 +7,7 @@ package net.zagdrath.arcforge.railroading.stock.client;
 
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
+import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -26,7 +27,8 @@ import net.zagdrath.arcforge.railroading.stock.StockFrame;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // Draws a piece of stock from its model (StockModel): the body the way the stock faces, each truck turned about its
-// pivot to the way it faces on the track, and each wheelset turned on its axle by how far the stock has rolled. The
+// pivot to the way it faces on the track, each wheelset turned on its axle by how far the stock has rolled, and each
+// coupled coupler swung to the one it's coupled to. The
 // entity's position is the model's origin, and the directions are the ones the entity has eased to (StockEntity).
 //
 // The whole model is sent each frame, lit by the light above the stock's middle: its solid objects one-sided, the rest
@@ -46,6 +48,8 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         float frontKnuckle, rearKnuckle;
         // How far along the way it faces it's drawn from where it is: the rocking after a coupler has closed.
         double jolt;
+        // The way each coupler points, coupled; zero for one that's free, which stands straight out.
+        Vec3d frontAim = Vec3d.ZERO, rearAim = Vec3d.ZERO;
     }
 
     public StockRenderer(EntityRendererProvider.Context context) {
@@ -70,6 +74,8 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         state.frontKnuckle = stock.drawnKnuckle(true, partialTicks);
         state.rearKnuckle = stock.drawnKnuckle(false, partialTicks);
         state.jolt = stock.drawnJolt(partialTicks);
+        state.frontAim = stock.drawnForward(3, partialTicks);
+        state.rearAim = stock.drawnForward(4, partialTicks);
     }
 
     @Override
@@ -85,8 +91,10 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
             poseStack.pushPose();
             poseStack.mulPose(matrix(body));
             submit(collector, poseStack, types, model.body(), light);
-            submit(collector, poseStack, types, model.frontKnuckle(), definition.couplers().front(), state.frontKnuckle, light);
-            submit(collector, poseStack, types, model.rearKnuckle(), definition.couplers().rear(), state.rearKnuckle, light);
+            submit(collector, poseStack, types, model.frontCoupler(), model.frontKnuckle(), definition.couplers().front(), body, state.frontAim, true,
+                    state.frontKnuckle, light);
+            submit(collector, poseStack, types, model.rearCoupler(), model.rearKnuckle(), definition.couplers().rear(), body, state.rearAim, false,
+                    state.rearKnuckle, light);
             poseStack.popPose();
             submit(collector, poseStack, types, model.front(), body, definition, definition.trucks().front(), state.frontForward, state.wheelTurn, light);
             submit(collector, poseStack, types, model.rear(), body, definition, definition.trucks().rear(), state.rearForward, state.wheelTurn, light);
@@ -117,19 +125,32 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         poseStack.popPose();
     }
 
-    // A coupler's knuckle, with the body: swung open about its pin, which stands upright. Open, its nose points out along
-    // the stock; shut, across it, hooked behind the other coupler's. The same turn opens both ends' knuckles, as the rear
-    // coupler is the front one turned half round.
-    private static void submit(SubmitNodeCollector collector, PoseStack poseStack, RenderType[] types, StockModel.Piece knuckle,
-            StockDefinition.Coupler coupler, float open, int light) {
-        if (coupler.knuckle().isEmpty()) {
-            return;
-        }
-        StockDefinition.Knuckle definition = coupler.knuckle().get();
+    // A coupler, with the body: coupled, swung about its pivot from straight out of its end to point at the coupler
+    // it's coupled to, and its pulling face put where aim says it is from the pivot. Its knuckle goes with it, swung open about its pin, which stands upright. Open, the knuckle's nose
+    // points out along the coupler; shut, across it, hooked behind the other's. The same turn opens both ends' knuckles,
+    // as the rear coupler is the front one turned half round.
+    private static void submit(SubmitNodeCollector collector, PoseStack poseStack, RenderType[] types, StockModel.Piece coupler, StockModel.Piece knuckle,
+            StockDefinition.Coupler definition, StockFrame body, Vec3d aim, boolean front, float open, int light) {
         poseStack.pushPose();
-        poseStack.rotateAround(new Quaternionf().rotationY(-open * KNUCKLE_SWING), (float) (definition.pinX() * StockDefinition.PX), 0,
-                (float) (definition.pinZ() * StockDefinition.PX));
-        submit(collector, poseStack, types, knuckle, light);
+        if (aim.length() > 1e-3) {
+            // The way it points, in the model's own axes.
+            Vector3f to = new Vector3f((float) aim.dot(body.right()), (float) aim.dot(body.up()), (float) -aim.dot(body.forward()));
+            Vec3d pivot = definition.pivot().scale(StockDefinition.PX);
+            poseStack.rotateAround(new Quaternionf().rotationTo(new Vector3f(0, 0, front ? -1 : 1), to.normalize(new Vector3f())),
+                    (float) pivot.x(), (float) pivot.y(), (float) pivot.z());
+            // And out along itself as far as its pulling face is from where it would be: on a curve too tight for the
+            // two couplers to reach each other, each is drawn out to meet the other.
+            poseStack.translate(0, 0, (front ? -1 : 1) * (aim.length() - definition.reach()));
+        }
+        submit(collector, poseStack, types, coupler, light);
+        if (definition.knuckle().isPresent()) {
+            StockDefinition.Knuckle pin = definition.knuckle().get();
+            poseStack.pushPose();
+            poseStack.rotateAround(new Quaternionf().rotationY(-open * KNUCKLE_SWING), (float) (pin.pinX() * StockDefinition.PX), 0,
+                    (float) (pin.pinZ() * StockDefinition.PX));
+            submit(collector, poseStack, types, knuckle, light);
+            poseStack.popPose();
+        }
         poseStack.popPose();
     }
 

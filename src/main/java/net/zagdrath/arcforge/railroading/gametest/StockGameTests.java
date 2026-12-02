@@ -54,7 +54,9 @@ import net.zagdrath.arcforge.railroading.stock.StockPose;
 import net.zagdrath.arcforge.railroading.stock.client.StockModel;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
 import net.zagdrath.arcforge.railroading.track.TrackNodes;
+import net.zagdrath.arcforge.railroading.track.TrackPlacement;
 import net.zagdrath.arcforge.railroading.track.TrackShape;
+import net.zagdrath.arcforge.railroading.track.geom.CurveFit;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 import net.zagdrath.arcforge.railroading.track.graph.TrackGraph;
@@ -484,12 +486,17 @@ final class StockGameTests {
         }
         helper.assertTrue(Math.abs(at.y() - 33 * px) < 1e-6 && at.x() > -15 * px, Component.literal("up the end steps to the platform, at " + at));
 
-        // The hood's rungs are a ladder, not parts to stand on.
+        // The hood's rungs are a ladder up its right side, not parts to stand on; and the slanted handrails by the cab's
+        // rear door are solid, in short lengths.
         StockModel.Piece body = model(helper, mp15dc(helper)).body();
-        helper.assertTrue(body.ladders().stream().anyMatch(ladder -> Math.abs(ladder.minY() - 40 * px) < 1e-4 && Math.abs(ladder.maxY() - 63.5 * px) < 1e-4),
-                Component.literal("the rungs up the hood are a ladder, got " + body.ladders()));
+        helper.assertTrue(body.ladders().stream().anyMatch(ladder -> Math.abs(ladder.space().minY() - 40 * px) < 1e-4
+                && Math.abs(ladder.space().maxY() - 63.5 * px) < 1e-4 && ladder.axis() == 0 && ladder.out() == 1),
+                Component.literal("the rungs up the hood are a ladder, climbed from the walkway"));
         helper.assertTrue(boxes.stream().noneMatch(box -> Math.abs(box.minY() - 47.5 * px) < 1e-4 && Math.abs(box.maxY() - 48.5 * px) < 1e-4),
                 Component.literal("and aren't solid"));
+        helper.assertTrue(boxes.stream().anyMatch(box -> Math.abs(box.minX() - 6.8 * px) < 1e-4 && Math.abs(box.maxX() - 7.8 * px) < 1e-4
+                && box.minY() > 59 * px && box.maxY() < 72.5 * px && box.minZ() > 118.5 * px && box.maxZ() < 131.5 * px && box.maxZ() - box.minZ() < 2.5 * px),
+                Component.literal("the slanted handrail by the rear door is solid, a short length at a time"));
 
         // The tank car: its tank is solid, though the model has it as shells open at their ends, and round, so its
         // sides stop a player lower down than its top holds them up; its top walkways are solid; and it has a ladder
@@ -502,10 +509,40 @@ final class StockGameTests {
         helper.assertTrue(tankCar.boxes().stream().anyMatch(box -> box.maxZ() - box.minZ() > 8 && Math.abs(box.maxX() - 30.4 * px) < 1e-3 && box.maxY() < 66 * px),
                 Component.literal("and its sides only about its middle height"));
         helper.assertValueEqual(tankCar.ladders().size(), 2, Component.literal("the tank car's ladders"));
-        for (StockCollision.Box ladder : tankCar.ladders()) {
-            helper.assertTrue(Math.abs(ladder.minY() - 11 * px) < 1e-4 && Math.abs(ladder.maxY() - 72.1 * px) < 1e-4 && ladder.maxZ() - ladder.minZ() > 8 * px,
-                    Component.literal("a ladder from its first rung to its last, got " + ladder));
+        StockCollision.Ladder left = null;
+        for (StockCollision.Ladder ladder : tankCar.ladders()) {
+            helper.assertTrue(Math.abs(ladder.space().minY() - 11 * px) < 1e-4 && Math.abs(ladder.space().maxY() - 72.1 * px) < 1e-4 && ladder.axis() == 0,
+                    Component.literal("a ladder from its first rung to its last, got " + ladder.space()));
+            left = ladder.out() < 0 ? ladder : left;
         }
+        helper.assertTrue(left != null && Math.abs(left.face(11 * px) + 31.6 * px) < 1e-4 && Math.abs(left.face(71.1 * px) + 23.5 * px) < 1e-4,
+                Component.literal("one on the left, turning in at the top"));
+
+        // Up the left ladder from the ground, holding forward at it as a player does: it keeps them out from under the
+        // tank, takes them up its rungs and in over the tank's shoulder, and they end on the walkway on top.
+        at = new Vec3d(-44 * px, -5 * px, -13 * px);
+        standing = true;
+        double rise = 0;
+        int ticks = 0;
+        for (; ticks < 400 && !(standing && at.y() > 79 * px); ticks++) {
+            StockCollision.Hold hold = StockCollision.hold(left, at, halfWidth, height);
+            StockCollision.Move move = StockCollision.move(tankCar.boxes(), at, halfWidth, height, new Vec3d(0.1, rise, 0), standing || hold != null);
+            at = at.add(move.moved());
+            standing = move.landed();
+            if (at.y() <= -5 * px) {
+                at = new Vec3d(at.x(), -5 * px, at.z());
+                standing = true;
+            }
+            hold = StockCollision.hold(left, at, halfWidth, height);
+            if (hold != null) {
+                at = hold.at();
+                helper.assertTrue(at.y() >= left.space().maxY() || at.x() + halfWidth <= left.face(at.y()) + 1e-9,
+                        Component.literal("the ladder keeps them outside its rungs, at " + at));
+            }
+            rise = hold != null && hold.against() ? 0.15 : standing ? -0.0784 : Math.max(rise - 0.08, hold != null ? -0.15 : -3);
+        }
+        helper.assertTrue(standing && Math.abs(at.y() - 79.1 * px) < 1e-6 && at.x() + halfWidth > -18.5 * px,
+                Component.literal("up the ladder to the walkway in " + ticks + " ticks, at " + at));
         helper.succeed();
     }
 
@@ -717,6 +754,86 @@ final class StockGameTests {
         helper.assertValueEqual(trains.workNear(level, beside, 4), Trains.Coupling.COUPLED, Component.literal("and from beside them again"));
         helper.assertTrue(locomotive.train() == car.train(), Component.literal("coupled again"));
         done(helper, locomotive, car);
+    }
+
+    // Round a curve the two stay coupled: the locomotive runs along the straight, round a quarter turn of 21 blocks'
+    // radius and into the car standing beyond it, and backs away again with the car in tow. All the way round, the two
+    // couplers' pivots are the length of the two couplers apart, and every wheel is on the track.
+    static void couplesRoundCurve(GameTestHelper helper) {
+        double worst = roundCurve(helper, 21);
+        helper.assertTrue(worst < 1e-5, Component.literal("the couplers' pivots stay their length apart all the way, within " + worst));
+        helper.succeed();
+    }
+
+    // A quarter turn of 10 blocks' radius is too tight for the two: where one is on the curve and the other on the
+    // straight, their ends are further apart than their couplers are long. The train goes round all the same, the
+    // couplers as near as they get, and closed up again once it's round.
+    static void couplesRoundTightCurve(GameTestHelper helper) {
+        double worst = roundCurve(helper, 10);
+        helper.assertTrue(worst > 1e-3 && worst < 1.5, Component.literal("the couplers' pivots are drawn apart on the curve, by no more than " + worst));
+        helper.succeed();
+    }
+
+    // The locomotive round a quarter turn of a radius onto the car, and back with it to the end of the first straight.
+    // Says how far from their couplers' length apart the two couplers' pivots got on the way back.
+    private static double roundCurve(GameTestHelper helper, int radius) {
+        ServerLevel level = helper.getLevel();
+        Trains trains = Trains.get(level);
+        // A line east from (0, 2, 1), a quarter turn from its end south, and a line on south for 28 blocks.
+        int start = 41 - radius, x = start + radius, end = 1 + radius;
+        line(helper, 0, start, 1);
+        for (int bx = start - 2; bx <= x + 2; bx++) {
+            for (int bz = 0; bz <= end + 2; bz++) {
+                helper.setBlock(new BlockPos(bx, 1, bz), Blocks.STONE);
+            }
+        }
+        for (int z = end; z <= end + 28; z++) {
+            BlockPos pos = new BlockPos(x, 2, z);
+            helper.setBlock(pos.below(), Blocks.STONE);
+            helper.setBlock(pos, ModBlocks.TRACK.get().stateFor(level, helper.absolutePos(pos), TrackShape.NORTH_SOUTH));
+        }
+        TrackPlacement.Plan plan = TrackPlacement.plan(level, helper.absolutePos(new BlockPos(start, 2, 1)), Dir8.EAST, helper.absolutePos(new BlockPos(x, 2, end)),
+                Dir8.SOUTH, CurveFit.Size.WIDE, CurveFit.Limits.DEFAULT, 1.0);
+        helper.assertTrue(plan instanceof TrackPlacement.Build, Component.literal("expected the curve to be built, got " + plan));
+        TrackPlacement.build(level, null, (TrackPlacement.Build) plan);
+        TrackGraphs.flush(level);
+
+        StockDefinition locomotiveDefinition = mp15dc(helper), carDefinition = ModRegistries.stock(level.registryAccess(), TANK_CAR);
+        Vehicle locomotive = place(helper, new BlockPos(9, 2, 1), EAST);
+        Vehicle car = place(helper, TANK_CAR, new BlockPos(x, 2, end + 18), new Vec3d(0, 0, 1));
+        double drawbar = locomotiveDefinition.coupler(true).reach() + carDefinition.coupler(false).reach();
+        locomotive.setControls(2, 1, 0);
+        for (int tick = 0; tick < 900 && locomotive.train() != car.train(); tick++) {
+            trains.tick(level);
+        }
+        Vec3d corner = TrackNodes.toVec3d(Vec3.atLowerCornerOf(helper.absolutePos(BlockPos.ZERO)));
+        helper.assertTrue(locomotive.train() == car.train(), Component.literal("round the curve and onto the car: the locomotive got to "
+                + locomotive.pose().origin().subtract(corner) + " at " + locomotive.train().speed() + " m/s, the pivots "
+                + locomotive.pivot(locomotiveDefinition, true).distanceTo(car.pivot(carDefinition, false)) + " apart"));
+        double apart = locomotive.pivot(locomotiveDefinition, true).distanceTo(car.pivot(carDefinition, false));
+        helper.assertTrue(Math.abs(apart - drawbar) < 1e-5, Component.literal("coupled, the pivots are " + apart + " apart for " + drawbar));
+
+        // Back the way it came, the car after it, until the locomotive is at the end of the first straight: the car is
+        // then on the curve, or back round it.
+        locomotive.setControls(3, -1, 0);
+        double worst = 0, bent = 1;
+        for (int tick = 0; tick < 900 && !(locomotive.train().speed() == 0 && locomotive.pose().origin().x() - corner.x() < 8); tick++) {
+            trains.tick(level);
+            worst = Math.max(worst, Math.abs(locomotive.pivot(locomotiveDefinition, true).distanceTo(car.pivot(carDefinition, false)) - drawbar));
+            bent = Math.min(bent, locomotive.pose().forward().dot(car.pose().forward()));
+            axlePoints(helper, locomotive);
+            axlePoints(helper, car);
+        }
+        helper.assertTrue(car.pose().origin().z() - corner.z() < end - 8 && car.pose().origin().x() - corner.x() < x - 5 && locomotive.train() == car.train(),
+                Component.literal("it draws the car back round the curve, to " + car.pose().origin().subtract(corner)));
+        helper.assertTrue(bent < 0.9, Component.literal("the two were at an angle on the curve, as little in line as " + bent));
+        apart = locomotive.pivot(locomotiveDefinition, true).distanceTo(car.pivot(carDefinition, false));
+        helper.assertTrue(Math.abs(apart - drawbar) < (radius < 15 ? 1.5 : 1e-5), Component.literal("stopped, the pivots are " + apart + " apart for " + drawbar));
+        locomotive.setControls(0, -1, Vehicle.NOTCHES);
+        for (Vehicle vehicle : List.of(locomotive, car)) {
+            trains.remove(level.registryAccess(), vehicle);
+        }
+        return worst;
     }
 
     // Nose to nose, the locomotive stands the other way round in the train from the car, and the train still moves as

@@ -78,6 +78,7 @@ public final class RailroadingGameTests {
         TESTS.put("turnout_planned", TurnoutGameTests::planned);
         TESTS.put("turnout_three_way", TurnoutGameTests::threeWay);
         TESTS.put("turnout_scissors", TurnoutGameTests::scissors);
+        TESTS.put("turnout_steep_frog", TurnoutGameTests::steepFrog);
         TESTS.put("curve_crossing", TurnoutGameTests::curveCrossing);
         TESTS.put("switch_stand", TurnoutGameTests::switchStand);
         TESTS.put("layout_turnout", LayoutGameTests::turnout);
@@ -133,6 +134,8 @@ public final class RailroadingGameTests {
         TESTS.put("stock_tank_car", StockGameTests::tankCar);
         TESTS.put("stock_couples", StockGameTests::couples);
         TESTS.put("stock_couples_on_contact", StockGameTests::couplesOnContact);
+        TESTS.put("stock_couples_round_curve", StockGameTests::couplesRoundCurve);
+        TESTS.put("stock_couples_round_tight_curve", StockGameTests::couplesRoundTightCurve);
         TESTS.put("stock_couples_nose_to_nose", StockGameTests::couplesNoseToNose);
         TESTS.forEach((name, test) -> FUNCTIONS.register(name, () -> test));
     }

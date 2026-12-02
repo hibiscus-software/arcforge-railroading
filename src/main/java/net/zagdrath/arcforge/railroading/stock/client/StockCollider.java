@@ -39,14 +39,14 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // A player who has landed on a stock rides with it until they're on the ground again or away from it: each tick they're
 // first moved as the part they were over has moved, and turned as it has turned, a jump included.
 //
-// A piece's ladders are climbed as the game's are: in a ladder's space the player falls slowly, goes up while they hold
-// forward or jump, and stays put while they sneak.
+// A piece's ladders are climbed as the game's are: at a ladder the player falls slowly, goes up while they hold forward
+// against it or jump, and stays put while they sneak. The ladder keeps them outside its line of rungs, so they follow
+// it up wherever it leads, and at its top they go on over.
 public final class StockCollider {
     // The speed downwards, in blocks a tick, of something standing: a tick of the game's gravity after its drag.
     private static final double STANDING_FALL = -0.0784;
-    // On a ladder: how near its rungs the player has to be, across and along, and how far above its top rung they still
-    // have hold of it, in blocks; and how fast they climb, and at most fall and move sideways, in blocks a tick.
-    private static final double LADDER_REACH = 0.15, LADDER_TOP = 0.2, CLIMB = 0.15, LADDER_SPEED = 0.15;
+    // On a ladder: how fast the player climbs, and at most falls and moves sideways, in blocks a tick.
+    private static final double CLIMB = 0.15, LADDER_SPEED = 0.15;
     // How far from a stock's box its parts are still looked at, in blocks.
     private static final double NEAR = 4;
 
@@ -55,7 +55,7 @@ public final class StockCollider {
 
     // A piece's own space this tick: where its origin is, how it's turned, how far along the model its origin is (a
     // truck's pivot), and its solid parts.
-    private record Space(Key key, Vec3d origin, StockFrame frame, double pivot, List<StockCollision.Box> boxes, List<StockCollision.Box> ladders) {
+    private record Space(Key key, Vec3d origin, StockFrame frame, double pivot, List<StockCollision.Box> boxes, List<StockCollision.Ladder> ladders) {
         Vec3d local(Vec3d world) {
             Vec3d from = world.subtract(origin);
             return new Vec3d(from.dot(frame.right()), from.dot(frame.up()), pivot - from.dot(frame.forward()));
@@ -143,15 +143,22 @@ public final class StockCollider {
             }
         }
 
-        // On a ladder they have hold of it.
+        // At a ladder it has hold of them, and keeps them outside its rungs.
         Key ladder = null;
+        boolean against = false;
         for (Space space : spaces) {
-            Vec3d local = space.local(at);
-            for (StockCollision.Box rungs : space.ladders()) {
-                if (local.x() + halfWidth > rungs.minX() - LADDER_REACH && local.x() - halfWidth < rungs.maxX() + LADDER_REACH
-                        && local.z() + halfWidth > rungs.minZ() - LADDER_REACH && local.z() - halfWidth < rungs.maxZ() + LADDER_REACH
-                        && local.y() + height > rungs.minY() && local.y() < rungs.maxY() + LADDER_TOP) {
-                    ladder = space.key();
+            for (StockCollision.Ladder rungs : space.ladders()) {
+                Vec3d local = space.local(at);
+                StockCollision.Hold hold = StockCollision.hold(rungs, local, halfWidth, height);
+                if (hold == null) {
+                    continue;
+                }
+                ladder = space.key();
+                against |= hold.against();
+                if (!hold.at().equals(local)) {
+                    at = space.world(hold.at());
+                    moved = true;
+                    velocity = without(velocity, rungs.axis() == 0 ? space.frame().right() : space.frame().forward(), 0);
                 }
             }
         }
@@ -159,7 +166,7 @@ public final class StockCollider {
         if (climbing) {
             Options options = Minecraft.getInstance().options;
             double rise = Math.max(velocity.y, -LADDER_SPEED);
-            if (options.keyUp.isDown() || options.keyJump.isDown()) {
+            if (options.keyJump.isDown() || options.keyUp.isDown() && against) {
                 rise = CLIMB;
             } else if (player.isShiftKeyDown()) {
                 rise = Math.max(rise, 0);

@@ -111,12 +111,21 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         ).apply(i, (groups, pin) -> new Knuckle(groups, pin.get(0), pin.get(1))));
     }
 
-    // A coupler: where its pulling face is along the stock, and its knuckle if the model has one to move.
-    public record Coupler(double face, Optional<Knuckle> knuckle) {
+    // A coupler: the model group that swings (what's under it, but for its knuckle), the point in the model it swings
+    // about, where its pulling face is along the stock, and its knuckle if the model has one to move. Coupled, it's held
+    // by its pivot the length of the two couplers from the other's, and swings to point at it.
+    public record Coupler(String group, Vec3d pivot, double face, Optional<Knuckle> knuckle) {
         static final Codec<Coupler> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.fieldOf("group").forGetter(Coupler::group),
+                VECTOR.fieldOf("pivot").forGetter(Coupler::pivot),
                 Codec.DOUBLE.fieldOf("face").forGetter(Coupler::face),
                 Knuckle.CODEC.optionalFieldOf("knuckle").forGetter(Coupler::knuckle)
         ).apply(i, Coupler::new));
+
+        // How long it is from its pivot to its pulling face, in blocks.
+        public double reach() {
+            return Math.abs(face - pivot.z()) * PX;
+        }
     }
 
     // The couplers at its two ends. From one's pulling face to the other's is the length of track it takes up.
@@ -191,6 +200,11 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
             return DataResult.error(() -> "Only a locomotive has an engine");
         }
         return DataResult.success(definition);
+    }
+
+    // Its front coupler, or its rear one.
+    public Coupler coupler(boolean front) {
+        return front ? couplers.front : couplers.rear;
     }
 
     // How far its couplers' pulling faces are ahead of its middle and behind it (negative), in blocks.

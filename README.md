@@ -154,6 +154,11 @@ rocks on its springs, and it's part of your train. It goes where the locomotive 
 round, and the locomotive's brake works the whole train's. What the locomotive was doing when it met the stock is
 shared with it: run in fast and the train rolls on.
 
+Coupled stock is held by its couplers, not by a length of track: each coupler swings on its pivot to point at the one
+it's coupled to, and the two pivots stay the couplers' length apart, round curves as on the straight. On a curve too
+tight for the stock (a long car's ends swing out further than its couplers reach) the couplers are drawn out to meet,
+and the train goes round all the same.
+
 The **Couple / Uncouple** key (C unless you change it in Controls) works a coupler by hand. In a locomotive's cab it's
 the coupler at the end of the locomotive you're looking towards; on foot, the coupler nearest you, within four blocks.
 One that's coupled lets go, and the train parts there; one that's free couples to stock standing against it (within
@@ -171,8 +176,10 @@ Stock is solid where its model is. You can walk its decks and platforms, climb i
 step up from the ground too), and stand on its hood and roofs; its hood and cab stop you, its handrails keep you on
 its decks, and you can't build inside it. This works whichever way it stands on the track.
 
-Ladders are climbed as any ladder is: walk into one and hold forward (or jump) to go up, sneak to hold on. The tank
-car has one up each side to the walkway on top, and the MP15DC has rungs up the side of its hood.
+Ladders are climbed as any ladder is: walk into one and hold forward (or jump) to go up, sneak to hold on. A ladder
+holds you to its rungs, following them where they turn in (over the tank's shoulder), so you come off at the top onto
+whatever it leads to. The tank car has one up each side to the walkway on top, and the MP15DC has rungs up the side of
+its hood.
 
 When it moves it takes you with it, turning you as it turns, a jump included, until you're back on the ground.
 
@@ -209,8 +216,18 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
     }
   },
   "couplers": {
-    "front": {"face": -153, "knuckle": {"groups": ["coupler_front.knuckle", "coupler_front.knuckle_nose"], "pin": [2.8, -151.5]}},
-    "rear": {"face": 155, "knuckle": {"groups": ["coupler_rear.knuckle", "coupler_rear.knuckle_nose"], "pin": [-2.8, 153.5]}}
+    "front": {
+      "group": "coupler_front",
+      "pivot": [0, 18.3, -140],
+      "face": -153,
+      "knuckle": {"groups": ["coupler_front.knuckle", "coupler_front.knuckle_nose"], "pin": [2.8, -151.5]}
+    },
+    "rear": {
+      "group": "coupler_rear",
+      "pivot": [0, 18.3, 142],
+      "face": 155,
+      "knuckle": {"groups": ["coupler_rear.knuckle", "coupler_rear.knuckle_nose"], "pin": [-2.8, 153.5]}
+    }
   },
   "mass": 112000,
   "engine": {"power": 1119000, "tractive_effort": 276000, "max_speed": 29},
@@ -226,7 +243,7 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
 | `body_width` | How wide the body is, for the boxes you click and bump into |
 | `wheel_radius` | The wheels' radius at the tread |
 | `trucks` | The `front` and `rear` trucks: the model `group` that turns, where its `pivot` is along the stock, and its `axles` from the front, each with the `group` that rolls and its place along the stock |
-| `couplers` | The `front` and `rear` couplers: where each one's pulling `face` is along the stock (from one to the other is the length of track it takes up), and optionally its `knuckle`, the model `groups` that swing shut when it couples and where the `pin` they swing about is, across and along the stock |
+| `couplers` | The `front` and `rear` couplers: the model `group` that swings, the point in the model it swings about (its `pivot`, where its shank leaves the stock), where its pulling `face` is along the stock (from one face to the other is the length of track the stock takes up), and optionally its `knuckle`, the model `groups` that swing shut when it couples and where the `pin` they swing about is, across and along the stock |
 | `mass` | Its mass in kg |
 | `engine` | A locomotive's engine, and only a locomotive's: its `power` in W, its `tractive_effort` in N (the most it pulls with, from a stand), and its `max_speed` in m/s, which it reaches in notch 8 |
 | `cab` | A locomotive's cab: the point in the model its driver's `seat` is at. The driver's eyes are about a block above it |
@@ -238,7 +255,8 @@ units, and for them a block counts as a metre: 29 m/s is 29 blocks a second.
 
 The model is an OBJ with one texture. Its objects are named in dotted groups: everything named under a truck's group
 (`truck_front.side_frame_l`) turns with that truck, everything under an axle's group
-(`truck_front.wheelset_front.wheel_l`) turns with that wheelset too, and the rest is the body. Faces must be convex and
+(`truck_front.wheelset_front.wheel_l`) turns with that wheelset too, everything under a coupler's group swings with
+that coupler, and the rest is the body. Faces must be convex and
 wound anticlockwise seen from outside; any normals in the file are ignored. An object that's a closed solid is drawn
 from outside only, so a driver sitting inside the cab's box sees out of it; one that isn't (a pipe without ends, a
 sheet) is drawn from both sides.
@@ -246,7 +264,8 @@ sheet) is drawn from both sides.
 What players stand on and bump into is taken from the model too: the box round each object that fills at least 0.4 of
 its box, unless it's under 1.1 px both across and along (a post), or under 1.1 px one way and 4 px the other (a stub).
 So a deck, a step's tread, a hood or a straight handrail is solid, and a handrail's post, a bent grab iron or a sloping
-sheet isn't. A drum a block or more across (a tank) is solid as an eight-sided shape, not a square one. Three or more
+sheet isn't. A straight rail on a slant (beside a stair, or by a door) is solid too, a short length at a time, unless
+it's a ladder's stile. A drum a block or more across (a tank) is solid as an eight-sided shape, not a square one. Three or more
 thin bars one above another, 3 to 12 px apart, are a ladder, to climb. A step up to 0.85 of a block (13.6 px) is walked up, and a player
 fits where there's 0.4 of a block (6.4 px) across.
 

@@ -53,15 +53,17 @@ public final class Trains extends SavedData {
     ).apply(i, Trains::new));
     public static final SavedDataType<Trains> TYPE = new SavedDataType<>(ArcforgeRailroading.id("trains"), Trains::new, CODEC);
 
-    // Stock is in the way of other stock when their centre lines, each from a block inside one coupler's face to a
-    // block inside the other's, come within two blocks: so end to end they may touch but not overlap, on lines side by
-    // side (3 blocks apart at the least) they pass, and on lines that cross they don't.
-    private static final double END_INSET = 1;
-    // How far apart two couplers' faces may be and still couple, in blocks, and how nearly in line the two vehicles have
-    // to be (the cosine of the angle between them).
-    private static final double COUPLING_REACH = 0.5, COUPLING_LINE = 0.9;
-    // How far apart they are at the most when one has run into the other.
-    private static final double CONTACT = 0.05;
+    // Stock is in the way of other stock in two ways. A coupler of one can't come nearer a coupler of the other, pivot
+    // to pivot, than the two couplers' length: so end to end they meet coupler to coupler, at whatever angle the track
+    // has them. And their centre lines, each from one coupler's pivot to the other's, can't come within BODY: so on
+    // lines that cross they stop, while on lines side by side (3 blocks apart at the least) they pass, and on a tight
+    // curve one's end may swing by the other's on its way to meeting it.
+    private static final double BODY = 1, TOUCHING = 1e-6;
+    // Two couplers couple when their pivots are no more than this past the two couplers' own length apart, in blocks,
+    // worked by hand, and how nearly in line the two vehicles have to be (the cosine of the angle between them).
+    private static final double COUPLING_REACH = 0.6, COUPLING_LINE = 0.85;
+    // The same when one has run into the other: on a curve it's stopped a little short of touching.
+    private static final double CONTACT = 0.3;
     // How often the track under a vehicle is checked, in ticks, and how many checks in a row have to find it gone: track
     // the graph hasn't caught up with (it joins a tick after its chunk loads) is only missing once.
     private static final int TRACK_CHECK_INTERVAL = 20;
@@ -182,11 +184,11 @@ public final class Trains extends SavedData {
             sound(level, at, ModSounds.UNCOUPLE.get());
             return Coupling.UNCOUPLED;
         }
-        Meeting meeting = meeting(registries, train, at, vehicle.pose().forward(), COUPLING_REACH);
+        Meeting meeting = meeting(registries, train, vehicle, definition, front, COUPLING_REACH);
         if (meeting == null) {
             return Coupling.NOTHING;
         }
-        couple(registries, train, ahead, meeting.train(), meeting.front());
+        couple(level, train, ahead, meeting.train(), meeting.front());
         sound(level, at, ModSounds.COUPLE.get());
         return Coupling.COUPLED;
     }
@@ -216,9 +218,11 @@ public final class Trains extends SavedData {
     // Another train's end: the train, and whether it's its front.
     private record Meeting(Train train, boolean front) {}
 
-    // The end of another train that's against a coupler's face, within reach of it and in line with the vehicle facing
-    // forward there. Null when there's none.
-    private @Nullable Meeting meeting(HolderLookup.Provider registries, Train train, Vec3d at, Vec3d forward, double reach) {
+    // The end of another train that one of a vehicle's couplers has met: its coupler's pivot within the two couplers'
+    // length and slack of this one's, and its vehicle in line with this one. Null when there's none.
+    private @Nullable Meeting meeting(HolderLookup.Provider registries, Train train, Vehicle vehicle, StockDefinition definition, boolean front,
+            double slack) {
+        Vec3d pivot = vehicle.pivot(definition, front);
         for (Train other : trains.values()) {
             if (other == train) {
                 continue;
@@ -228,8 +232,10 @@ public final class Trains extends SavedData {
                 StockDefinition endDefinition = end.definition(registries);
                 // The train's front end is its first vehicle's own front, its rear end its last one's own rear, unless
                 // that vehicle is flipped.
-                if (endDefinition != null && end.face(endDefinition, otherFront != end.flipped()).distanceTo(at) <= reach
-                        && Math.abs(end.pose().forward().dot(forward)) >= COUPLING_LINE) {
+                boolean endFront = otherFront != end.flipped();
+                if (endDefinition != null
+                        && end.pivot(endDefinition, endFront).distanceTo(pivot) <= definition.coupler(front).reach() + endDefinition.coupler(endFront).reach() + slack
+                        && Math.abs(end.pose().forward().dot(vehicle.pose().forward())) >= COUPLING_LINE) {
                     return new Meeting(other, otherFront);
                 }
             }
@@ -247,12 +253,12 @@ public final class Trains extends SavedData {
         if (definition == null) {
             return;
         }
-        Vec3d at = end.face(definition, front != end.flipped());
-        Meeting meeting = meeting(registries, train, at, end.pose().forward(), CONTACT);
+        boolean endFront = front != end.flipped();
+        Meeting meeting = meeting(registries, train, end, definition, endFront, CONTACT);
         if (meeting != null) {
             train.setSpeed(struck);
-            couple(registries, train, front, meeting.train(), meeting.front());
-            sound(level, at, ModSounds.COUPLE.get());
+            couple(level, train, front, meeting.train(), meeting.front());
+            sound(level, end.face(definition, endFront), ModSounds.COUPLE.get());
         }
     }
 
@@ -260,9 +266,10 @@ public final class Trains extends SavedData {
         level.playSound(null, at.x(), at.y() + 1, at.z(), sound, SoundSource.NEUTRAL, 1.0F, 1.0F);
     }
 
-    // Joins two trains into one, by an end of each (its front or its rear). The new train's speed is what the two, as
-    // heavy as they are, had between them.
-    public Train couple(HolderLookup.Provider registries, Train a, boolean aFront, Train b, boolean bFront) {
+    // Joins two trains into one, by an end of each (its front or its rear), and draws it up on its couplers. The new
+    // train's speed is what the two, as heavy as they are, had between them.
+    public Train couple(ServerLevel level, Train a, boolean aFront, Train b, boolean bFront) {
+        HolderLookup.Provider registries = level.registryAccess();
         trains.remove(a.id());
         trains.remove(b.id());
         // From a's far end to the ends that meet, then on to b's far end: a turned round if it's its front that meets,
@@ -272,6 +279,7 @@ public final class Trains extends SavedData {
         double massA = mass(registries, a), massB = mass(registries, b);
         double speed = ((aFront ? -a.speed() : a.speed()) * massA + (bFront ? b.speed() : -b.speed()) * massB) / (massA + massB);
         Train train = put(vehicles, speed);
+        train.settle(registries, TrackGraph.get(level), this);
         return train;
     }
 
@@ -306,7 +314,7 @@ public final class Trains extends SavedData {
     // Whether stock standing as pose says would be in the way of stock that's there (not counting the train except, when
     // it's the one moving).
     public boolean occupied(HolderLookup.Provider registries, StockDefinition definition, StockPose pose, @Nullable Train except) {
-        Vec3d[] line = line(definition, pose);
+        Vec3d[] pivots = {pose.point(definition.coupler(true).pivot()), pose.point(definition.coupler(false).pivot())};
         for (Train train : trains.values()) {
             if (train == except) {
                 continue;
@@ -316,20 +324,21 @@ public final class Trains extends SavedData {
                 if (otherDefinition == null) {
                     continue;
                 }
-                Vec3d[] otherLine = line(otherDefinition, other.pose());
-                if (CurveHit.segmentDistance(line[0], line[1], otherLine[0], otherLine[1]) < 2 * END_INSET) {
+                Vec3d[] otherPivots = {other.pivot(otherDefinition, true), other.pivot(otherDefinition, false)};
+                if (CurveHit.segmentDistance(pivots[0], pivots[1], otherPivots[0], otherPivots[1]) < BODY) {
                     return true;
+                }
+                for (int end = 0; end < 2; end++) {
+                    for (int otherEnd = 0; otherEnd < 2; otherEnd++) {
+                        double couplers = definition.coupler(end == 0).reach() + otherDefinition.coupler(otherEnd == 0).reach();
+                        if (pivots[end].distanceTo(otherPivots[otherEnd]) < couplers - TOUCHING) {
+                            return true;
+                        }
+                    }
                 }
             }
         }
         return false;
-    }
-
-    // A stock's centre line, from END_INSET inside its front coupler's face to as far inside its rear one's.
-    private static Vec3d[] line(StockDefinition definition, StockPose pose) {
-        double inset = Math.min(END_INSET, (definition.frontAhead() - definition.rearAhead()) / 2);
-        return new Vec3d[] {pose.origin().add(pose.forward().scale(definition.frontAhead() - inset)),
-                pose.origin().add(pose.forward().scale(definition.rearAhead() + inset))};
     }
 
     // One tick of every train, and of what shows them.
@@ -340,7 +349,15 @@ public final class Trains extends SavedData {
                 // Coupled onto another this tick.
                 continue;
             }
-            if (train.tick(level.registryAccess(), graph, this)) {
+            try {
+                if (train.tick(level.registryAccess(), graph, this)) {
+                    setDirty();
+                }
+            } catch (RuntimeException e) {
+                // A train that can't be moved is stopped where it stands, and said so, rather than stopping the world.
+                ArcforgeRailroading.LOGGER.error("A train couldn't be moved and has been stopped: {}", train.id(), e);
+                train.setSpeed(0);
+                train.vehicles().forEach(vehicle -> vehicle.setControls(0, vehicle.reverser(), Vehicle.NOTCHES));
                 setDirty();
             }
             double struck = train.takeStruck();
@@ -372,7 +389,7 @@ public final class Trains extends SavedData {
             return false;
         }
         if (entity != null) {
-            entity.show(vehicle);
+            entity.show(vehicle, aim(level, vehicle, true), aim(level, vehicle, false));
             return true;
         }
         StockDefinition definition = vehicle.definition(level.registryAccess());
@@ -380,9 +397,32 @@ public final class Trains extends SavedData {
         if (entity != null) {
             vehicle.entity = entity;
             entity.bind(vehicle);
+            entity.show(vehicle, aim(level, vehicle, true), aim(level, vehicle, false));
             level.addFreshEntity(entity);
         }
         return true;
+    }
+
+    // The way from the pivot of one of a vehicle's couplers, its front one or its rear, to where its pulling face is:
+    // towards the pivot of the coupler it's coupled to, and its own share of the way there, which is its own length
+    // unless the two are on a curve too tight for them to reach each other. Nowhere (zero) for a coupler that's free,
+    // which stands straight out.
+    private static Vec3d aim(ServerLevel level, Vehicle vehicle, boolean front) {
+        Train train = vehicle.train();
+        StockDefinition definition = vehicle.definition(level.registryAccess());
+        if (definition == null || !train.coupled(vehicle, front)) {
+            return Vec3d.ZERO;
+        }
+        // Its front is towards the train's front unless it's flipped: there the one coupled is the one before it, whose
+        // coupler this way is its own rear one unless that's flipped too.
+        boolean ahead = front != vehicle.flipped();
+        Vehicle other = train.vehicles().get(train.vehicles().indexOf(vehicle) + (ahead ? -1 : 1));
+        StockDefinition otherDefinition = other.definition(level.registryAccess());
+        if (otherDefinition == null) {
+            return Vec3d.ZERO;
+        }
+        double reach = definition.coupler(front).reach(), otherReach = otherDefinition.coupler(ahead == other.flipped()).reach();
+        return other.pivot(otherDefinition, ahead == other.flipped()).subtract(vehicle.pivot(definition, front)).scale(reach / (reach + otherReach));
     }
 
     // With the track gone from under an axle, a vehicle comes off as its item: at the second check in a row that finds

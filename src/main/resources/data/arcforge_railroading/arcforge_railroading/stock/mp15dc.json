@@ -28,6 +28,8 @@
   },
   "couplers": {
     "front": {
+      "group": "coupler_front",
+      "pivot": [0, 18.3, -140],
       "face": -153,
       "knuckle": {
         "groups": ["coupler_front.knuckle", "coupler_front.knuckle_nose"],
@@ -35,6 +37,8 @@
       }
     },
     "rear": {
+      "group": "coupler_rear",
+      "pivot": [0, 18.3, 142],
       "face": 155,
       "knuckle": {
         "groups": ["coupler_rear.knuckle", "coupler_rear.knuckle_nose"],

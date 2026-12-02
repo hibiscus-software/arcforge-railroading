@@ -36,10 +36,18 @@ public record StockPose(Vec3d origin, Vec3d forward, Vec3d frontForward, Vec3d r
 
     // How closely the stock's middle is brought to the place asked for, and its trucks to their spacing, in blocks.
     private static final double TOLERANCE = 1e-7;
+    // How closely an axle or a truck is put by stepping, in blocks, and how many steps it's given.
+    private static final double FINE = 1e-10;
+    private static final int STEPS = 16;
 
     // A truck on the track: where its first and last axles are along the stretch, its pivot (at the bottom of the
     // rails) and the way it faces.
     private record Fit(double lead, double trail, Vec3d pivot, Vec3d forward) {}
+
+    // Where a point of the body's model (in px) is in the world.
+    public Vec3d point(Vec3d model) {
+        return origin.add(StockFrame.of(forward).point(model.x() * StockDefinition.PX, model.y() * StockDefinition.PX, model.z() * StockDefinition.PX));
+    }
 
     // The stock standing with its middle at the stretch's own position, its front the way that faces. Null when the
     // track doesn't reach under all its axles.
@@ -97,15 +105,25 @@ public record StockPose(Vec3d origin, Vec3d forward, Vec3d frontForward, Vec3d r
         if (near < stretch.min() - TOLERANCE || first.distanceTo(stretch.positionAt(far)) < wheelbase - TOLERANCE) {
             return null;
         }
-        for (int i = 0; i < 60 && near - far > 1e-10; i++) {
-            double mid = (near + far) / 2;
-            if (first.distanceTo(stretch.positionAt(mid)) < wheelbase) {
-                near = mid;
+        // (At the very end of the track the two can be a rounding apart, the wrong way round.)
+        far = Math.min(far, near);
+        // Moving the last axle back a little lengthens the chord by nearly as much, so stepping it by what the chord
+        // is short gets there in a few steps; halving the span between near and far finishes it if that doesn't.
+        double trail = near;
+        boolean found = false;
+        for (int i = 0; i < STEPS && !found; i++) {
+            double shortBy = wheelbase - first.distanceTo(stretch.positionAt(trail));
+            found = Math.abs(shortBy) < FINE;
+            trail = Math.clamp(trail - shortBy, far, near);
+        }
+        for (int i = 0; i < 60 && !found && near - far > FINE; i++) {
+            trail = (near + far) / 2;
+            if (first.distanceTo(stretch.positionAt(trail)) < wheelbase) {
+                near = trail;
             } else {
-                far = mid;
+                far = trail;
             }
         }
-        double trail = (near + far) / 2;
         Vec3d forward = first.subtract(stretch.positionAt(trail)).normalize();
         return new Fit(lead, trail, first.add(forward.scale(truck.pivotAhead() - truck.lead())), forward);
     }
@@ -114,7 +132,21 @@ public record StockPose(Vec3d origin, Vec3d forward, Vec3d frontForward, Vec3d r
     // one's. Null when the track doesn't reach.
     private static @Nullable Fit rearFit(TrackStretch stretch, Fit frontFit, StockDefinition.Truck front, StockDefinition.Truck rear) {
         double spacing = front.pivotAhead() - rear.pivotAhead();
-        // Its first axle is behind the front truck's last, and no further back than twice as far as on straight track.
+        // Stepped from where it is on straight track by what the pivots are short of their spacing, as the axles are.
+        double lead = frontFit.lead() - (front.lead() - rear.lead());
+        for (int i = 0; i < STEPS; i++) {
+            Fit fit = fit(stretch, lead, rear);
+            if (fit == null) {
+                break;
+            }
+            double shortBy = spacing - fit.pivot().distanceTo(frontFit.pivot());
+            if (Math.abs(shortBy) < FINE) {
+                return fit;
+            }
+            lead -= shortBy;
+        }
+        // Or by halving: its first axle is behind the front truck's last, and no further back than twice as far as on
+        // straight track.
         double near = frontFit.trail(), far = frontFit.lead() - 2 * (front.lead() - rear.lead());
         for (int i = 0; i < 60 && near - far > 1e-10; i++) {
             double mid = (near + far) / 2;

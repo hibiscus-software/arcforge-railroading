@@ -23,6 +23,9 @@ public final class StockCollision {
     // them (0.3), as stock is built to a scale its players are big for across. A locomotive's end steps are in a well
     // 0.59 of a block wide.
     public static final double HALF_WIDTH = 0.2;
+    // At a ladder: how far out from its rungs someone still has hold of it, how far in through them they're still put
+    // back out, how near counts as against it, and how far above its top rung it still has hold of them, in blocks.
+    public static final double LADDER_REACH = 0.15, LADDER_DEPTH = 0.6, AGAINST = 0.02, LADDER_TOP = 0.2;
     // How far under a box a part is looked for, to tell whether the box is standing on it.
     private static final double REST = 1e-3;
     // How near two faces are and still count as touching.
@@ -39,6 +42,54 @@ public final class StockCollision {
         double max(int axis) {
             return axis == 0 ? maxX : axis == 1 ? maxY : maxZ;
         }
+    }
+
+    // A ladder: the space round its rungs; the way across the stock its rungs are thin (0 for x, 2 for z) and which way
+    // along that is out, the side it's climbed from (1 or -1); and each rung's height and where its outer face is,
+    // from the bottom rung up. The faces needn't be in line: a ladder may lean, or turn in over a tank's shoulder.
+    public record Ladder(Box space, int axis, int out, double[] heights, double[] faces) {
+        // Where the ladder's outer face is at a height: between two rungs, between theirs.
+        public double face(double y) {
+            if (y <= heights[0]) {
+                return faces[0];
+            }
+            for (int i = 1; i < heights.length; i++) {
+                if (y <= heights[i]) {
+                    return faces[i - 1] + (faces[i] - faces[i - 1]) * (y - heights[i - 1]) / (heights[i] - heights[i - 1]);
+                }
+            }
+            return faces[faces.length - 1];
+        }
+    }
+
+    // Someone at a ladder: where it holds them (it doesn't let them through its rungs), and whether they're against it,
+    // which is when holding forward climbs it.
+    public record Hold(Vec3d at, boolean against) {}
+
+    // How a ladder holds a box with its feet at at: null when it isn't at the ladder (not in line with its rungs, not at
+    // their height, or further out than LADDER_REACH or further in than LADDER_DEPTH). Below the top rung the box is
+    // kept outside the line of the rungs; for a little above it, it still has hold but may go on in over the top.
+    public static @org.jspecify.annotations.Nullable Hold hold(Ladder ladder, Vec3d at, double halfWidth, double height) {
+        Box space = ladder.space();
+        boolean alongX = ladder.axis() == 2;
+        double across = alongX ? at.z() : at.x(), along = alongX ? at.x() : at.z();
+        if (along + halfWidth <= (alongX ? space.minX() : space.minZ()) || along - halfWidth >= (alongX ? space.maxX() : space.maxZ())
+                || at.y() + height <= space.minY() || at.y() >= space.maxY() + LADDER_TOP) {
+            return null;
+        }
+        // How far outside the line of the rungs its inner side is: less than nothing when it's through them.
+        double gap = ladder.out() * (across - ladder.out() * halfWidth - ladder.face(at.y()));
+        if (gap > LADDER_REACH || gap < -LADDER_DEPTH) {
+            return null;
+        }
+        if (at.y() >= space.maxY()) {
+            return new Hold(at, true);
+        }
+        if (gap < 0) {
+            across -= ladder.out() * gap;
+            at = alongX ? new Vec3d(at.x(), at.y(), across) : new Vec3d(across, at.y(), at.z());
+        }
+        return new Hold(at, gap <= AGAINST);
     }
 
     // How far a move got, and what stopped it: landed when it ends standing on a part (stopped going down, or not going

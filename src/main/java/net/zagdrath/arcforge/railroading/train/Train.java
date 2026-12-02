@@ -18,6 +18,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.UUIDUtil;
 import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 import net.zagdrath.arcforge.railroading.stock.StockPose;
+import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 import net.zagdrath.arcforge.railroading.track.graph.TrackGraph;
 import net.zagdrath.arcforge.railroading.track.graph.TrackPosition;
 import net.zagdrath.arcforge.railroading.track.graph.TrackStretch;
@@ -53,6 +54,10 @@ public final class Train {
     private static final double FADE = 0.25;
     // How finely the last of a move is found when something stops it short: halved this many times.
     private static final int STOP_STEPS = 12;
+    // How closely a vehicle is drawn up to the one ahead of it, in blocks; how many steps that's given; and how far
+    // along the track from where it was it may be moved to do it.
+    private static final double DRAWN = 1e-7, DRAW_REACH = 2;
+    private static final int DRAW_STEPS = 12;
 
     private final UUID id;
     private final List<Vehicle> vehicles;
@@ -213,10 +218,33 @@ public final class Train {
         return poses == null ? 0 : went;
     }
 
+    // Stands the train as its couplers hold it, where it is: after it's been coupled together, each vehicle is drawn up
+    // to the one ahead. Says whether anything moved.
+    boolean settle(HolderLookup.Provider registries, TrackGraph graph, Trains trains) {
+        List<StockDefinition> definitions = new ArrayList<>();
+        for (Vehicle vehicle : vehicles) {
+            StockDefinition definition = vehicle.definition(registries);
+            if (definition == null) {
+                return false;
+            }
+            definitions.add(definition);
+        }
+        List<StockPose> poses = rolled(registries, definitions, graph, trains, 0);
+        if (poses == null) {
+            return false;
+        }
+        for (int i = 0; i < vehicles.size(); i++) {
+            vehicles.get(i).setPose(poses.get(i));
+        }
+        return true;
+    }
+
     // How each vehicle stands after the train has rolled distance blocks, or null when it can't roll that far. The
     // whole train follows one way through the track: on from its front wheel as the switches are set, and back from
     // there through where every other wheel is now, so a switch thrown under it parts neither a vehicle's trucks nor the
-    // train. Each vehicle keeps its place along that way, and is stood on the track there.
+    // train. The front vehicle rolls the distance. Each one behind is drawn after the one ahead of it by their couplers:
+    // it's stood on the track where its coupler's pivot is the two couplers' length from the other's, which on a curve
+    // isn't the same length of track as on the straight.
     private @Nullable List<StockPose> rolled(HolderLookup.Provider registries, List<StockDefinition> definitions, TrackGraph graph, Trains trains,
             double distance) {
         // Every wheel from the front of the train back, facing forward, and which of them is each vehicle's own front
@@ -252,14 +280,72 @@ public final class Train {
         List<StockPose> poses = new ArrayList<>();
         for (int i = 0; i < vehicles.size(); i++) {
             StockDefinition definition = definitions.get(i);
+            Vehicle vehicle = vehicles.get(i);
+            // Where its own front axle is along the stretch, towards the train's front.
             double at = stretch.offset(lead[i]) + distance;
-            StockPose pose = Double.isNaN(at) ? null
-                    : vehicles.get(i).flipped() ? StockPose.at(back, definition, -at) : StockPose.at(stretch, definition, at);
+            StockPose pose = Double.isNaN(at) ? null : stand(stretch, back, definition, vehicle.flipped(), at);
+            if (i > 0 && pose != null) {
+                // The couplers between it and the one ahead: that one's towards the rear (its own front one when it's
+                // flipped), this one's towards the front (its own front one unless it's flipped).
+                StockDefinition.Coupler ahead = definitions.get(i - 1).coupler(vehicles.get(i - 1).flipped()), own = definition.coupler(!vehicle.flipped());
+                pose = drawn(stretch, back, definition, vehicle.flipped(), at, pose, own, poses.get(i - 1).point(ahead.pivot()), ahead.reach() + own.reach());
+            }
             if (pose == null || trains.occupied(registries, definition, pose, this)) {
                 return null;
             }
             poses.add(pose);
         }
         return poses;
+    }
+
+    // A vehicle drawn up behind the one ahead of it: stood where its coupler's pivot is drawbar from hook, the other
+    // coupler's pivot, starting from where it stands at at. Being too far behind by some distance, it's moved up by as
+    // much, which on anything but a tight curve is all it takes; a step that goes past is halved back. Where the
+    // couplers can't reach at all (at the end of a curve too tight for the stock, whose ends swing wider than its
+    // couplers are long) it's left as near as it gets, and never past the place it's nearest: the couplers are drawn
+    // out to meet. Null when the track ends before it's drawn up.
+    private static @Nullable StockPose drawn(TrackStretch stretch, TrackStretch back, StockDefinition definition, boolean flipped, double at, StockPose pose,
+            StockDefinition.Coupler own, Vec3d hook, double drawbar) {
+        double from = at, behind = pose.point(own.pivot()).distanceTo(hook) - drawbar;
+        StockPose best = pose;
+        double bestBehind = behind;
+        // The last place it was too far behind, and the last it was too close: the right place is between them.
+        double low = Double.NaN, high = Double.NaN;
+        for (int step = 0; step < DRAW_STEPS && Math.abs(bestBehind) > DRAWN; step++) {
+            if (behind > 0) {
+                low = at;
+            } else {
+                high = at;
+            }
+            double next = Double.isNaN(low) || Double.isNaN(high) ? at + behind : (low + high) / 2;
+            // A plain step lands in the gap when there is one; halving it takes over once both sides are known.
+            if (!Double.isNaN(low) && !Double.isNaN(high) && at + behind > Math.min(low, high) && at + behind < Math.max(low, high)) {
+                next = at + behind;
+            }
+            next = Math.clamp(next, from - DRAW_REACH, from + DRAW_REACH);
+            StockPose stood = stand(stretch, back, definition, flipped, next);
+            if (stood == null) {
+                // The track ends before it's drawn up: the train can't stand like this.
+                return null;
+            }
+            double nextBehind = stood.point(own.pivot()).distanceTo(hook) - drawbar;
+            if (behind > 0 && nextBehind > behind && Double.isNaN(high)) {
+                // Moved up, and further off than before: it's past the nearest it can get.
+                break;
+            }
+            at = next;
+            behind = nextBehind;
+            if (Math.abs(behind) < Math.abs(bestBehind)) {
+                best = stood;
+                bestBehind = behind;
+            }
+        }
+        return best;
+    }
+
+    // A vehicle stood on the train's stretch with its own front axle at a place along it: on the stretch as it is, or
+    // turned round for a vehicle that faces the train's rear.
+    private static @Nullable StockPose stand(TrackStretch stretch, TrackStretch back, StockDefinition definition, boolean flipped, double at) {
+        return flipped ? StockPose.at(back, definition, -at) : StockPose.at(stretch, definition, at);
     }
 }

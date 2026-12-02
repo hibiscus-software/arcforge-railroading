@@ -107,6 +107,11 @@ public final class Vehicle {
         return pose.origin().add(pose.forward().scale(front ? definition.frontAhead() : definition.rearAhead()));
     }
 
+    // Where its front or rear coupler swings about, and how long that coupler is from there to its pulling face.
+    public Vec3d pivot(StockDefinition definition, boolean front) {
+        return pose.point(definition.coupler(front).pivot());
+    }
+
     public int throttle() {
         return throttle;
     }

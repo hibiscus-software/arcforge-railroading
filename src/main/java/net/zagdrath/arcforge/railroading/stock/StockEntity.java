@@ -71,6 +71,9 @@ public abstract class StockEntity extends VehicleEntity {
             EntityDataSerializers.VECTOR3);
     private static final EntityDataAccessor<Vector3fc> DATA_REAR_FORWARD = SynchedEntityData.defineId(StockEntity.class,
             EntityDataSerializers.VECTOR3);
+    // The way each coupler points when it's coupled: at the pivot of the one it's coupled to. Zero for one that's free.
+    private static final EntityDataAccessor<Vector3fc> DATA_FRONT_AIM = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.VECTOR3);
+    private static final EntityDataAccessor<Vector3fc> DATA_REAR_AIM = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.VECTOR3);
     // Which of its couplers are coupled: 1 the front one, 2 the rear.
     private static final EntityDataAccessor<Byte> DATA_COUPLED = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.BYTE);
     // How many ticks a knuckle takes to swing shut or open.
@@ -89,10 +92,12 @@ public abstract class StockEntity extends VehicleEntity {
     // The definition DATA_STOCK names, looked up when first asked for.
     private @Nullable StockDefinition definition;
     private boolean definitionLooked;
-    // Client side: the directions as drawn this tick and last (the body's, the front truck's, the rear's), how many
-    // ticks they have left to reach the synced ones (less than none before its first tick), and how far the stock has
-    // been seen to roll, in blocks.
-    private final Vec3d[] drawn = {vector(NORTH), vector(NORTH), vector(NORTH)}, drawnBefore = drawn.clone();
+    // Client side: the directions as drawn this tick and last (the body's, the front truck's, the rear's, then the way
+    // the front coupler points and the rear one, zero for straight out), how many ticks they have left to reach the
+    // synced ones (less than none before its first tick), and how far the stock has been seen to roll, in blocks.
+    // Which of the directions a client draws are couplers' aims: those from this one on.
+    private static final int AIMS = 3;
+    private final Vec3d[] drawn = {vector(NORTH), vector(NORTH), vector(NORTH), Vec3d.ZERO, Vec3d.ZERO}, drawnBefore = drawn.clone();
     private int easing = -1;
     private double rolled, rolledBefore;
     // And how far shut each coupler's knuckle is drawn, the front one's and the rear's, this tick and last: 0 open, 1
@@ -118,6 +123,8 @@ public abstract class StockEntity extends VehicleEntity {
         entityData.define(DATA_FRONT_FORWARD, NORTH);
         entityData.define(DATA_REAR_FORWARD, NORTH);
         entityData.define(DATA_COUPLED, (byte) 0);
+        entityData.define(DATA_FRONT_AIM, new Vector3f());
+        entityData.define(DATA_REAR_AIM, new Vector3f());
     }
 
     // What it shows.
@@ -127,13 +134,16 @@ public abstract class StockEntity extends VehicleEntity {
         this.vehicle = vehicle;
         entityData.set(DATA_STOCK, vehicle.stock().identifier().toString());
         forgetDefinition();
-        show(vehicle);
+        show(vehicle, Vec3d.ZERO, Vec3d.ZERO);
         setOldPosAndRot();
     }
 
-    // Shows a vehicle as it is now: where it stands, and which of its couplers are coupled.
-    public void show(Vehicle vehicle) {
+    // Shows a vehicle as it is now: where it stands, which of its couplers are coupled, and the way each of those
+    // points.
+    public void show(Vehicle vehicle, Vec3d frontAim, Vec3d rearAim) {
         entityData.set(DATA_COUPLED, (byte) ((vehicle.train().coupled(vehicle, true) ? 1 : 0) | (vehicle.train().coupled(vehicle, false) ? 2 : 0)));
+        entityData.set(DATA_FRONT_AIM, vector(frontAim));
+        entityData.set(DATA_REAR_AIM, vector(rearAim));
         StockPose pose = vehicle.pose();
         if (pose == shown) {
             return;
@@ -185,10 +195,12 @@ public abstract class StockEntity extends VehicleEntity {
         return vector(entityData.get(DATA_REAR_FORWARD));
     }
 
-    // The same as a client draws them part way through a tick (0 the body, 1 the front truck, 2 the rear), and how far
-    // its wheels have rolled, in blocks, forward positive.
+    // The same as a client draws them part way through a tick (0 the body, 1 the front truck, 2 the rear; 3 the way from
+    // the front coupler's pivot to its pulling face and 4 the rear one's, zero when it's free), and how far its wheels
+    // have rolled, in blocks, forward positive.
     public Vec3d drawnForward(int which, float partialTicks) {
-        return drawnBefore[which].lerp(drawn[which], partialTicks).normalize();
+        Vec3d drawnNow = drawnBefore[which].lerp(drawn[which], partialTicks);
+        return which < AIMS ? drawnNow.normalize() : drawnNow;
     }
 
     public double drawnRoll(float partialTicks) {
@@ -261,7 +273,8 @@ public abstract class StockEntity extends VehicleEntity {
             // The box and the parts are worked out again where it stands.
             reapplyPosition();
         }
-        if (easing >= 0 && (DATA_FORWARD.equals(accessor) || DATA_FRONT_FORWARD.equals(accessor) || DATA_REAR_FORWARD.equals(accessor))) {
+        if (easing >= 0 && (DATA_FORWARD.equals(accessor) || DATA_FRONT_FORWARD.equals(accessor) || DATA_REAR_FORWARD.equals(accessor)
+                || DATA_FRONT_AIM.equals(accessor) || DATA_REAR_AIM.equals(accessor))) {
             easing = EASE_TICKS;
         }
     }
@@ -374,10 +387,19 @@ public abstract class StockEntity extends VehicleEntity {
     // A client's tick: the directions it draws move towards the synced ones as its position moves towards the server's,
     // and its wheels roll by how far it went along the way it faces.
     private void ease() {
-        Vec3d[] synced = {forward(), frontForward(), rearForward()};
+        Vector3fc frontAim = entityData.get(DATA_FRONT_AIM), rearAim = entityData.get(DATA_REAR_AIM);
+        Vec3d[] synced = {forward(), frontForward(), rearForward(), new Vec3d(frontAim.x(), frontAim.y(), frontAim.z()),
+                new Vec3d(rearAim.x(), rearAim.y(), rearAim.z())};
         for (int i = 0; i < drawn.length; i++) {
             drawnBefore[i] = drawn[i];
-            drawn[i] = easing <= 1 ? synced[i] : drawn[i].lerp(synced[i], 1.0 / easing).normalize();
+            if (i < AIMS) {
+                drawn[i] = easing <= 1 ? synced[i] : drawn[i].lerp(synced[i], 1.0 / easing).normalize();
+            } else {
+                // A coupler's aim has its length too, and a coupler just coupled or let go has nothing to ease from.
+                boolean jump = easing <= 1 || drawn[i].length() < 1e-6 || synced[i].length() < 1e-6;
+                drawn[i] = jump ? synced[i] : drawn[i].lerp(synced[i], 1.0 / easing);
+                drawnBefore[i] = drawnBefore[i].length() < 1e-6 || drawn[i].length() < 1e-6 ? drawn[i] : drawnBefore[i];
+            }
         }
         for (int which = 0; which < 2; which++) {
             float shut = coupled(which == 0) ? 1 : 0;

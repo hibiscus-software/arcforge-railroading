@@ -34,6 +34,8 @@ import net.zagdrath.arcforge.railroading.track.client.SwitchStandMesher;
 import net.zagdrath.arcforge.railroading.track.client.TurnoutMesher;
 import net.zagdrath.arcforge.railroading.track.geom.CurveFit;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
+import net.zagdrath.arcforge.railroading.track.geom.StraightPath;
+import net.zagdrath.arcforge.railroading.track.geom.TrackPath;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 import net.zagdrath.arcforge.railroading.track.graph.TrackGraph;
 import net.zagdrath.arcforge.railroading.track.graph.TrackGraphs;
@@ -268,6 +270,60 @@ final class TurnoutGameTests {
         level.removeBlock(stand, false);
         helper.assertTrue(TrackTurnouts.at(level, node, Dir8.SOUTH).stand() == null, Component.literal("broken, forgotten"));
         helper.succeed();
+    }
+
+    // A frog at a steep angle, as a tight curve leaving a line makes (here 34 degrees): past the crossing, the wing rail
+    // beside the line's vee rail runs alongside it a flangeway off, where a wheel's flange passes between them, and
+    // doesn't close in on it.
+    static void steepFrog(GameTestHelper helper) {
+        Vec3d toe = new Vec3d(8, 0, 1), south = new Vec3d(0, 0, 1);
+        double radius = 12, turn = Math.toRadians(45), gauge = TrackMesher.GAUGE, px = 1 / 16.0;
+        CurveFit.Result fit = CurveFit.fit(toe, south, toe.add(new Vec3d(-radius * (1 - Math.cos(turn)), 0, radius * Math.sin(turn))),
+                new Vec3d(-Math.sin(turn), 0, Math.cos(turn)), CurveFit.Limits.DEFAULT, CurveFit.Size.WIDE);
+        helper.assertTrue(fit instanceof CurveFit.Curve, Component.literal("expected a curve, got " + fit));
+        TrackPath curved = ((CurveFit.Curve) fit).path(), straight = new StraightPath(toe, south, 14);
+        TrackMesher.Mesh mesh = TurnoutMesher.mesh(TurnoutMesher.turnout(List.of(curved, straight), 9, 9, 0.5, 0.75, straight, 1, null), Vec3d.ZERO);
+        TrackMesherGameTests.assertWinding(helper, mesh);
+
+        // The frog is where the curve's east rail crosses the line's west one.
+        double line = toe.x() - gauge, crossing = Double.NaN;
+        for (double s = 0; s <= curved.length() && Double.isNaN(crossing); s += 1 / 64.0) {
+            Vec3d at = curved.positionAt(s), dir = curved.tangentAt(s);
+            double flat = Math.hypot(dir.x(), dir.z());
+            if (at.x() + dir.z() / flat * gauge <= line) {
+                crossing = at.z() - dir.x() / flat * gauge;
+            }
+        }
+        helper.assertTrue(!Double.isNaN(crossing), Component.literal("the curve's rail crosses the line's"));
+        for (double past : new double[] {0.2, 0.35, 0.5}) {
+            double z = crossing + past;
+            helper.assertTrue(railAt(mesh, line + px, z), Component.literal("the vee rail, " + past + " past the crossing"));
+            helper.assertFalse(railAt(mesh, line + 2.75 * px, z), Component.literal("a flangeway beside it, " + past + " past the crossing"));
+            helper.assertTrue(railAt(mesh, line + 5.5 * px, z), Component.literal("and the wing rail beyond that, " + past + " past the crossing"));
+        }
+        helper.succeed();
+    }
+
+    // Whether a mesh has a rail's top over a point (x, z).
+    private static boolean railAt(TrackMesher.Mesh mesh, double x, double z) {
+        float[] v = mesh.vertices();
+        for (int quad = 0; quad < mesh.quadCount(); quad++) {
+            int base = quad * 4 * TrackMesher.STRIDE;
+            if (mesh.textures()[quad] != TrackMesher.Texture.RAIL || v[base + 6] < 0.5) {
+                continue;
+            }
+            // Inside a quad: on the same side of all four of its edges.
+            int sides = 0;
+            for (int corner = 0; corner < 4; corner++) {
+                int a = base + corner * TrackMesher.STRIDE, b = base + (corner + 1) % 4 * TrackMesher.STRIDE;
+                double cross = (v[b] - v[a]) * (z - v[a + 2]) - (v[b + 2] - v[a + 2]) * (x - v[a]);
+                sides += cross > 0 ? 1 : cross < 0 ? -1 : 0;
+            }
+            if (Math.abs(sides) == 4) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Lays the layout (with or without the straight line) and returns the curve.
