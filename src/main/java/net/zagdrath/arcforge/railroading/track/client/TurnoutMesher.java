@@ -58,6 +58,8 @@ public final class TurnoutMesher {
     private static final double CROWD = 1.25;
     // How near (blocks) two tracks' crossing a rail crossing follows it in how it's laid.
     private static final double CROSSING_NEAR = 3;
+    // How far round a crowded frog its rails are laid as one casting, blocks.
+    private static final double ZONE = 1.5;
     // From this angle (degrees) two tracks crossing each other make a diamond laid as a casting, all its rail crossings
     // cut on the angle; frogs with wing rails are for flatter ones, and for turnouts.
     private static final double DIAMOND_ANGLE = 18;
@@ -392,6 +394,52 @@ public final class TurnoutMesher {
                 }
             }
             rail.frogs.sort(Comparator.comparingInt(Frog::index));
+        }
+        // Where a frog would share its spot with another crossing (three rails meeting within CROWD of each other, as at
+        // the side corners of a scissors between lines 5 apart), there's no room for vees and wing rails: the lot is laid
+        // as one casting, every rail crossing there cut on the angle (a zone: Crossings.zones).
+        for (int pass = 0; pass < 3; pass++) {
+            boolean added = false;
+            for (Rail rail : rails) {
+                for (Frog frog : rail.frogs) {
+                    Vec3d at = rail.centres[frog.index()];
+                    boolean crowded = false;
+                    for (Frog other : rail.frogs) {
+                        crowded |= other != frog && other.partner().track != frog.partner().track
+                                && Math.abs(rail.s[other.index()] - rail.s[frog.index()]) < CROWD;
+                    }
+                    for (Rail other : rails) {
+                        if (crowded || other.track == rail.track || other.track == frog.partner().track) {
+                            continue;
+                        }
+                        for (double[] crossingAt : steepCrossings(rail, other)) {
+                            crowded |= Math.abs(crossingAt[1] - rail.s[frog.index()]) < CROWD;
+                        }
+                        for (double[] crossingAt : steepCrossings(frog.partner(), other)) {
+                            crowded |= frog.partner().centres[(int) crossingAt[0]].subtract(at).horizontalLength() < CROWD;
+                        }
+                    }
+                    if (crowded) {
+                        crossings.zones.add(new double[] {at.x(), at.z(), rail.track, frog.partner().track});
+                        added = true;
+                    }
+                }
+            }
+            if (!added) {
+                break;
+            }
+            for (Rail rail : rails) {
+                rail.frogs.clear();
+                rail.steepCrossings.clear();
+            }
+            for (Rail rail : rails) {
+                for (Rail other : rails) {
+                    if (other.track != rail.track) {
+                        findFrogs(rail, other);
+                    }
+                }
+                rail.frogs.sort(Comparator.comparingInt(Frog::index));
+            }
         }
         crowd(rails);
         for (Rail rail : rails) {
@@ -797,6 +845,8 @@ public final class TurnoutMesher {
     private static final class Crossings {
         private final List<List<Vec3d>> centres = new ArrayList<>();
         private final java.util.HashMap<Long, List<double[]>> pairs = new java.util.HashMap<>();
+        // Spots laid as one casting: x, z and the two tracks whose rails cross there, steeply whatever their angle.
+        final List<double[]> zones = new ArrayList<>();
 
         Crossings(List<Track> tracks) {
             for (Track track : tracks) {
@@ -846,6 +896,12 @@ public final class TurnoutMesher {
     // DIAMOND_ANGLE or more counts; not: only 50 or more).
     private static double alongside(Rail rail, int otherTrack, Vec3d p) {
         if (rail.crossings != null && otherTrack != rail.track && otherTrack >= 0 && otherTrack < rail.crossings.centres.size()) {
+            for (double[] zone : rail.crossings.zones) {
+                if ((zone[2] == rail.track && zone[3] == otherTrack || zone[3] == rail.track && zone[2] == otherTrack)
+                        && Math.hypot(zone[0] - p.x(), zone[1] - p.z()) < ZONE) {
+                    return Math.cos(Math.toRadians(6));
+                }
+            }
             double best = Double.MAX_VALUE;
             int steep = -1;
             for (double[] crossing : rail.crossings.of(rail.track, otherTrack)) {

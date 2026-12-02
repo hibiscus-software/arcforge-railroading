@@ -97,6 +97,18 @@ final class LayoutGameTests {
         check(helper, "lay_scissors_long");
     }
 
+    // The same between lines 5 apart, where the diamond's side corners land on the lines' inner rails.
+    static void scissorsFive(GameTestHelper helper) {
+        ground(helper, 14, 34);
+        for (int x : new int[] {4, 9}) {
+            node(helper, x, 0, TrackShape.NORTH_SOUTH);
+            build(helper, x, 0, Dir8.SOUTH, x, 34, Dir8.SOUTH);
+        }
+        build(helper, 4, 2, Dir8.SOUTH, 9, 32, Dir8.SOUTH);
+        build(helper, 9, 2, Dir8.SOUTH, 4, 32, Dir8.SOUTH);
+        check(helper, "lay_scissors_five");
+    }
+
     // A wye between two lines: a middle line from the south splits two ways, each leg joining a line either side.
     static void wyeJoin(GameTestHelper helper) {
         ground(helper, 18, 26);

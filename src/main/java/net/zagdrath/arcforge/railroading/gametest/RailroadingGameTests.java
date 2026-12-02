@@ -83,6 +83,7 @@ public final class RailroadingGameTests {
         TESTS.put("layout_three_way", LayoutGameTests::threeWay);
         TESTS.put("layout_crossover", LayoutGameTests::crossover);
         TESTS.put("layout_wye", LayoutGameTests::wyeJoin);
+        TESTS.put("layout_scissors_five", LayoutGameTests::scissorsFive);
         TESTS.put("layout_scissors_long", LayoutGameTests::scissorsLong);
         TESTS.put("layout_crossover_wide", LayoutGameTests::crossoverWide);
         TESTS.put("layout_scissors", LayoutGameTests::scissors);
