@@ -74,6 +74,17 @@ final class LayoutGameTests {
         check(helper, "lay_crossover");
     }
 
+    // A wide crossover: lines 6 apart, a long curve between them.
+    static void crossoverWide(GameTestHelper helper) {
+        ground(helper, 14, 24);
+        for (int x : new int[] {3, 9}) {
+            node(helper, x, 0, TrackShape.NORTH_SOUTH);
+            build(helper, x, 0, Dir8.SOUTH, x, 24, Dir8.SOUTH);
+        }
+        build(helper, 3, 2, Dir8.SOUTH, 9, 22, Dir8.SOUTH);
+        check(helper, "lay_crossover_wide");
+    }
+
     // Scissors: lines at x 4 and x 4 + gap, curves each way between them.
     static void scissors(GameTestHelper helper) {
         ground(helper, 14, 22);
@@ -141,6 +152,10 @@ final class LayoutGameTests {
                 for (Dir8 dir : new Dir8[] {shape.positive(), shape.positive().opposite()}) {
                     TrackTurnouts.Turnout turnout = node.hasConnections() ? TrackTurnouts.at(level, pos, dir) : null;
                     TrackRenderGeometry.Complex complex = turnout == null ? null : TrackRenderGeometry.complex(level, turnout);
+                    if (turnout != null && Files.isDirectory(Path.of("trackdump"))) {
+                        System.out.println("DUMP " + name + " " + pos.subtract(base) + " " + dir + " len " + turnout.length() + " blocks " + turnout.blocks()
+                                + " complex " + complex.turnouts().size() + " tracks " + complex.spec().tracks().size());
+                    }
                     if (complex != null && complex.owner().node().equals(pos) && complex.owner().dir() == dir) {
                         if (Files.isDirectory(Path.of("trackdump"))) {
                             TurnoutMesher.mesh(complex.spec(), origin);
@@ -166,9 +181,6 @@ final class LayoutGameTests {
                 }
             }
         }
-        for (TrackMesher.Mesh mesh : meshes) {
-            TrackMesherGameTests.assertWinding(helper, mesh);
-        }
         Path dir = Path.of("trackdump");
         if (Files.isDirectory(dir)) {
             try (PrintWriter quads = new PrintWriter(Files.newBufferedWriter(dir.resolve(name + ".quads")));
@@ -191,6 +203,9 @@ final class LayoutGameTests {
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }
+        }
+        for (TrackMesher.Mesh mesh : meshes) {
+            TrackMesherGameTests.assertWinding(helper, mesh);
         }
         helper.succeed();
     }

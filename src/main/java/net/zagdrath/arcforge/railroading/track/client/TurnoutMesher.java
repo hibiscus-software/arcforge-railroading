@@ -632,24 +632,34 @@ public final class TurnoutMesher {
         List<Piece> pieces = new ArrayList<>();
         int wingSteps = (int) Math.round(WING / STEP);
         List<Frog> acute = rail.frogs.stream().filter(Frog::acute).toList(), obtuse = rail.frogs.stream().filter(frog -> !frog.acute()).toList();
+        // A rail meets a frog either from its throat (coming from the points, inside the other track: it bends out as the
+        // wing rail and runs on past the crossing, and its vee carries on after) or, running the other way, from its vee
+        // (its nose first, then the wing starting before the crossing and bending out).
         for (int f = 0; f <= acute.size(); f++) {
             Frog before = f == 0 ? null : acute.get(f - 1), after = f == acute.size() ? null : acute.get(f);
-            int from = before == null ? 0 : tip(rail, before), wingEnd = after == null ? n : Math.min(n, after.index() + wingSteps);
-            List<TrackMesher.RailPoint> points = new ArrayList<>(), wing = new ArrayList<>();
+            boolean beforeVee = before != null && !fromVee(before), beforeWing = before != null && fromVee(before);
+            boolean afterWing = after != null && !fromVee(after), afterNose = after != null && fromVee(after);
+            int from = before == null ? 0 : beforeVee ? tip(rail, before) : Math.max(0, before.index() - wingSteps);
+            int to = after == null ? n : afterWing ? Math.min(n, after.index() + wingSteps) : tipAhead(rail, after);
+            List<TrackMesher.RailPoint> points = new ArrayList<>(), wingAfter = new ArrayList<>(), wingBefore = new ArrayList<>();
             boolean hasBlade = false;
             for (int i = 0; i <= n; i++) {
-                if (i < from || i > wingEnd) {
+                if (i < from || i > to) {
                     points.add(absent(rail, i));
-                    wing.add(absent(rail, i));
+                    wingAfter.add(absent(rail, i));
+                    wingBefore.add(absent(rail, i));
                     continue;
                 }
                 TrackMesher.RailPoint point = full(rail, i);
-                if (after != null) {
-                    double toPartner = rail.offset(i, after.partner(), 24);
-                    int wingSide = -after.sideBefore();
-                    point = wing(rail, i, toPartner, wingSide);
-                    if (i > after.index()) {
-                        point = flared(point, rail.dirs[i], wingSide, (rail.s[after.index()] + WING) - rail.s[i]);
+                // Bent out a flangeway from the frog's other rail on its throat side: the nearer frog's, if both.
+                Frog bend = afterWing && (!beforeWing || after.index() - i < i - before.index()) ? after : beforeWing ? before : null;
+                if (bend != null) {
+                    int side = veeSide(bend);
+                    point = wing(rail, i, rail.offset(i, bend.partner(), 24), side);
+                    if (bend == after && i > after.index()) {
+                        point = flared(point, rail.dirs[i], side, (rail.s[after.index()] + WING) - rail.s[i]);
+                    } else if (bend == before && i < before.index()) {
+                        point = flared(point, rail.dirs[i], side, rail.s[i] - (rail.s[before.index()] - WING));
                     }
                 }
                 if (before == null && rail.blades[0] != null && i < heel[0]) {
@@ -659,10 +669,13 @@ public final class TurnoutMesher {
                     point = blade(rail, i, rail.blades[1], (double) (n - i) / heel[1]);
                     hasBlade = true;
                 }
-                if (before != null) {
-                    double[] head = nose(rail.offset(i, before.partner(), 24), -before.sideBefore());
-                    double lo = Math.max(point.lo(), head[0]), hi = Math.min(point.hi(), head[1]);
-                    point = hi > lo ? new TrackMesher.RailPoint(point.centre(), point.dir(), lo, hi) : absent(rail, i);
+                // Its own side of the vee, near a frog on its vee side.
+                for (Frog vee : new Frog[] {beforeVee ? before : null, afterNose ? after : null}) {
+                    if (vee != null) {
+                        double[] head = nose(rail.offset(i, vee.partner(), 24), veeSide(vee));
+                        double lo = Math.max(point.lo(), head[0]), hi = Math.min(point.hi(), head[1]);
+                        point = hi > lo ? new TrackMesher.RailPoint(point.centre(), point.dir(), lo, hi) : absent(rail, i);
+                    }
                 }
                 for (Frog frog : obtuse) {
                     point = pointRail(rail, i, point, frog);
@@ -670,19 +683,48 @@ public final class TurnoutMesher {
                 if (point.present() && TrackMesher.crossed(point.centre(), point.dir(), steep.near(point.centre()), rail.track)) {
                     point = absent(rail, i);
                 }
-                // Past the crossing it's the wing rail, laid with the guard rails after the running rails.
-                boolean isWing = after != null && i > after.index();
-                points.add(isWing ? absent(rail, i) : point);
-                wing.add(isWing || after != null && i == after.index() ? point : absent(rail, i));
+                // The wing rail's part on the far side of its crossing, laid with the guard rails after the running rails.
+                boolean pastAfter = afterWing && i > after.index(), beforeBefore = beforeWing && i < before.index();
+                points.add(pastAfter || beforeBefore ? absent(rail, i) : point);
+                wingAfter.add(pastAfter || afterWing && i == after.index() ? point : absent(rail, i));
+                wingBefore.add(beforeBefore || beforeWing && i == before.index() ? point : absent(rail, i));
             }
-            if (after != null) {
-                pieces.add(new Piece(rail, wing, 3, false, after.index()));
+            if (afterWing) {
+                pieces.add(new Piece(rail, wingAfter, 3, false, after.index()));
+            }
+            if (beforeWing) {
+                pieces.add(new Piece(rail, wingBefore, 3, false, before.index()));
             }
             boolean plain = acute.isEmpty() && rail.blades[0] == null && rail.blades[1] == null;
             boolean closed = hasBlade && (rail.blades[0] != null && rail.blades[0].closed() || rail.blades[1] != null && rail.blades[1].closed());
             pieces.add(new Piece(rail, points, plain ? 0 : closed ? 1 : 2, hasBlade));
         }
         return pieces;
+    }
+
+    // Whether a rail meets this frog from its vee: before the crossing it was outside the other track (on its throat side
+    // it's inside it, between the points and the frog).
+    private static boolean fromVee(Frog frog) {
+        return frog.sideBefore() != frog.inside();
+    }
+
+    // Which side (across the rail) the frog's other rail lies on its vee side: the side the nose keeps to, and the side the
+    // wing keeps clear of.
+    private static int veeSide(Frog frog) {
+        return fromVee(frog) ? frog.sideBefore() : -frog.sideBefore();
+    }
+
+    // Where a vee rail met from its vee ends, past frog: on into the throat while its outer face still meets the other's.
+    private static int tipAhead(Rail rail, Frog frog) {
+        int i = frog.index();
+        while (i < rail.last()) {
+            double toOther = rail.offset(i + 1, frog.partner(), 24);
+            if (Double.isNaN(toOther) || toOther * frog.sideBefore() > 0.5 || Math.abs(toOther) >= 2 * HEAD - NOSE_WIDTH) {
+                break;
+            }
+            i++;
+        }
+        return i;
     }
 
     // A rail's point at i near an obtuse crossing: inside the partner's track it's a point rail, its head kept a
@@ -940,25 +982,15 @@ public final class TurnoutMesher {
         if (Double.isNaN(near)) {
             return;
         }
-        // Out under the stock rails either side.
-        for (Rail rail : rails) {
-            for (int end = 0; end < 2; end++) {
-                Blade blade = rail.blades[end];
-                if (blade != null && rail.bladeToe[end] == toeIndex) {
-                    Double under = crossing(blade.stock(), place.rod(), place.forward());
-                    if (under != null) {
-                        lo = Math.min(lo, under);
-                        hi = Math.max(hi, under);
-                    }
-                }
-            }
-        }
         TrackMesher.Frame frame = TrackMesher.Frame.at(place.rod(), place.forward());
         int light = place.ties()[0];
-        builder.box(frame, lo - 3, hi + 3, ROD_BOTTOM, ROD_TOP, -ROD_HALF, ROD_HALF, TrackMesher.Texture.STEEL, TrackMesher.Texture.STEEL, light);
+        // The head rod joins the blades, from the far one to the near one, where the throw rod is pinned to it.
+        builder.box(frame, lo - 0.5, hi + 0.5, ROD_BOTTOM, ROD_TOP, -ROD_HALF, ROD_HALF, TrackMesher.Texture.STEEL, TrackMesher.Texture.STEEL, light);
         double crank = out - side * STAND_CRANK + shift;
         builder.box(frame, Math.min(near, crank), Math.max(near, crank), ROD_BOTTOM + 0.1, ROD_TOP - 0.1, -ROD_HALF + 0.1, ROD_HALF - 0.1,
-                TrackMesher.Texture.STEEL, TrackMesher.Texture.STEEL, light);
+                TrackMesher.Texture.STEEL, TrackMesher.Texture.STEEL, light);        // The lug at the near blade where the two rods are pinned together.
+        builder.box(frame, near - 1.2, near + 1.2, ROD_BOTTOM - 0.2, ROD_TOP + 0.3, -ROD_HALF - 0.4, ROD_HALF + 0.4, TrackMesher.Texture.STEEL,
+                TrackMesher.Texture.STEEL, light);
     }
 
     // Where a rail's blade at one end (0 its from end, 1 its to end) has its heel: how many points from that end it is

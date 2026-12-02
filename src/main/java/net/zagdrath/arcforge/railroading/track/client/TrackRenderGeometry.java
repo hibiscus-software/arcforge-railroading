@@ -630,13 +630,20 @@ public final class TrackRenderGeometry {
                 starts.add(fromStart[t][k]);
             }
             toes.add(new TurnoutMesher.Toe(indices, starts, turnouts.get(t).setIndex(), standPoint(turnouts.get(t))));
+            // A timber in the same row as one already laid (two lines side by side) becomes one long timber under both.
             for (TurnoutMesher.Timber timber : turnout(turnouts.get(t)).timbers()) {
-                boolean seen = false;
-                for (TurnoutMesher.Timber other : timbers) {
+                boolean merged = false;
+                for (int k = 0; k < timbers.size() && !merged; k++) {
+                    TurnoutMesher.Timber other = timbers.get(k);
                     Vec3d d = timber.at().subtract(other.at());
-                    seen |= Math.abs(d.dot(other.dir())) < 0.05 && Math.abs(timber.dir().dot(other.dir())) > 0.999;
+                    if (Math.abs(d.dot(other.dir())) < 0.05 && Math.abs(timber.dir().dot(other.dir())) > 0.999) {
+                        double apart = d.horizontalLength();
+                        timbers.set(k, new TurnoutMesher.Timber(other.at().lerp(timber.at(), 0.5), other.dir(),
+                                Math.max(other.reach(), timber.reach()) + apart / 2));
+                        merged = true;
+                    }
                 }
-                if (!seen) {
+                if (!merged) {
                     timbers.add(timber);
                 }
             }
