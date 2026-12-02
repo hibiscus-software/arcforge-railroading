@@ -1,0 +1,157 @@
+/*
+ * Copyright (c) 2026 Zagdrath
+ * SPDX-License-Identifier: MIT
+ */
+
+package net.zagdrath.arcforge.railroading.stock;
+
+import java.util.List;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.StringRepresentable;
+import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
+
+// One kind of thing that runs on the rails (an EMD MP15DC, say), as data: a file in a data pack at
+// data/<namespace>/arcforge_railroading/stock/<name>.json, synced to clients. The server takes the wheels from it, to
+// stand the stock on the track; the client takes the model too.
+//
+// Its numbers are in the model's own units and axes, as Blockbench shows them: px, 16 to a block; x across the track
+// (0 on its centre line), y up (0 at the top of the rail head), z along it, the front at the -z end. The model is an
+// OBJ whose objects are named in dotted groups: those under a truck's group turn with the truck, those under an axle's
+// group roll with its wheels too, and the rest is the body.
+//
+// It stands on two trucks, front and rear. Each has a pivot on the body's centre line and one axle or more, front one
+// first; its first and last axles are the ones kept on the rails.
+public record StockDefinition(Kind kind, Identifier model, Identifier texture, Bounds bounds, double bodyWidth, double wheelRadius, Trucks trucks,
+        Couplers couplers) {
+    // Blocks per px.
+    public static final double PX = 1 / 16.0;
+
+    // The two kinds of stock: locomotives move themselves, rolling stock is pulled or pushed.
+    public enum Kind implements StringRepresentable {
+        LOCOMOTIVE("locomotive"),
+        ROLLING_STOCK("rolling_stock");
+
+        public static final Codec<Kind> CODEC = StringRepresentable.fromEnum(Kind::values);
+
+        private final String name;
+
+        Kind(String name) {
+            this.name = name;
+        }
+
+        @Override
+        public String getSerializedName() {
+            return name;
+        }
+    }
+
+    // A point as [x, y, z].
+    public static final Codec<Vec3d> VECTOR = Codec.DOUBLE.listOf(3, 3).xmap(l -> new Vec3d(l.get(0), l.get(1), l.get(2)),
+            v -> List.of(v.x(), v.y(), v.z()));
+
+    // The box around the whole model.
+    public record Bounds(Vec3d min, Vec3d max) {
+        static final Codec<Bounds> CODEC = RecordCodecBuilder.create(i -> i.group(
+                VECTOR.fieldOf("min").forGetter(Bounds::min),
+                VECTOR.fieldOf("max").forGetter(Bounds::max)
+        ).apply(i, Bounds::new));
+    }
+
+    // A wheelset: the model group that rolls, and where its axle is along the stock.
+    public record Axle(String group, double z) {
+        static final Codec<Axle> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.fieldOf("group").forGetter(Axle::group),
+                Codec.DOUBLE.fieldOf("z").forGetter(Axle::z)
+        ).apply(i, Axle::new));
+    }
+
+    // A truck: the model group that turns, where its pivot is along the stock, and its axles from the front.
+    public record Truck(String group, double pivot, List<Axle> axles) {
+        static final Codec<Truck> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.fieldOf("group").forGetter(Truck::group),
+                Codec.DOUBLE.fieldOf("pivot").forGetter(Truck::pivot),
+                Axle.CODEC.listOf(1, 16).fieldOf("axles").forGetter(Truck::axles)
+        ).apply(i, Truck::new));
+
+        // Its first and last axles and its pivot, in blocks ahead of the stock's middle.
+        public double lead() {
+            return ahead(axles.getFirst().z());
+        }
+
+        public double trail() {
+            return ahead(axles.getLast().z());
+        }
+
+        public double pivotAhead() {
+            return ahead(pivot);
+        }
+    }
+
+    public record Trucks(Truck front, Truck rear) {
+        static final Codec<Trucks> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Truck.CODEC.fieldOf("front").forGetter(Trucks::front),
+                Truck.CODEC.fieldOf("rear").forGetter(Trucks::rear)
+        ).apply(i, Trucks::new));
+    }
+
+    // Where the couplers' pulling faces are along the stock: the length of track it takes up.
+    public record Couplers(double front, double rear) {
+        static final Codec<Couplers> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.DOUBLE.fieldOf("front").forGetter(Couplers::front),
+                Codec.DOUBLE.fieldOf("rear").forGetter(Couplers::rear)
+        ).apply(i, Couplers::new));
+    }
+
+    public static final Codec<StockDefinition> CODEC = RecordCodecBuilder.<StockDefinition>create(i -> i.group(
+            Kind.CODEC.fieldOf("kind").forGetter(StockDefinition::kind),
+            Identifier.CODEC.fieldOf("model").forGetter(StockDefinition::model),
+            Identifier.CODEC.fieldOf("texture").forGetter(StockDefinition::texture),
+            Bounds.CODEC.fieldOf("bounds").forGetter(StockDefinition::bounds),
+            Codec.doubleRange(1, 1024).fieldOf("body_width").forGetter(StockDefinition::bodyWidth),
+            Codec.doubleRange(0.5, 256).fieldOf("wheel_radius").forGetter(StockDefinition::wheelRadius),
+            Trucks.CODEC.fieldOf("trucks").forGetter(StockDefinition::trucks),
+            Couplers.CODEC.fieldOf("couplers").forGetter(StockDefinition::couplers)
+    ).apply(i, StockDefinition::new)).validate(StockDefinition::check);
+
+    // z in the model, as blocks ahead of the stock's middle: the front is at -z.
+    public static double ahead(double z) {
+        return -z * PX;
+    }
+
+    // The stock has to be the right way round for the track fitting: front first, and the trucks clear of each other.
+    private static DataResult<StockDefinition> check(StockDefinition definition) {
+        Truck front = definition.trucks.front, rear = definition.trucks.rear;
+        for (Truck truck : new Truck[] {front, rear}) {
+            for (int k = 1; k < truck.axles.size(); k++) {
+                if (truck.axles.get(k).z() <= truck.axles.get(k - 1).z()) {
+                    return DataResult.error(() -> "The axles of " + truck.group + " must go from the front (least z) to the rear");
+                }
+            }
+        }
+        if (front.axles.getLast().z() >= rear.axles.getFirst().z() || front.pivot >= rear.pivot) {
+            return DataResult.error(() -> "The front truck must be wholly ahead of the rear truck (at lesser z)");
+        }
+        if (definition.couplers.front >= definition.couplers.rear) {
+            return DataResult.error(() -> "The front coupler must be ahead of the rear coupler (at lesser z)");
+        }
+        Vec3d min = definition.bounds.min, max = definition.bounds.max;
+        if (min.x() >= max.x() || min.y() >= max.y() || min.z() >= max.z()) {
+            return DataResult.error(() -> "The bounds' min must be less than their max");
+        }
+        return DataResult.success(definition);
+    }
+
+    // How far its couplers' pulling faces are ahead of its middle and behind it (negative), in blocks.
+    public double frontAhead() {
+        return ahead(couplers.front);
+    }
+
+    public double rearAhead() {
+        return ahead(couplers.rear);
+    }
+}

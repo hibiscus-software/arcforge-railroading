@@ -1,0 +1,33 @@
+{
+  "kind": "locomotive",
+  "model": "arcforge_railroading:models/stock/mp15dc.obj",
+  "texture": "arcforge_railroading:textures/entity/stock/mp15dc.png",
+  "bounds": {
+    "min": [-41.5, -1, -154.8],
+    "max": [41.5, 98.8, 156.8]
+  },
+  "body_width": 65,
+  "wheel_radius": 10.625,
+  "trucks": {
+    "front": {
+      "group": "truck_front",
+      "pivot": -77,
+      "axles": [
+        {"group": "truck_front.wheelset_front", "z": -105.5},
+        {"group": "truck_front.wheelset_rear", "z": -48.5}
+      ]
+    },
+    "rear": {
+      "group": "truck_rear",
+      "pivot": 77,
+      "axles": [
+        {"group": "truck_rear.wheelset_front", "z": 48.5},
+        {"group": "truck_rear.wheelset_rear", "z": 105.5}
+      ]
+    }
+  },
+  "couplers": {
+    "front": -153,
+    "rear": 155
+  }
+}

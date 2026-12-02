@@ -222,6 +222,42 @@ public final class TrackGraph extends SavedData {
         return routes.isEmpty() ? null : routes.getFirst();
     }
 
+    // How far past the end of its track a position may be and still count as on it: rounding, not distance.
+    private static final double POSITION_SLACK = 1e-6;
+
+    // The position at the anchor of the track block at pos, facing dir, on the way a train goes on from there (route).
+    // Null when the graph has no track there.
+    public @Nullable TrackPosition positionAt(BlockPos pos, Dir8 dir) {
+        if (!knows(pos, TrackShape.of(dir))) {
+            return null;
+        }
+        Route route = route(pos, dir);
+        return route == null || route.path() instanceof StraightPath ? TrackPosition.straight(pos, dir, 0)
+                : TrackPosition.curve(pos, dir, route.far(), route.farDir(), 0);
+    }
+
+    // The track a position is on, as the route from its block: the straight edge along its line, or its curve. At the
+    // very end of a line that's a route of no length. Null when the track is gone, or stops short of the position.
+    public @Nullable Route locate(TrackPosition position) {
+        BlockPos pos = position.pos();
+        Dir8 dir = position.dir();
+        if (position.s() < -POSITION_SLACK) {
+            return null;
+        }
+        for (Route route : routes(pos, dir)) {
+            boolean straight = route.path() instanceof StraightPath;
+            boolean match = position.curve().map(curve -> !straight && route.far().equals(curve.to()) && route.farDir() == curve.toDir())
+                    .orElse(straight);
+            if (match) {
+                return position.s() <= route.path().length() + POSITION_SLACK ? route : null;
+            }
+        }
+        if (position.curve().isEmpty() && position.s() <= POSITION_SLACK && knows(pos, TrackShape.of(dir))) {
+            return new Route(new StraightPath(TrackNodes.anchor(pos), dir.unit(), 0), pos, dir.opposite());
+        }
+        return null;
+    }
+
     // Sets the switch at the node end at pos facing dir to the route reaching far by its end farDir. Says whether there
     // is such a route.
     public boolean setSwitch(BlockPos pos, Dir8 dir, BlockPos far, Dir8 farDir) {

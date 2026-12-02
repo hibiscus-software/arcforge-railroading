@@ -18,6 +18,8 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 public final class TrackNodes {
     // The bottom of the rails, on top of the ties, above the block's floor.
     public static final double RAIL_BOTTOM = 2 / 16.0;
+    // How tall the rails are: from their bottom, where the paths run, to the top of the head, where wheels stand.
+    public static final double RAIL_HEIGHT = 3 / 16.0;
 
     private TrackNodes() {}
 

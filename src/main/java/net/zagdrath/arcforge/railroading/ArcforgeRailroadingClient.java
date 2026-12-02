@@ -5,15 +5,20 @@
 
 package net.zagdrath.arcforge.railroading;
 
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.client.event.AddClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.common.NeoForge;
 import net.zagdrath.arcforge.railroading.registry.ModBlockEntityTypes;
+import net.zagdrath.arcforge.railroading.registry.ModEntityTypes;
+import net.zagdrath.arcforge.railroading.stock.client.StockModels;
+import net.zagdrath.arcforge.railroading.stock.client.StockRenderer;
 import net.zagdrath.arcforge.railroading.track.client.CurveBreaking;
 import net.zagdrath.arcforge.railroading.track.client.CurveTargeting;
 import net.zagdrath.arcforge.railroading.track.client.RailroadingKeys;
@@ -30,6 +35,7 @@ public class ArcforgeRailroadingClient {
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
         modEventBus.addListener(ArcforgeRailroadingClient::registerRenderers);
         modEventBus.addListener(RailroadingKeys::register);
+        modEventBus.addListener(ArcforgeRailroadingClient::addReloadListeners);
         NeoForge.EVENT_BUS.addListener(TrackGhost::onSubmitGeometry);
         NeoForge.EVENT_BUS.addListener(StandGhost::onSubmitGeometry);
         NeoForge.EVENT_BUS.addListener(TrackGhost::onClientTick);
@@ -43,5 +49,12 @@ public class ArcforgeRailroadingClient {
     private static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerBlockEntityRenderer(ModBlockEntityTypes.TRACK.get(), TrackBlockEntityRenderer::new);
         event.registerBlockEntityRenderer(ModBlockEntityTypes.SWITCH_STAND.get(), SwitchStandRenderer::new);
+        event.registerEntityRenderer(ModEntityTypes.LOCOMOTIVE.get(), StockRenderer::new);
+        event.registerEntityRenderer(ModEntityTypes.ROLLING_STOCK.get(), StockRenderer::new);
+    }
+
+    // Stock models are read from the resource packs as they're needed, so they're dropped when the packs reload.
+    private static void addReloadListeners(AddClientReloadListenersEvent event) {
+        event.addListener(ArcforgeRailroading.id("stock_models"), (ResourceManagerReloadListener) manager -> StockModels.clear());
     }
 }

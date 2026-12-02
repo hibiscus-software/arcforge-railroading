@@ -12,6 +12,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
+import net.zagdrath.arcforge.railroading.stock.StockItem;
 
 public final class ModCreativeTabs {
     public static final DeferredRegister<CreativeModeTab> CREATIVE_MODE_TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB,
@@ -24,6 +25,10 @@ public final class ModCreativeTabs {
                     .displayItems((parameters, output) -> {
                         output.accept(ModItems.TRACK.get());
                         output.accept(ModItems.SWITCH_STAND.get());
+                        // Every stock the data packs have, by name.
+                        parameters.holders().lookup(ModRegistries.STOCK).ifPresent(stock -> stock.listElementIds()
+                                .sorted((a, b) -> a.identifier().compareTo(b.identifier()))
+                                .forEach(key -> output.accept(StockItem.stack(key))));
                     })
                     .build());
 

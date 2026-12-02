@@ -1,9 +1,10 @@
 # Arcforge: Railroading
 
 An addon to [Arcforge](https://github.com/zagdrath/arcforge) for Minecraft 26.3 on NeoForge. It adds railway track that
-you lay in straight runs or as smooth curves, picked out with a live preview before you build.
+you lay in straight runs or as smooth curves, picked out with a live preview before you build, and the first of the
+stock to stand on it.
 
-Trains and signals aren't in yet; the track and its graph are built so they can follow it later.
+Stock doesn't move yet, and there are no signals: a locomotive can be put on the track and taken off again.
 
 **Requires:** Arcforge 2.6.0 or later, on NeoForge 26.3.
 
@@ -96,6 +97,98 @@ creative mode a click breaks it straight away. Middle-click picks Track.
 Track and its curves can be saved with structure blocks and placed elsewhere, mirrored or rotated: the curves turn with
 the blocks. A copy that leaves out one end of a curve drops that curve when it's placed.
 
+## Stock
+
+There are two kinds of stock: **locomotives**, which will move themselves, and **rolling stock**, which will be pulled
+or pushed. Both are carried as **Stock** items, one for each locomotive or wagon there is, found in the
+**Arcforge: Railroading** creative tab. There's no crafting recipe yet. The first is the **EMD MP15DC**, a diesel
+switcher, in Burlington Northern green.
+
+### Putting stock on the track
+
+Use the item on a track block. The stock stands with its middle over that block and its front the way you're looking
+along the track (at a crossing, along whichever line you're looking nearer to). Its trucks go on the rails either side
+of there, wherever the track leads: round curves, and through turnouts the way their switches are set. Each truck turns
+to follow the rails under its own wheels, and the body rides between the two, as the real thing does.
+
+It can't be placed when:
+
+| Reason | |
+|---|---|
+| The track ends before all its wheels are on it | An MP15DC needs about 7 blocks of track each side of its middle |
+| Other stock is in the way | On the same track, or one that crosses it; the next line over is fine |
+
+It can only be put down on track blocks, not partway along a curve, though it can reach onto one.
+
+### Taking it off
+
+Hit it a few times, as you would a minecart, and it drops as its item. In creative mode one hit removes it. Middle-click
+picks its item. It also comes off, as its item, when the track under any of its wheels is broken.
+
+You can't walk through stock or build inside it.
+
+### Adding stock
+
+Stock is data: a data pack says what it is, and a resource pack gives its model.
+
+A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
+
+```json
+{
+  "kind": "locomotive",
+  "model": "arcforge_railroading:models/stock/mp15dc.obj",
+  "texture": "arcforge_railroading:textures/entity/stock/mp15dc.png",
+  "bounds": {"min": [-41.5, -1, -154.8], "max": [41.5, 98.8, 156.8]},
+  "body_width": 65,
+  "wheel_radius": 10.625,
+  "trucks": {
+    "front": {
+      "group": "truck_front",
+      "pivot": -77,
+      "axles": [
+        {"group": "truck_front.wheelset_front", "z": -105.5},
+        {"group": "truck_front.wheelset_rear", "z": -48.5}
+      ]
+    },
+    "rear": {
+      "group": "truck_rear",
+      "pivot": 77,
+      "axles": [
+        {"group": "truck_rear.wheelset_front", "z": 48.5},
+        {"group": "truck_rear.wheelset_rear", "z": 105.5}
+      ]
+    }
+  },
+  "couplers": {"front": -153, "rear": 155}
+}
+```
+
+| Key | What it is |
+|---|---|
+| `kind` | `locomotive` or `rolling_stock` |
+| `model`, `texture` | The OBJ model and its texture, as full resource paths |
+| `bounds` | The box around the whole model |
+| `body_width` | How wide the body is, for the boxes you click and bump into |
+| `wheel_radius` | The wheels' radius at the tread |
+| `trucks` | The `front` and `rear` trucks: the model `group` that turns, where its `pivot` is along the stock, and its `axles` from the front, each with the `group` that rolls and its place along the stock |
+| `couplers` | Where the `front` and `rear` couplers' pulling faces are along the stock: the length of track it takes up |
+
+The numbers are in the model's own units and axes, as Blockbench shows them: px, 16 to a block; x across the track, 0 on
+its centre line; y up, 0 at the top of the rail head; z along the track, with the front at the -z end. Wheel treads
+stand on y 0, 15 to 19 px either side of the centre line, where the rail heads are.
+
+The model is an OBJ with one texture. Its objects are named in dotted groups: everything named under a truck's group
+(`truck_front.side_frame_l`) turns with that truck, everything under an axle's group
+(`truck_front.wheelset_front.wheel_l`) belongs to that wheelset, and the rest is the body. Faces must be convex and
+wound anticlockwise seen from outside; any normals in the file are ignored.
+
+The stock's name is `stock.<namespace>.<name>` in the language file. Its item's icon is a case for it in
+`assets/arcforge_railroading/items/stock.json`; without one it shows the MP15DC's. `java tools/StockIconGen.java <name>`
+draws an icon from one of the mod's own models.
+
+The MP15DC's Blockbench model is `blockbench/mp15dc.bbmodel`, with its coupler on its own, for other stock, in
+`blockbench/coupler.bbmodel`; `tools/mp15dc_model_gen.py` wrote both, and the OBJ and texture the mod loads.
+
 ## Config
 
 `config/arcforge_railroading-common.toml`, section `track`. Changes apply straight away.
@@ -124,6 +217,13 @@ straight runs between them and the curves. `routes(pos, dir)` lists the ways on 
 straight edge), each with the vertex it reaches; `route(pos, dir)` is the one its switch is set to (`setSwitch`), the
 first until it's set; `network(pos)` is every vertex joined to it. The graph follows every change to the track, and track
 from before it joins as its chunk loads.
+
+A `TrackPosition` is a place on the track, as a wheel has one: a track block, a direction along it, the curve it's on if
+it's on one, and how far along. `graph.positionAt(pos, dir)` is the position at a block, `graph.locate(position)` the
+track a position is on (null once that track is gone), and `TrackStretch.around(graph, position, behind, ahead)` the
+track either side of it as one line, through every vertex by the route a train would take, with `positionAt(d)`,
+`tangentAt(d)` and `at(d)` at any distance `d` along it. `StockPose.solve(stretch, definition)` stands a stock on a
+stretch, and `StockPlacement.plan` and `place` put one in the world.
 
 ## Building
 

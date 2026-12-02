@@ -1,0 +1,121 @@
+/*
+ * Copyright (c) 2026 Zagdrath
+ * SPDX-License-Identifier: MIT
+ */
+
+package net.zagdrath.arcforge.railroading.stock;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.jspecify.annotations.Nullable;
+
+import net.zagdrath.arcforge.railroading.track.TrackNodes;
+import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
+import net.zagdrath.arcforge.railroading.track.graph.TrackPosition;
+import net.zagdrath.arcforge.railroading.track.graph.TrackStretch;
+
+// How a piece of stock stands on the track: where its model's origin is (on the track's centre line, at the top of the
+// rails, midway along the stock), which way its body and each truck face, and where on the track each axle is, from
+// the front.
+//
+// It's fitted as the real thing sits: each truck's first and last axles are on the rails, so the truck lies along the
+// chord between them, turned to follow the curve; the body rides on the two truck pivots, so it lies along the chord
+// between those, cutting the inside of a curve. On a climb the chords tip with the track.
+public record StockPose(Vec3d origin, Vec3d forward, Vec3d frontForward, Vec3d rearForward, List<TrackPosition> axles) {
+    // How closely the stock's middle is brought to the place asked for, and its trucks to their spacing, in blocks.
+    private static final double TOLERANCE = 1e-7;
+
+    // A truck on the track: where its first and last axles are along the stretch, its pivot (at the bottom of the
+    // rails) and the way it faces.
+    private record Fit(double lead, double trail, Vec3d pivot, Vec3d forward) {}
+
+    // The stock standing with its middle at the stretch's own position, its front the way that faces. Null when the
+    // track doesn't reach under all its axles.
+    public static @Nullable StockPose solve(TrackStretch stretch, StockDefinition definition) {
+        StockDefinition.Truck front = definition.trucks().front(), rear = definition.trucks().rear();
+        Vec3d target = stretch.positionAt(0), along = stretch.tangentAt(0);
+        // On straight track the front truck's first axle is its own distance ahead; a curve shortens that a little, so
+        // the stock is slid along until its middle is where it was asked for.
+        double lead = front.lead();
+        for (int round = 0; round < 12; round++) {
+            Fit frontFit = fit(stretch, lead, front);
+            Fit rearFit = frontFit == null ? null : rearFit(stretch, frontFit, front, rear);
+            if (rearFit == null) {
+                return null;
+            }
+            Vec3d forward = frontFit.pivot().subtract(rearFit.pivot()).normalize();
+            Vec3d origin = frontFit.pivot().subtract(forward.scale(front.pivotAhead()));
+            double off = origin.subtract(target).dot(along);
+            if (Math.abs(off) < TOLERANCE) {
+                List<TrackPosition> axles = new ArrayList<>();
+                axles(stretch, frontFit, front, axles);
+                axles(stretch, rearFit, rear, axles);
+                return new StockPose(new Vec3d(origin.x(), origin.y() + TrackNodes.RAIL_HEIGHT, origin.z()), forward, frontFit.forward(),
+                        rearFit.forward(), List.copyOf(axles));
+            }
+            lead -= off;
+        }
+        return null;
+    }
+
+    // A truck with its first axle lead along the stretch: its last axle is where the track is their spacing away, as
+    // the crow flies. Null when the track doesn't reach.
+    private static @Nullable Fit fit(TrackStretch stretch, double lead, StockDefinition.Truck truck) {
+        if (lead > stretch.max() + TOLERANCE || lead < stretch.min() - TOLERANCE) {
+            return null;
+        }
+        Vec3d first = stretch.positionAt(lead);
+        double wheelbase = truck.lead() - truck.trail();
+        if (wheelbase < TOLERANCE) {
+            Vec3d forward = stretch.tangentAt(lead);
+            return new Fit(lead, lead, first.add(forward.scale(truck.pivotAhead() - truck.lead())), forward);
+        }
+        // A chord is never longer than the track it spans, nor (on track that can be built) shorter than half of it.
+        double near = lead - wheelbase, far = Math.max(lead - 2 * wheelbase, stretch.min());
+        if (near < stretch.min() - TOLERANCE || first.distanceTo(stretch.positionAt(far)) < wheelbase - TOLERANCE) {
+            return null;
+        }
+        for (int i = 0; i < 60 && near - far > 1e-10; i++) {
+            double mid = (near + far) / 2;
+            if (first.distanceTo(stretch.positionAt(mid)) < wheelbase) {
+                near = mid;
+            } else {
+                far = mid;
+            }
+        }
+        double trail = (near + far) / 2;
+        Vec3d forward = first.subtract(stretch.positionAt(trail)).normalize();
+        return new Fit(lead, trail, first.add(forward.scale(truck.pivotAhead() - truck.lead())), forward);
+    }
+
+    // The rear truck, behind a front truck already on the track: where its pivot is the body's length from the front
+    // one's. Null when the track doesn't reach.
+    private static @Nullable Fit rearFit(TrackStretch stretch, Fit frontFit, StockDefinition.Truck front, StockDefinition.Truck rear) {
+        double spacing = front.pivotAhead() - rear.pivotAhead();
+        // Its first axle is behind the front truck's last, and no further back than twice as far as on straight track.
+        double near = frontFit.trail(), far = frontFit.lead() - 2 * (front.lead() - rear.lead());
+        for (int i = 0; i < 60 && near - far > 1e-10; i++) {
+            double mid = (near + far) / 2;
+            Fit fit = fit(stretch, mid, rear);
+            // Off the end of the track is too far back.
+            if (fit != null && fit.pivot().distanceTo(frontFit.pivot()) < spacing) {
+                near = mid;
+            } else {
+                far = mid;
+            }
+        }
+        Fit fit = fit(stretch, near, rear);
+        return fit != null && Math.abs(fit.pivot().distanceTo(frontFit.pivot()) - spacing) < 1e-6 ? fit : null;
+    }
+
+    // Where a fitted truck's axles are on the track: the first and last where they were put, any between them spaced
+    // out evenly as they are on the truck.
+    private static void axles(TrackStretch stretch, Fit fit, StockDefinition.Truck truck, List<TrackPosition> axles) {
+        double wheelbase = truck.lead() - truck.trail();
+        for (StockDefinition.Axle axle : truck.axles()) {
+            double share = wheelbase < TOLERANCE ? 0 : (truck.lead() - StockDefinition.ahead(axle.z())) / wheelbase;
+            axles.add(stretch.at(fit.lead() + (fit.trail() - fit.lead()) * share));
+        }
+    }
+}

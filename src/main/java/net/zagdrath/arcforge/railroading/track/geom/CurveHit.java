@@ -44,6 +44,12 @@ public final class CurveHit {
         return Math.max(0, st[0] * maxDistance - Math.sqrt(radius * radius - distance * distance));
     }
 
+    // How close the segments p1-q1 and p2-q2 come to each other.
+    public static double segmentDistance(Vec3d p1, Vec3d q1, Vec3d p2, Vec3d q2) {
+        double[] st = closestParameters(p1, q1, p2, q2);
+        return p1.lerp(q1, st[0]).distanceTo(p2.lerp(q2, st[1]));
+    }
+
     // The parameters (0..1) of the closest points of segments p1-q1 and p2-q2 (Ericson, Real-Time Collision Detection).
     private static double[] closestParameters(Vec3d p1, Vec3d q1, Vec3d p2, Vec3d q2) {
         Vec3d d1 = q1.subtract(p1), d2 = q2.subtract(p2), r = p1.subtract(p2);
