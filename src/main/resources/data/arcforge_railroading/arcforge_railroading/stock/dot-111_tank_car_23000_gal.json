@@ -1,0 +1,34 @@
+{
+  "kind": "rolling_stock",
+  "model": "arcforge_railroading:models/stock/dot-111_tank_car_23000_gal.obj",
+  "texture": "arcforge_railroading:textures/entity/stock/dot-111_tank_car_23000_gal.png",
+  "bounds": {
+    "min": [-31.8, -1, -174.8],
+    "max": [31.8, 92.5, 174.8]
+  },
+  "body_width": 62,
+  "wheel_radius": 9.56,
+  "trucks": {
+    "front": {
+      "group": "truck_front",
+      "pivot": -127,
+      "axles": [
+        {"group": "truck_front.wheelset_front", "z": -145.6},
+        {"group": "truck_front.wheelset_rear", "z": -108.4}
+      ]
+    },
+    "rear": {
+      "group": "truck_rear",
+      "pivot": 127,
+      "axles": [
+        {"group": "truck_rear.wheelset_front", "z": 108.4},
+        {"group": "truck_rear.wheelset_rear", "z": 145.6}
+      ]
+    }
+  },
+  "couplers": {
+    "front": -173,
+    "rear": 173
+  },
+  "mass": 29500
+}

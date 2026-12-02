@@ -6,6 +6,7 @@
 package net.zagdrath.arcforge.railroading.stock.client;
 
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 import org.jspecify.annotations.Nullable;
 
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -24,16 +25,20 @@ import net.zagdrath.arcforge.railroading.stock.StockEntity;
 import net.zagdrath.arcforge.railroading.stock.StockFrame;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
-// Draws a piece of stock from its model (StockModel): the body the way the stock faces, and each truck, with its
-// wheelsets, turned about its pivot to the way it faces on the track. The entity's position is the model's origin.
+// Draws a piece of stock from its model (StockModel): the body the way the stock faces, each truck turned about its
+// pivot to the way it faces on the track, and each wheelset turned on its axle by how far the stock has rolled. The
+// entity's position is the model's origin, and the directions are the ones the entity has eased to (StockEntity).
 //
-// The whole model is sent each frame, lit by the light above the stock's middle.
+// The whole model is sent each frame, lit by the light above the stock's middle: its solid objects one-sided, the rest
+// two-sided.
 public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.State> {
     public static class State extends EntityRenderState {
         // Null when there's nothing to draw: the stock doesn't know what it is yet, or its model is missing.
         @Nullable StockModel model;
         @Nullable StockDefinition definition;
         Vec3d forward = new Vec3d(0, 0, -1), frontForward = forward, rearForward = forward;
+        // How far the wheels have turned, in radians about the model's x: rolling forward is negative.
+        float wheelTurn;
     }
 
     public StockRenderer(EntityRendererProvider.Context context) {
@@ -50,9 +55,11 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         super.extractRenderState(stock, state, partialTicks);
         state.definition = stock.definition();
         state.model = state.definition == null ? null : StockModels.get(state.definition);
-        state.forward = stock.forward();
-        state.frontForward = stock.frontForward();
-        state.rearForward = stock.rearForward();
+        state.forward = stock.drawnForward(0, partialTicks);
+        state.frontForward = stock.drawnForward(1, partialTicks);
+        state.rearForward = stock.drawnForward(2, partialTicks);
+        double radius = state.definition == null ? 1 : state.definition.wheelRadius() * StockDefinition.PX;
+        state.wheelTurn = (float) -(stock.drawnRoll(partialTicks) / radius % (2 * Math.PI));
     }
 
     @Override
@@ -60,40 +67,48 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         StockModel model = state.model;
         StockDefinition definition = state.definition;
         if (model != null && definition != null) {
-            // Not culled: a model's thin parts may be single faces, seen from both sides.
-            RenderType type = RenderTypes.entityCutout(definition.texture());
+            RenderType[] types = {RenderTypes.entityCutoutCull(definition.texture()), RenderTypes.entityCutout(definition.texture())};
             int light = state.lightCoords;
             StockFrame body = StockFrame.of(state.forward);
             poseStack.pushPose();
             poseStack.mulPose(matrix(body));
-            submit(collector, poseStack, type, model.body(), light);
+            submit(collector, poseStack, types, model.body(), light);
             poseStack.popPose();
-            submit(collector, poseStack, type, model.front(), body, definition.trucks().front(), state.frontForward, light);
-            submit(collector, poseStack, type, model.rear(), body, definition.trucks().rear(), state.rearForward, light);
+            submit(collector, poseStack, types, model.front(), body, definition, definition.trucks().front(), state.frontForward, state.wheelTurn, light);
+            submit(collector, poseStack, types, model.rear(), body, definition, definition.trucks().rear(), state.rearForward, state.wheelTurn, light);
         }
         super.submit(state, poseStack, collector, camera);
     }
 
-    // A truck: carried by the body at its pivot, down at the rails, and turned there to face its own way. Its wheelsets
-    // go with it (they'll roll once stock moves).
-    private static void submit(SubmitNodeCollector collector, PoseStack poseStack, RenderType type, StockModel.Truck truck, StockFrame body,
-            StockDefinition.Truck definition, Vec3d forward, int light) {
-        double pivot = definition.pivot() * StockDefinition.PX;
+    // A truck: carried by the body at its pivot, down at the rails, and turned there to face its own way. Each of its
+    // wheelsets is turned on its own axle.
+    private static void submit(SubmitNodeCollector collector, PoseStack poseStack, RenderType[] types, StockModel.Truck truck, StockFrame body,
+            StockDefinition definition, StockDefinition.Truck truckDefinition, Vec3d forward, float wheelTurn, int light) {
+        double pivot = truckDefinition.pivot() * StockDefinition.PX;
         Vec3d at = body.point(0, 0, pivot);
         poseStack.pushPose();
         poseStack.translate(at.x(), at.y(), at.z());
         poseStack.mulPose(matrix(StockFrame.of(forward)));
         poseStack.translate(0, 0, -pivot);
-        submit(collector, poseStack, type, truck.frame(), light);
-        for (StockModel.Mesh axle : truck.axles()) {
-            submit(collector, poseStack, type, axle, light);
+        submit(collector, poseStack, types, truck.frame(), light);
+        Quaternionf turn = new Quaternionf().rotationX(wheelTurn);
+        float axleHeight = (float) (definition.wheelRadius() * StockDefinition.PX);
+        for (int i = 0; i < truck.axles().size(); i++) {
+            poseStack.pushPose();
+            poseStack.rotateAround(turn, 0, axleHeight, (float) (truckDefinition.axles().get(i).z() * StockDefinition.PX));
+            submit(collector, poseStack, types, truck.axles().get(i), light);
+            poseStack.popPose();
         }
         poseStack.popPose();
     }
 
-    private static void submit(SubmitNodeCollector collector, PoseStack poseStack, RenderType type, StockModel.Mesh mesh, int light) {
-        if (mesh.quads() > 0) {
-            collector.submitCustomGeometry(poseStack, type, (pose, buffer) -> emit(pose, buffer, mesh, light));
+    // A piece: its solid faces one-sided, its open ones two-sided.
+    private static void submit(SubmitNodeCollector collector, PoseStack poseStack, RenderType[] types, StockModel.Piece piece, int light) {
+        for (int i = 0; i < 2; i++) {
+            StockModel.Mesh mesh = piece.meshes().get(i);
+            if (mesh.quads() > 0) {
+                collector.submitCustomGeometry(poseStack, types[i], (pose, buffer) -> emit(pose, buffer, mesh, light));
+            }
         }
     }
 

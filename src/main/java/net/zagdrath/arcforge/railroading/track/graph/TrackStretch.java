@@ -19,18 +19,41 @@ import net.zagdrath.arcforge.railroading.track.geom.TrackPath;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // The track either side of a position, followed through the graph as one line: what a piece of stock stands on. Places
-// on it are measured in blocks from the position, forward (the way the position faces) positive. Each way it goes on
-// through every vertex by the route a train would take (TrackGraph.route, so as the switches are set) until it's long
-// enough or the track ends.
+// on it are measured in blocks from the position, forward (the way the position faces) positive.
+//
+// Ahead of the position it goes on through every vertex by the route a train would take (TrackGraph.route, so as the
+// switches are set), until it's long enough or the track ends. Behind it does the same, except that it can be given the
+// places a train's wheels already are (through): then it goes back by way of them, whatever the switches behind the
+// front wheel say now. A train that has taken a turnout stays on the route it took when the switch is thrown under it.
 public final class TrackStretch {
-    // The most edges followed each way: far more than any stock reaches over, and a stop for a graph gone wrong.
+    // The most edges followed each way: far more than any train reaches over, and a stop for a graph gone wrong.
     private static final int MAX_LEGS = 256;
+    // How many vertices past a junction a wheel is looked for, to tell which way back leads to it.
+    private static final int SEARCH_DEPTH = 6;
 
     // One edge of the stretch, followed forward: the route from the node end at pos facing dir, which starts at start
     // along the stretch.
     private record Piece(BlockPos pos, Dir8 dir, TrackGraph.Route route, double start) {
         double end() {
             return start + route.path().length();
+        }
+
+        // Whether a position facing forward is on this edge.
+        boolean has(TrackPosition position) {
+            if (position.dir() != dir) {
+                return false;
+            }
+            if (!(route.path() instanceof StraightPath)) {
+                return position.pos().equals(pos)
+                        && position.curve().map(curve -> curve.to().equals(route.far()) && curve.toDir() == route.farDir()).orElse(false);
+            }
+            if (position.curve().isPresent() || position.pos().getY() != pos.getY()) {
+                return false;
+            }
+            int dx = position.pos().getX() - pos.getX(), dz = position.pos().getZ() - pos.getZ();
+            int k = dir.stepX() != 0 ? dx / dir.stepX() : dz / dir.stepZ();
+            int steps = (int) Math.round(route.path().length() / dir.stepLength());
+            return k >= 0 && k <= steps && dx == k * dir.stepX() && dz == k * dir.stepZ();
         }
     }
 
@@ -43,6 +66,14 @@ public final class TrackStretch {
     // The stretch around a position: at least behind blocks back from it and ahead blocks on, less where the track ends
     // first. Null when the position isn't on track the graph has.
     public static @Nullable TrackStretch around(TrackGraph graph, TrackPosition at, double behind, double ahead) {
+        return through(graph, List.of(at), behind, ahead);
+    }
+
+    // The stretch through the places a train's wheels are, from the front one back, each facing forward: measured from
+    // the first, and going back by way of the others for as far as it goes (behind should take in the train's length).
+    // Null when the first isn't on track the graph has.
+    public static @Nullable TrackStretch through(TrackGraph graph, List<TrackPosition> positions, double behind, double ahead) {
+        TrackPosition at = positions.getFirst();
         TrackGraph.Route here = graph.locate(at);
         if (here == null) {
             return null;
@@ -62,17 +93,55 @@ public final class TrackStretch {
             pieces.add(last);
         }
         Piece head = first;
-        for (int legs = 0; head.start() > -behind && legs < MAX_LEGS; legs++) {
-            // The way back from the head's start, turned round to face forward.
-            TrackGraph.Route back = graph.route(head.pos(), head.dir().opposite());
-            if (back == null) {
+        // The first of the positions the stretch hasn't reached back to yet.
+        int next = 1;
+        for (int legs = 0; legs < MAX_LEGS; legs++) {
+            while (next < positions.size() && head.has(positions.get(next))) {
+                next++;
+            }
+            if (head.start() <= -behind) {
                 break;
             }
-            TrackGraph.Route forward = new TrackGraph.Route(reversed(back.path()), head.pos(), head.dir().opposite());
-            head = new Piece(back.far(), back.farDir(), forward, head.start() - back.path().length());
+            // The way back from the head's start: towards the next wheel when there is one, as a train would go when
+            // there isn't.
+            BlockPos from = head.pos();
+            Dir8 back = head.dir().opposite();
+            TrackGraph.Route route = next < positions.size() ? toward(graph, from, back, positions.get(next), SEARCH_DEPTH) : null;
+            if (route == null) {
+                route = graph.route(from, back);
+            }
+            if (route == null) {
+                break;
+            }
+            head = facing(route, from, back, head.start() - route.path().length());
             pieces.addFirst(head);
         }
         return new TrackStretch(pieces);
+    }
+
+    // A route followed back from the node end (from, back), as the piece of the stretch it makes: turned round to face
+    // forward, ending where it began.
+    private static Piece facing(TrackGraph.Route route, BlockPos from, Dir8 back, double start) {
+        return new Piece(route.far(), route.farDir(), new TrackGraph.Route(reversed(route.path()), from, back), start);
+    }
+
+    // Of the ways back from the node end (from, back), the one a position is on, or that leads to it within depth more
+    // vertices. Null when none does.
+    private static TrackGraph.@Nullable Route toward(TrackGraph graph, BlockPos from, Dir8 back, TrackPosition position, int depth) {
+        List<TrackGraph.Route> routes = graph.routes(from, back);
+        for (TrackGraph.Route route : routes) {
+            if (facing(route, from, back, 0).has(position)) {
+                return route;
+            }
+        }
+        if (depth > 0) {
+            for (TrackGraph.Route route : routes) {
+                if (toward(graph, route.far(), route.farDir().opposite(), position, depth - 1) != null) {
+                    return route;
+                }
+            }
+        }
+        return null;
     }
 
     private static TrackPath reversed(TrackPath path) {

@@ -50,10 +50,15 @@
   "message.arcforge_railroading.track.stand.use": "This switch has a stand: throw it there",
   "item.arcforge_railroading.stock": "Stock",
   "stock.arcforge_railroading.mp15dc": "EMD MP15DC",
+  "stock.arcforge_railroading.dot-111_tank_car_23000_gal": "DOT-111 Tank Car (23,000 gal)",
   "entity.arcforge_railroading.locomotive": "Locomotive",
   "entity.arcforge_railroading.rolling_stock": "Rolling Stock",
   "message.arcforge_railroading.stock.unknown": "No data pack here has this stock",
   "message.arcforge_railroading.stock.not_track": "Stock goes on track",
   "message.arcforge_railroading.stock.no_room": "Not enough track here for all its wheels",
-  "message.arcforge_railroading.stock.occupied": "Other stock is in the way"
+  "message.arcforge_railroading.stock.occupied": "Other stock is in the way",
+  "message.arcforge_railroading.stock.controls": "Throttle %s  ·  %s  ·  Brake %s  ·  %s km/h",
+  "message.arcforge_railroading.stock.forward": "Forward",
+  "message.arcforge_railroading.stock.neutral": "Neutral",
+  "message.arcforge_railroading.stock.reverse": "Reverse"
 }

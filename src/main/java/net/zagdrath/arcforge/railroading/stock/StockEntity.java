@@ -5,8 +5,6 @@
 
 package net.zagdrath.arcforge.railroading.stock;
 
-import java.util.List;
-
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
 import org.jspecify.annotations.Nullable;
@@ -23,6 +21,8 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.InterpolationHandler;
+import net.minecraft.world.entity.LinearInterpolationHandler;
 import net.minecraft.world.entity.vehicle.VehicleEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -36,18 +36,22 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.entity.PartEntity;
 import net.zagdrath.arcforge.railroading.registry.ModItems;
 import net.zagdrath.arcforge.railroading.registry.ModRegistries;
+import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
-import net.zagdrath.arcforge.railroading.track.graph.TrackGraph;
-import net.zagdrath.arcforge.railroading.track.graph.TrackPosition;
+import net.zagdrath.arcforge.railroading.train.Trains;
+import net.zagdrath.arcforge.railroading.train.Vehicle;
 
-// Something standing on the rails: a locomotive (LocomotiveEntity) or a piece of rolling stock (RollingStockEntity).
-// Which one it is, down to its model and wheels, is its StockDefinition; the entity holds where it stands.
+// Something standing on the rails, as players see and touch it: a locomotive (LocomotiveEntity) or a piece of rolling
+// stock (RollingStockEntity). It's only the look of a Vehicle, which is the thing itself and lives in its dimension's
+// Trains: the Trains make an entity for a vehicle while its chunk is loaded, move it as the vehicle moves, and drop it
+// when the chunk goes. So it isn't saved, and one without a vehicle (from a world saved before there were trains)
+// removes itself. What's done to the entity is done to the vehicle: broken, the vehicle comes off the track.
 //
-// Its position is its model's origin: on the track's centre line at the top of the rails, midway along it. Its pose
-// (StockPose) is worked out on the server from the track under it and synced as three directions, the way its body and
-// each truck face. The entity's own yaw and pitch follow the body but aren't what it's drawn from: they reach clients
-// in steps of 1.4 degrees, which is a quarter of a block at the end of a locomotive. It also keeps where each axle is on
-// the track, and when that track is gone it comes off as its item.
+// Its position is its model's origin: on the track's centre line at the top of the rails, midway along it. How it
+// stands is synced as three directions, the way its body and each truck face. The entity's own yaw and pitch follow the
+// body but aren't what it's drawn from: they reach clients in steps of 1.4 degrees, which is a quarter of a block at the
+// end of a locomotive. A client eases its position and those directions towards the server's over the same few ticks,
+// and turns the wheels by how far it has seen the stock roll.
 //
 // A long thing on a diagonal doesn't fit in one upright box, so it's clicked, hit and bumped into by its parts
 // (StockPart), a row of boxes along the body. Its own box is the one around all of it, for drawing and for finding it.
@@ -55,10 +59,8 @@ public abstract class StockEntity extends VehicleEntity {
     // The boxes along the body. Their ids follow the entity's own, which is how the client knows them (as the ender
     // dragon's do), so every stock has the same number whatever its length.
     public static final int PARTS = 8;
-    // How often the track under it is checked, in ticks, and how many checks in a row have to find it gone: track the
-    // graph hasn't caught up with (it joins a tick after its chunk loads) is only missing once.
-    private static final int TRACK_CHECK_INTERVAL = 20;
-    private static final int TRACK_CHECKS = 2;
+    // How many ticks a client takes to catch up with where the server says it is.
+    private static final int EASE_TICKS = 3;
 
     private static final EntityDataAccessor<String> DATA_STOCK = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<Vector3fc> DATA_FORWARD = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.VECTOR3);
@@ -66,16 +68,22 @@ public abstract class StockEntity extends VehicleEntity {
             EntityDataSerializers.VECTOR3);
     private static final EntityDataAccessor<Vector3fc> DATA_REAR_FORWARD = SynchedEntityData.defineId(StockEntity.class,
             EntityDataSerializers.VECTOR3);
-    // Until it's placed it faces north, as its model does.
+    // Until it's told how it stands it faces north, as its model does.
     private static final Vector3fc NORTH = new Vector3f(0, 0, -1);
 
     private final StockPart[] parts = new StockPart[PARTS];
-    // Where each axle is on the track, from the front. Server side.
-    private List<TrackPosition> axles = List.of();
+    // Server side: the vehicle this shows, and the pose of it last shown.
+    private @Nullable Vehicle vehicle;
+    private @Nullable StockPose shown;
     // The definition DATA_STOCK names, looked up when first asked for.
     private @Nullable StockDefinition definition;
     private boolean definitionLooked;
-    private int trackChecksFailed;
+    // Client side: the directions as drawn this tick and last (the body's, the front truck's, the rear's), how many
+    // ticks they have left to reach the synced ones (less than none before its first tick), and how far the stock has
+    // been seen to roll, in blocks.
+    private final Vec3d[] drawn = {vector(NORTH), vector(NORTH), vector(NORTH)}, drawnBefore = drawn.clone();
+    private int easing = -1;
+    private double rolled, rolledBefore;
 
     protected StockEntity(EntityType<? extends StockEntity> type, Level level) {
         super(type, level);
@@ -94,19 +102,33 @@ public abstract class StockEntity extends VehicleEntity {
         entityData.define(DATA_REAR_FORWARD, NORTH);
     }
 
-    // What it is and how it stands.
+    // What it shows.
 
-    // Makes this the stock named by key, standing as pose says. Server side, before it's added to the level.
-    public void place(ResourceKey<StockDefinition> key, StockPose pose) {
-        entityData.set(DATA_STOCK, key.identifier().toString());
+    // Makes this the look of a vehicle, standing as it does. Server side, before it's added to the level.
+    public void bind(Vehicle vehicle) {
+        this.vehicle = vehicle;
+        entityData.set(DATA_STOCK, vehicle.stock().identifier().toString());
         forgetDefinition();
-        axles = pose.axles();
+        show(vehicle.pose());
+        setOldPosAndRot();
+    }
+
+    // Stands it as pose says.
+    public void show(StockPose pose) {
+        if (pose == shown) {
+            return;
+        }
+        shown = pose;
         entityData.set(DATA_FORWARD, vector(pose.forward()));
         entityData.set(DATA_FRONT_FORWARD, vector(pose.frontForward()));
         entityData.set(DATA_REAR_FORWARD, vector(pose.rearForward()));
         setRot(yaw(pose.forward()), pitch(pose.forward()));
         setPos(pose.origin().x(), pose.origin().y(), pose.origin().z());
-        setOldPosAndRot();
+    }
+
+    // The vehicle it shows, on the server while it's that vehicle's entity; otherwise null.
+    public @Nullable Vehicle vehicle() {
+        return vehicle != null && vehicle.entity() == this ? vehicle : null;
     }
 
     // Which stock this is, or null when it hasn't been told yet (a client just hearing of it).
@@ -130,7 +152,7 @@ public abstract class StockEntity extends VehicleEntity {
         definitionLooked = false;
     }
 
-    // The way the body faces (its front), and each truck.
+    // The way the body faces (its front), and each truck, as the server has them.
     public Vec3d forward() {
         return vector(entityData.get(DATA_FORWARD));
     }
@@ -143,9 +165,24 @@ public abstract class StockEntity extends VehicleEntity {
         return vector(entityData.get(DATA_REAR_FORWARD));
     }
 
-    // Where each axle is on the track, from the front. Only the server knows.
-    public List<TrackPosition> axles() {
-        return axles;
+    // The same as a client draws them part way through a tick (0 the body, 1 the front truck, 2 the rear), and how far
+    // its wheels have rolled, in blocks, forward positive.
+    public Vec3d drawnForward(int which, float partialTicks) {
+        return drawnBefore[which].lerp(drawn[which], partialTicks).normalize();
+    }
+
+    public double drawnRoll(float partialTicks) {
+        return Mth.lerp(partialTicks, rolledBefore, rolled);
+    }
+
+    // The frame its body stands in: on a client as drawn now, on the server as it is.
+    protected StockFrame frame() {
+        return StockFrame.of(level().isClientSide() && easing >= 0 ? drawn[0] : forward());
+    }
+
+    // Where a point of the body's model (in px) is in the world now.
+    protected Vec3 bodyPoint(Vec3d point) {
+        return position().add(TrackNodes.toVec3(frame().point(point.x() * StockDefinition.PX, point.y() * StockDefinition.PX, point.z() * StockDefinition.PX)));
     }
 
     // The stock as an item, to give back or to pick; empty when it doesn't know what it is.
@@ -182,6 +219,9 @@ public abstract class StockEntity extends VehicleEntity {
         if (DATA_STOCK.equals(accessor) || DATA_FORWARD.equals(accessor)) {
             // The box and the parts are worked out again where it stands.
             reapplyPosition();
+        }
+        if (easing >= 0 && (DATA_FORWARD.equals(accessor) || DATA_FRONT_FORWARD.equals(accessor) || DATA_REAR_FORWARD.equals(accessor))) {
+            easing = EASE_TICKS;
         }
     }
 
@@ -257,7 +297,12 @@ public abstract class StockEntity extends VehicleEntity {
         }
     }
 
-    // Standing there.
+    // Moving: the server puts it where its vehicle is; a client eases there.
+
+    @Override
+    protected InterpolationHandler createInterpolationHandler() {
+        return LinearInterpolationHandler.create(this, EASE_TICKS);
+    }
 
     @Override
     public void tick() {
@@ -268,23 +313,41 @@ public abstract class StockEntity extends VehicleEntity {
         if (getDamage() > 0) {
             setDamage(getDamage() - 1);
         }
-        if (level() instanceof ServerLevel level && (tickCount + getId()) % TRACK_CHECK_INTERVAL == 0) {
-            checkTrack(level);
+        if (level().isClientSide()) {
+            ease();
+        } else if (vehicle() == null) {
+            // Not a vehicle's entity (any more): one loaded from a world saved before there were trains, or a stray.
+            discard();
         }
     }
 
-    // With the track gone from under an axle, it comes off as its item: at the second check in a row that finds it
-    // gone. Stock whose definition is missing is left as it is, for the data pack to come back. Run every
-    // TRACK_CHECK_INTERVAL ticks; public for tests.
-    public void checkTrack(ServerLevel level) {
-        if (definition() == null || axles.isEmpty()) {
-            return;
+    // A client's tick: the directions it draws move towards the synced ones as its position moves towards the server's,
+    // and its wheels roll by how far it went along the way it faces.
+    private void ease() {
+        Vec3d[] synced = {forward(), frontForward(), rearForward()};
+        for (int i = 0; i < drawn.length; i++) {
+            drawnBefore[i] = drawn[i];
+            drawn[i] = easing <= 1 ? synced[i] : drawn[i].lerp(synced[i], 1.0 / easing).normalize();
         }
-        TrackGraph graph = TrackGraph.get(level);
-        if (axles.stream().allMatch(axle -> graph.locate(axle) != null)) {
-            trackChecksFailed = 0;
-        } else if (++trackChecksFailed >= TRACK_CHECKS) {
-            destroy(level, damageSources().generic());
+        if (easing < 0) {
+            // Its first tick: it starts as it stands.
+            System.arraycopy(drawn, 0, drawnBefore, 0, drawn.length);
+        }
+        easing = Math.max(0, easing - 1);
+        rolledBefore = rolled;
+        rolled += (getX() - xo) * drawn[0].x() + (getY() - yo) * drawn[0].y() + (getZ() - zo) * drawn[0].z();
+    }
+
+    // Taking it off the track.
+
+    // However it's destroyed (hit, killed by a command), its vehicle comes off the track with it; unloaded with its
+    // chunk, the vehicle stays.
+    @Override
+    public void remove(RemovalReason reason) {
+        Vehicle bound = vehicle();
+        super.remove(reason);
+        if (bound != null && reason.shouldDestroy() && level() instanceof ServerLevel level) {
+            Trains.get(level).remove(bound);
         }
     }
 
@@ -332,26 +395,15 @@ public abstract class StockEntity extends VehicleEntity {
         return getPosition(partialTicks).add(0, 2, 0);
     }
 
-    // Saved with where its axles are, and the way it stands so it needn't be fitted to the track again.
-
+    // The trains are saved, not their entities.
     @Override
-    protected void addAdditionalSaveData(ValueOutput output) {
-        output.putString("stock", entityData.get(DATA_STOCK));
-        output.store("axles", TrackPosition.CODEC.listOf(), axles);
-        output.store("forward", StockDefinition.VECTOR, forward());
-        output.store("front_forward", StockDefinition.VECTOR, frontForward());
-        output.store("rear_forward", StockDefinition.VECTOR, rearForward());
+    public boolean shouldBeSaved() {
+        return false;
     }
 
     @Override
-    protected void readAdditionalSaveData(ValueInput input) {
-        entityData.set(DATA_STOCK, input.getStringOr("stock", ""));
-        forgetDefinition();
-        axles = input.read("axles", TrackPosition.CODEC.listOf()).orElse(List.of());
-        Vec3d north = vector(NORTH);
-        entityData.set(DATA_FORWARD, vector(input.read("forward", StockDefinition.VECTOR).orElse(north)));
-        entityData.set(DATA_FRONT_FORWARD, vector(input.read("front_forward", StockDefinition.VECTOR).orElse(north)));
-        entityData.set(DATA_REAR_FORWARD, vector(input.read("rear_forward", StockDefinition.VECTOR).orElse(north)));
-        reapplyPosition();
-    }
+    protected void addAdditionalSaveData(ValueOutput output) {}
+
+    @Override
+    protected void readAdditionalSaveData(ValueInput input) {}
 }

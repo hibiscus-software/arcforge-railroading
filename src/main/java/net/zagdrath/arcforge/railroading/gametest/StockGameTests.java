@@ -19,22 +19,21 @@ import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.storage.TagValueInput;
-import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -42,14 +41,15 @@ import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.entity.PartEntity;
 import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
 import net.zagdrath.arcforge.railroading.registry.ModBlocks;
-import net.zagdrath.arcforge.railroading.registry.ModEntityTypes;
 import net.zagdrath.arcforge.railroading.registry.ModRegistries;
 import net.zagdrath.arcforge.railroading.stock.LocomotiveEntity;
+import net.zagdrath.arcforge.railroading.stock.RollingStockEntity;
 import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 import net.zagdrath.arcforge.railroading.stock.StockEntity;
 import net.zagdrath.arcforge.railroading.stock.StockFrame;
 import net.zagdrath.arcforge.railroading.stock.StockItem;
 import net.zagdrath.arcforge.railroading.stock.StockPlacement;
+import net.zagdrath.arcforge.railroading.stock.StockPose;
 import net.zagdrath.arcforge.railroading.stock.client.StockModel;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
 import net.zagdrath.arcforge.railroading.track.TrackNodes;
@@ -60,76 +60,111 @@ import net.zagdrath.arcforge.railroading.track.graph.TrackGraph;
 import net.zagdrath.arcforge.railroading.track.graph.TrackGraphs;
 import net.zagdrath.arcforge.railroading.track.graph.TrackPosition;
 import net.zagdrath.arcforge.railroading.track.graph.TrackStretch;
+import net.zagdrath.arcforge.railroading.train.Train;
+import net.zagdrath.arcforge.railroading.train.Trains;
+import net.zagdrath.arcforge.railroading.train.Vehicle;
 
-// Stock: its definition and model, standing it on the track, and taking it off again. The stock is the EMD MP15DC.
+// Stock and trains: a stock's definition and model, standing it on the track, how it rolls and is driven, and taking it
+// off again. The stock is the EMD MP15DC, a locomotive, but for the tests of the DOT-111 tank car, the rolling stock.
 //
 // The line layout is an east-west run of track from (0, 2, 1) to (19, 2, 1), just longer than the locomotive, which
-// goes with its middle at (10, 2, 1). The curve layout is TrackPlacementGameTests' quarter turn, from (1, 2, 1) going
-// south to (9, 2, 9) going east, with its straight carried on east to (17, 2, 9).
+// goes with its middle at (10, 2, 1); the long line runs on to (22, 2, 1), for it to roll along. The curve layout is
+// TrackPlacementGameTests' quarter turn, from (1, 2, 1) going south to (9, 2, 9) going east, with its straight carried
+// on east to (17, 2, 9).
+//
+// Trains are ticked by hand here, their own train only, so a test doesn't depend on how many ticks it takes; and each
+// test takes its trains off the track again, as the test world keeps what's left on it.
 final class StockGameTests {
     private static final ResourceKey<StockDefinition> MP15DC = ModRegistries.stock(ArcforgeRailroading.id("mp15dc"));
+    private static final ResourceKey<StockDefinition> TANK_CAR = ModRegistries.stock(ArcforgeRailroading.id("dot-111_tank_car_23000_gal"));
     private static final BlockPos MIDDLE = new BlockPos(10, 2, 1);
     private static final Vec3d EAST = new Vec3d(1, 0, 0);
     // The MP15DC's axles and truck pivots, in blocks ahead of its middle, and how far apart each truck's axles are.
     private static final double[] AXLES = {105.5 / 16, 48.5 / 16, -48.5 / 16, -105.5 / 16};
     private static final double WHEELBASE = 57 / 16.0, PIVOT_SPACING = 154 / 16.0;
+    private static final Input NO_KEYS = new Input(false, false, false, false, false, false, false);
+    private static final Input FORWARD = new Input(true, false, false, false, false, false, false);
+    private static final Input BACK = new Input(false, true, false, false, false, false, false);
+    private static final Input LEFT = new Input(false, false, true, false, false, false, false);
+    private static final Input RIGHT = new Input(false, false, false, true, false, false, false);
 
     private StockGameTests() {}
 
-    // The MP15DC is in the stock registry, and its model splits into the body, two trucks and four wheelsets, all inside
-    // the bounds the definition gives, with the wheels' flanges a pixel below the rail top.
+    // The MP15DC is in the stock registry, a locomotive with its engine and cab, and the tank car, rolling stock with
+    // neither. Each one's model splits into the body, two trucks and four wheelsets, all inside the bounds the definition
+    // gives, with the wheels' flanges a pixel below the rail top; most of it is solid objects.
     static void definition(GameTestHelper helper) {
-        StockDefinition definition = mp15dc(helper);
-        helper.assertValueEqual(definition.kind(), StockDefinition.Kind.LOCOMOTIVE, Component.literal("kind"));
+        StockDefinition locomotive = mp15dc(helper);
+        helper.assertValueEqual(locomotive.kind(), StockDefinition.Kind.LOCOMOTIVE, Component.literal("the MP15DC's kind"));
+        helper.assertTrue(locomotive.engine().isPresent() && locomotive.cab().isPresent(), Component.literal("an engine and a cab"));
+        checkModel(helper, locomotive);
+        StockDefinition tankCar = ModRegistries.stock(helper.getLevel().registryAccess(), TANK_CAR);
+        helper.assertTrue(tankCar != null && tankCar.kind() == StockDefinition.Kind.ROLLING_STOCK, Component.literal("the tank car is rolling stock"));
+        helper.assertTrue(tankCar.engine().isEmpty() && tankCar.cab().isEmpty(), Component.literal("with no engine or cab"));
+        checkModel(helper, tankCar);
+        helper.succeed();
+    }
+
+    private static void checkModel(GameTestHelper helper, StockDefinition definition) {
         StockModel model = model(helper, definition);
         helper.assertTrue(model.body().quads() > 1000, Component.literal("the body has most of the faces, got " + model.body().quads()));
-        List<StockModel.Mesh> meshes = new ArrayList<>(List.of(model.body()));
+        helper.assertTrue(model.body().solid().quads() > 2 * model.body().open().quads() && model.body().open().quads() > 0,
+                Component.literal("most of the body is solid, got " + model.body().solid().quads() + " solid and " + model.body().open().quads() + " open"));
+        List<StockModel.Piece> pieces = new ArrayList<>(List.of(model.body()));
         for (StockModel.Truck truck : new StockModel.Truck[] {model.front(), model.rear()}) {
             helper.assertTrue(truck.frame().quads() > 100, Component.literal("a truck's frame, got " + truck.frame().quads()));
             helper.assertValueEqual(truck.axles().size(), 2, Component.literal("axles to a truck"));
-            meshes.add(truck.frame());
-            for (StockModel.Mesh axle : truck.axles()) {
+            pieces.add(truck.frame());
+            for (StockModel.Piece axle : truck.axles()) {
                 helper.assertTrue(axle.quads() > 0, Component.literal("a wheelset has faces"));
                 helper.assertTrue(Math.abs(lowest(axle) + StockDefinition.PX) < 1e-4, Component.literal("flanges 1 px below the rail top, got " + lowest(axle)));
-                meshes.add(axle);
+                pieces.add(axle);
             }
         }
         Vec3d min = definition.bounds().min().scale(StockDefinition.PX), max = definition.bounds().max().scale(StockDefinition.PX);
         double[] lo = {min.x(), min.y(), min.z()}, hi = {max.x(), max.y(), max.z()};
-        for (StockModel.Mesh mesh : meshes) {
-            float[] v = mesh.vertices();
-            for (int i = 0; i < v.length; i += StockModel.STRIDE) {
-                for (int axis = 0; axis < 3; axis++) {
-                    helper.assertTrue(v[i + axis] >= lo[axis] - 1e-3 && v[i + axis] <= hi[axis] + 1e-3,
-                            Component.literal("the model is inside its bounds, got " + v[i + axis] + " on axis " + axis));
+        for (StockModel.Piece piece : pieces) {
+            for (StockModel.Mesh mesh : piece.meshes()) {
+                float[] v = mesh.vertices();
+                for (int i = 0; i < v.length; i += StockModel.STRIDE) {
+                    for (int axis = 0; axis < 3; axis++) {
+                        helper.assertTrue(v[i + axis] >= lo[axis] - 1e-3 && v[i + axis] <= hi[axis] + 1e-3,
+                                Component.literal("the model is inside its bounds, got " + v[i + axis] + " on axis " + axis));
+                    }
                 }
             }
         }
-        helper.succeed();
     }
 
     // On straight track it stands square: its origin at the top of the rails over the block, facing along the line, its
-    // axles their own distances ahead and behind, and its box and parts as long as it is.
+    // axles their own distances ahead and behind. Its entity is there to show it, with its box and parts as long as it
+    // is.
     static void placeStraight(GameTestHelper helper) {
         line(helper, 0, 19, 1);
         ServerLevel level = helper.getLevel();
-        StockEntity stock = place(helper, MIDDLE, new Vec3d(1, 0, 0.3));
-        helper.assertTrue(stock instanceof LocomotiveEntity, Component.literal("a locomotive, got " + stock));
+        Vehicle vehicle = place(helper, MIDDLE, new Vec3d(1, 0, 0.3));
+        StockPose pose = vehicle.pose();
         Vec3d anchor = TrackNodes.anchor(helper.absolutePos(MIDDLE));
-        Vec3d origin = TrackNodes.toVec3d(stock.position());
-        helper.assertTrue(origin.distanceTo(new Vec3d(anchor.x(), anchor.y() + TrackNodes.RAIL_HEIGHT, anchor.z())) < 1e-6,
-                Component.literal("stands on the rail top over the block, at " + origin));
-        for (Vec3d forward : new Vec3d[] {stock.forward(), stock.frontForward(), stock.rearForward()}) {
+        helper.assertTrue(pose.origin().distanceTo(new Vec3d(anchor.x(), anchor.y() + TrackNodes.RAIL_HEIGHT, anchor.z())) < 1e-6,
+                Component.literal("stands on the rail top over the block, at " + pose.origin()));
+        for (Vec3d forward : new Vec3d[] {pose.forward(), pose.frontForward(), pose.rearForward()}) {
             helper.assertTrue(forward.distanceTo(EAST) < 1e-6, Component.literal("faces east, got " + forward));
         }
-        List<Vec3d> axles = axlePoints(helper, stock);
+        List<Vec3d> axles = axlePoints(helper, vehicle);
         helper.assertValueEqual(axles.size(), 4, Component.literal("axles"));
         for (int i = 0; i < 4; i++) {
             helper.assertTrue(axles.get(i).distanceTo(anchor.add(EAST.scale(AXLES[i]))) < 1e-6, Component.literal("axle " + i + " at " + axles.get(i)));
         }
+        helper.assertTrue(vehicle.brake() == Vehicle.NOTCHES && vehicle.throttle() == 0 && vehicle.train().speed() == 0,
+                Component.literal("it stands with its brake on"));
+
+        StockEntity stock = entity(helper, vehicle);
+        helper.assertTrue(stock instanceof LocomotiveEntity, Component.literal("a locomotive, got " + stock));
+        helper.assertTrue(TrackNodes.toVec3d(stock.position()).distanceTo(pose.origin()) < 1e-9 && stock.forward().distanceTo(EAST) < 1e-6,
+                Component.literal("its entity stands as it does"));
         AABB box = stock.getBoundingBox();
         helper.assertTrue(Math.abs(box.getXsize() - 311.6 / 16) < 1e-4 && Math.abs(box.getZsize() - 83 / 16.0) < 1e-4
-                && Math.abs(box.minY - (origin.y() - StockDefinition.PX)) < 1e-4, Component.literal("its box is the model's, got " + box));
+                && Math.abs(box.minY - (pose.origin().y() - StockDefinition.PX)) < 1e-4, Component.literal("its box is the model's, got " + box));
         PartEntity<?>[] parts = stock.getParts();
         helper.assertValueEqual(parts.length, StockEntity.PARTS, Component.literal("parts"));
         for (int i = 0; i < parts.length; i++) {
@@ -138,29 +173,30 @@ final class StockGameTests {
         }
         helper.assertTrue(Math.abs(parts[0].getBoundingBox().maxX - box.maxX) < 1e-4 && Math.abs(parts[parts.length - 1].getBoundingBox().minX - box.minX) < 1e-4,
                 Component.literal("the parts run from end to end"));
-        helper.succeed();
+        done(helper, vehicle);
     }
 
     // With its rear truck on a curve, every axle is still on the track, each truck lies along the chord between its
     // axles, and the body along the chord between the truck pivots, cutting the curve's inside.
     static void placeCurve(GameTestHelper helper) {
         curve(helper);
-        StockEntity stock = place(helper, TrackPlacementGameTests.CURVE_END, EAST);
-        List<Vec3d> axles = axlePoints(helper, stock);
-        helper.assertTrue(stock.frontForward().distanceTo(EAST) < 1e-6, Component.literal("the front truck is on the straight, facing " + stock.frontForward()));
-        helper.assertTrue(stock.rearForward().dot(EAST) < 0.99 && stock.rearForward().z() > 0,
-                Component.literal("the rear truck is turned to the curve it's coming round, facing " + stock.rearForward()));
+        Vehicle vehicle = place(helper, TrackPlacementGameTests.CURVE_END, EAST);
+        StockPose pose = vehicle.pose();
+        List<Vec3d> axles = axlePoints(helper, vehicle);
+        helper.assertTrue(pose.frontForward().distanceTo(EAST) < 1e-6, Component.literal("the front truck is on the straight, facing " + pose.frontForward()));
+        helper.assertTrue(pose.rearForward().dot(EAST) < 0.99 && pose.rearForward().z() > 0,
+                Component.literal("the rear truck is turned to the curve it's coming round, facing " + pose.rearForward()));
         for (int truck = 0; truck < 2; truck++) {
             Vec3d first = axles.get(truck * 2), last = axles.get(truck * 2 + 1);
             helper.assertTrue(Math.abs(first.distanceTo(last) - WHEELBASE) < 1e-6, Component.literal("truck " + truck + "'s axles are " + first.distanceTo(last) + " apart"));
-            Vec3d facing = truck == 0 ? stock.frontForward() : stock.rearForward();
+            Vec3d facing = truck == 0 ? pose.frontForward() : pose.rearForward();
             helper.assertTrue(first.subtract(last).normalize().distanceTo(facing) < 1e-6, Component.literal("truck " + truck + " lies along its axles"));
         }
         Vec3d frontPivot = axles.get(0).lerp(axles.get(1), 0.5), rearPivot = axles.get(2).lerp(axles.get(3), 0.5);
         helper.assertTrue(Math.abs(frontPivot.distanceTo(rearPivot) - PIVOT_SPACING) < 1e-6, Component.literal("pivots " + frontPivot.distanceTo(rearPivot) + " apart"));
-        helper.assertTrue(frontPivot.subtract(rearPivot).normalize().distanceTo(stock.forward()) < 1e-6, Component.literal("the body lies along its pivots"));
+        helper.assertTrue(frontPivot.subtract(rearPivot).normalize().distanceTo(pose.forward()) < 1e-6, Component.literal("the body lies along its pivots"));
         Vec3d middle = frontPivot.lerp(rearPivot, 0.5);
-        Vec3d origin = TrackNodes.toVec3d(stock.position());
+        Vec3d origin = pose.origin();
         helper.assertTrue(origin.distanceTo(new Vec3d(middle.x(), middle.y() + TrackNodes.RAIL_HEIGHT, middle.z())) < 1e-6,
                 Component.literal("its origin is midway between the pivots, at " + origin));
         // The curve comes from the north, so its inside is to the north of the track at the node.
@@ -168,91 +204,10 @@ final class StockGameTests {
         helper.assertTrue(Math.abs(origin.x() - anchor.x()) < 1e-5 && origin.z() < anchor.z() - 0.01 && origin.z() > anchor.z() - 1,
                 Component.literal("its middle is over the node, inside the curve, at " + origin + " by " + anchor));
 
-        // Drawn as the renderer stands it, each wheelset is over its place on the track with its flanges a pixel below
-        // the rail top.
-        StockDefinition definition = mp15dc(helper);
-        StockModel model = model(helper, definition);
-        List<List<double[]>> pieces = posed(stock, definition, model);
-        for (int axle = 0; axle < 4; axle++) {
-            double x = 0, z = 0, lowest = Double.POSITIVE_INFINITY;
-            List<double[]> wheelset = pieces.get(3 + axle);
-            for (double[] vertex : wheelset) {
-                x += vertex[0] / wheelset.size();
-                z += vertex[2] / wheelset.size();
-                lowest = Math.min(lowest, vertex[1]);
-            }
-            Vec3d on = axles.get(axle);
-            helper.assertTrue(Math.abs(x - on.x()) < 1e-3 && Math.abs(z - on.z()) < 1e-3,
-                    Component.literal("wheelset " + axle + " is over its place on the track, at " + x + ", " + z + " for " + on));
-            helper.assertTrue(Math.abs(lowest - (on.y() + TrackNodes.RAIL_HEIGHT - StockDefinition.PX)) < 1e-3,
-                    Component.literal("wheelset " + axle + " stands on the rails, its lowest point at " + lowest));
-        }
-        dump(helper, "stock_curve", stock, pieces);
-        helper.succeed();
-    }
-
-    // The model's vertices where the renderer draws them in the world (each x, y, z, u, v), piece by piece: the body,
-    // the front and rear trucks' frames, then the wheelsets from the front. The body stands at the stock's position the
-    // way it faces; a truck is carried by the body at its pivot, down at the rails, and turned there its own way.
-    private static List<List<double[]>> posed(StockEntity stock, StockDefinition definition, StockModel model) {
-        Vec3d origin = TrackNodes.toVec3d(stock.position());
-        StockFrame body = StockFrame.of(stock.forward());
-        List<List<double[]>> pieces = new ArrayList<>();
-        pieces.add(posed(model.body(), origin, body, 0));
-        List<List<double[]>> wheelsets = new ArrayList<>();
-        for (boolean front : new boolean[] {true, false}) {
-            StockModel.Truck truck = front ? model.front() : model.rear();
-            double pivot = (front ? definition.trucks().front() : definition.trucks().rear()).pivot() * StockDefinition.PX;
-            Vec3d at = origin.add(body.point(0, 0, pivot));
-            StockFrame frame = StockFrame.of(front ? stock.frontForward() : stock.rearForward());
-            pieces.add(posed(truck.frame(), at, frame, pivot));
-            truck.axles().forEach(axle -> wheelsets.add(posed(axle, at, frame, pivot)));
-        }
-        pieces.addAll(wheelsets);
-        return pieces;
-    }
-
-    private static List<double[]> posed(StockModel.Mesh mesh, Vec3d at, StockFrame frame, double pivot) {
-        List<double[]> vertices = new ArrayList<>();
-        float[] v = mesh.vertices();
-        for (int i = 0; i < v.length; i += StockModel.STRIDE) {
-            Vec3d p = at.add(frame.point(v[i], v[i + 1], v[i + 2] - pivot));
-            vertices.add(new double[] {p.x(), p.y(), p.z(), v[i + 3], v[i + 4]});
-        }
-        return vertices;
-    }
-
-    // With a trackdump directory in the test server's folder, the stock as drawn is written there, to be rendered and
-    // looked at: its quads (four vertices a line, from the test's corner) and the rail tops under it (a point a line).
-    private static void dump(GameTestHelper helper, String name, StockEntity stock, List<List<double[]>> pieces) {
-        Path dir = Path.of("trackdump");
-        if (!Files.isDirectory(dir)) {
-            return;
-        }
-        BlockPos corner = helper.absolutePos(BlockPos.ZERO);
-        try (PrintWriter quads = new PrintWriter(Files.newBufferedWriter(dir.resolve(name + ".quads")));
-                PrintWriter rails = new PrintWriter(Files.newBufferedWriter(dir.resolve(name + ".rails")))) {
-            for (List<double[]> piece : pieces) {
-                for (int i = 0; i < piece.size(); i += 4) {
-                    StringBuilder line = new StringBuilder();
-                    for (double[] vertex : piece.subList(i, i + 4)) {
-                        line.append(vertex[0] - corner.getX()).append(' ').append(vertex[1] - corner.getY()).append(' ').append(vertex[2] - corner.getZ())
-                                .append(' ').append(vertex[3]).append(' ').append(vertex[4]).append(' ');
-                    }
-                    quads.println(line.toString().trim());
-                }
-            }
-            TrackStretch stretch = TrackStretch.around(TrackGraph.get(helper.getLevel()), stock.axles().getFirst(), 40, 40);
-            for (double d = stretch.min(); d <= stretch.max(); d += 0.125) {
-                Vec3d p = stretch.positionAt(d), t = stretch.tangentAt(d);
-                for (int side = -1; side <= 1; side += 2) {
-                    rails.println((p.x() - t.z() * side * 17 / 16.0 - corner.getX()) + " " + (p.y() + TrackNodes.RAIL_HEIGHT - corner.getY()) + " "
-                            + (p.z() + t.x() * side * 17 / 16.0 - corner.getZ()));
-                }
-            }
-        } catch (IOException e) {
-            throw new IllegalStateException(e);
-        }
+        List<List<double[]>> pieces = posed(pose, mp15dc(helper), model(helper, mp15dc(helper)));
+        onRails(helper, pieces, axles);
+        dump(helper, "stock_curve", vehicle, pieces);
+        done(helper, vehicle);
     }
 
     // The track either side of a position is one line through the graph: back round the curve to its dead end, and on
@@ -285,6 +240,39 @@ final class StockGameTests {
         helper.succeed();
     }
 
+    // Behind its front wheel a train's stretch goes back by way of its other wheels, not as the switch is set: with the
+    // straight carried on west of the curve's end, that end is a turnout whose switch is set for the curve, and a wheel
+    // on the straight west of it keeps the stretch on the straight.
+    static void stretchThroughSwitch(GameTestHelper helper) {
+        TrackConnection connection = curve(helper);
+        line(helper, 2, 8, 9);
+        TrackGraph graph = TrackGraph.get(helper.getLevel());
+        BlockPos node = helper.absolutePos(TrackPlacementGameTests.CURVE_END);
+        TrackPosition front = TrackPosition.straight(node.east(3), Dir8.EAST, 0);
+        TrackGraph.Route set = graph.route(node, Dir8.WEST);
+        helper.assertTrue(set != null && set.far().equals(helper.absolutePos(TrackPlacementGameTests.START)), Component.literal("the switch is set for the curve"));
+
+        TrackStretch bySwitch = TrackStretch.around(graph, front, 30, 0);
+        helper.assertTrue(bySwitch != null && Math.abs(bySwitch.min() + 3 + connection.length()) < 1e-9,
+                Component.literal("with no other wheels it goes back round the curve, got " + (bySwitch == null ? null : bySwitch.min())));
+
+        TrackPosition rear = TrackPosition.straight(node.west(4), Dir8.EAST, 0);
+        TrackStretch byWheels = TrackStretch.through(graph, List.of(front, rear), 30, 0);
+        helper.assertTrue(byWheels != null && Math.abs(byWheels.min() + 10) < 1e-9,
+                Component.literal("with a wheel on the straight it goes back along it to its end, got " + (byWheels == null ? null : byWheels.min())));
+        helper.assertTrue(byWheels.positionAt(-7).distanceTo(TrackNodes.anchor(node.west(4))) < 1e-6 && byWheels.tangentAt(-7).distanceTo(EAST) < 1e-6,
+                Component.literal("through where that wheel is"));
+        helper.assertValueEqual(byWheels.at(-7), rear, Component.literal("which is the same place on it"));
+
+        // A wheel on the curve keeps it on the curve whatever the switch says.
+        helper.assertTrue(graph.setSwitchTo(node, Dir8.WEST, null), Component.literal("the switch set straight"));
+        TrackPosition onCurve = bySwitch.at(-6);
+        TrackStretch round = TrackStretch.through(graph, List.of(front, onCurve), 30, 0);
+        helper.assertTrue(round != null && round.positionAt(-6).distanceTo(bySwitch.positionAt(-6)) < 1e-6,
+                Component.literal("with a wheel on the curve it goes back round the curve"));
+        helper.succeed();
+    }
+
     // It's refused where there's no track, where the track is too short for its wheels, and where stock already stands;
     // the next line over, 3 blocks away, is free.
     static void refused(GameTestHelper helper) {
@@ -297,18 +285,19 @@ final class StockGameTests {
         helper.assertValueEqual(reason(helper, new BlockPos(3, 2, 1)), StockPlacement.Reason.NO_ROOM, Component.literal("too near the end of the line"));
         StockPlacement.Plan unknown = StockPlacement.plan(level, ModRegistries.stock(ArcforgeRailroading.id("no_such_stock")), helper.absolutePos(MIDDLE), EAST);
         helper.assertValueEqual(unknown, new StockPlacement.Refused(StockPlacement.Reason.UNKNOWN), Component.literal("stock no data pack has"));
-        place(helper, MIDDLE, EAST);
+        Vehicle vehicle = place(helper, MIDDLE, EAST);
         helper.assertValueEqual(reason(helper, MIDDLE.east(2)), StockPlacement.Reason.OCCUPIED, Component.literal("where stock stands"));
         helper.assertTrue(StockPlacement.plan(level, MP15DC, helper.absolutePos(new BlockPos(10, 2, 4)), EAST) instanceof StockPlacement.Place,
                 Component.literal("the next line is free"));
-        helper.succeed();
+        done(helper, vehicle);
     }
 
     // The item stands the stock where it's used, facing the way the player looks, and is used up. Hit by a player in
-    // survival it drops as its item again; in creative it's just gone.
+    // survival it comes off the track and drops as its item again; in creative it's just gone.
     static void useAndBreak(GameTestHelper helper) {
         line(helper, 0, 19, 1);
         ServerLevel level = helper.getLevel();
+        Trains trains = Trains.get(level);
         for (GameType gameType : new GameType[] {GameType.SURVIVAL, GameType.CREATIVE}) {
             ServerPlayer player = FakePlayerFactory.getMinecraft(level);
             player.setGameMode(gameType);
@@ -326,11 +315,15 @@ final class StockGameTests {
             List<LocomotiveEntity> placed = level.getEntitiesOfClass(LocomotiveEntity.class, area(helper), StockEntity::isAlive);
             helper.assertValueEqual(placed.size(), 1, Component.literal("locomotives placed in " + gameType));
             StockEntity stock = placed.getFirst();
-            helper.assertTrue(stock.forward().distanceTo(EAST.scale(-1)) < 1e-6, Component.literal("faces west as the player does, got " + stock.forward()));
+            Vehicle vehicle = stock.vehicle();
+            helper.assertTrue(vehicle != null && trains.trains().contains(vehicle.train()), Component.literal("it shows a vehicle on the track"));
+            helper.assertTrue(vehicle.pose().forward().distanceTo(EAST.scale(-1)) < 1e-6,
+                    Component.literal("faces west as the player does, got " + vehicle.pose().forward()));
             helper.assertValueEqual(stack.isEmpty(), gameType == GameType.SURVIVAL, Component.literal("the item is used up in " + gameType));
 
             stock.getParts()[3].hurtServer(level, level.damageSources().playerAttack(player), 10);
             helper.assertTrue(stock.isRemoved(), Component.literal("broken in " + gameType));
+            helper.assertFalse(trains.trains().contains(vehicle.train()), Component.literal("its vehicle is off the track in " + gameType));
             helper.assertValueEqual(dropped(helper), gameType == GameType.SURVIVAL ? 1 : 0, Component.literal("items dropped in " + gameType));
             clearDropped(helper);
             player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
@@ -339,52 +332,216 @@ final class StockGameTests {
     }
 
     // With the track gone from under a wheel, it comes off as its item, at the second check that finds it gone: one
-    // check failing, then the track back, leaves it standing. (The checks are run by hand: entities only tick inside a
-    // test's own structure, which is smaller than the locomotive.)
+    // check failing, then the track back, leaves it standing.
     static void trackGone(GameTestHelper helper) {
         line(helper, 0, 19, 1);
         ServerLevel level = helper.getLevel();
-        StockEntity stock = place(helper, MIDDLE, EAST);
+        Trains trains = Trains.get(level);
+        Vehicle vehicle = place(helper, MIDDLE, EAST);
+        StockEntity stock = entity(helper, vehicle);
         BlockPos underWheel = MIDDLE.east(6);
         for (int round = 0; round < 3; round++) {
-            stock.checkTrack(level);
+            trains.checkTrack(level, vehicle);
         }
-        helper.assertTrue(stock.isAlive(), Component.literal("it stays while its track does"));
+        helper.assertTrue(trains.trains().contains(vehicle.train()), Component.literal("it stays while its track does"));
 
         helper.setBlock(underWheel, Blocks.AIR);
         TrackGraphs.flush(level);
-        stock.checkTrack(level);
-        helper.assertTrue(stock.isAlive(), Component.literal("one check finding the track gone isn't enough"));
+        trains.checkTrack(level, vehicle);
+        helper.assertTrue(trains.trains().contains(vehicle.train()), Component.literal("one check finding the track gone isn't enough"));
         line(helper, 16, 16, 1);
-        stock.checkTrack(level);
+        trains.checkTrack(level, vehicle);
         helper.setBlock(underWheel, Blocks.AIR);
         TrackGraphs.flush(level);
-        stock.checkTrack(level);
-        helper.assertTrue(stock.isAlive(), Component.literal("the track coming back starts the count again"));
-        stock.checkTrack(level);
-        helper.assertTrue(stock.isRemoved(), Component.literal("it comes off when the track under a wheel stays gone"));
+        trains.checkTrack(level, vehicle);
+        helper.assertTrue(trains.trains().contains(vehicle.train()), Component.literal("the track coming back starts the count again"));
+        trains.checkTrack(level, vehicle);
+        helper.assertFalse(trains.trains().contains(vehicle.train()), Component.literal("it comes off when the track under a wheel stays gone"));
+        helper.assertTrue(stock.isRemoved(), Component.literal("and its entity goes"));
         helper.assertValueEqual(dropped(helper), 1, Component.literal("items dropped"));
+        clearDropped(helper);
         helper.succeed();
     }
 
-    // It's saved with what it is, where its axles are and how it stands.
+    // The trains are saved with what each vehicle is, how it stands, its controls and the train's speed.
     static void saves(GameTestHelper helper) {
         curve(helper);
         ServerLevel level = helper.getLevel();
-        StockEntity stock = place(helper, TrackPlacementGameTests.CURVE_END, EAST);
-        TagValueOutput output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
-        stock.saveWithoutId(output);
-        CompoundTag tag = output.buildResult();
-        StockEntity copy = ModEntityTypes.LOCOMOTIVE.get().create(level, EntitySpawnReason.LOAD);
-        copy.load(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), tag));
-        helper.assertValueEqual(copy.stockKey(), MP15DC, Component.literal("what it is"));
-        helper.assertValueEqual(copy.axles(), stock.axles(), Component.literal("its axles"));
-        helper.assertTrue(copy.position().distanceTo(stock.position()) < 1e-9, Component.literal("where it is"));
-        helper.assertTrue(copy.forward().distanceTo(stock.forward()) < 1e-6 && copy.frontForward().distanceTo(stock.frontForward()) < 1e-6
-                && copy.rearForward().distanceTo(stock.rearForward()) < 1e-6, Component.literal("the way it and its trucks face"));
-        helper.assertTrue(same(copy.getBoundingBox(), stock.getBoundingBox()), Component.literal("its box, got " + copy.getBoundingBox()));
-        helper.assertTrue(same(copy.getParts()[0].getBoundingBox(), stock.getParts()[0].getBoundingBox()), Component.literal("its parts"));
+        Trains trains = Trains.get(level);
+        Vehicle vehicle = place(helper, TrackPlacementGameTests.CURVE_END, EAST);
+        vehicle.setControls(3, 1, 2);
+        vehicle.train().setSpeed(1.5);
+        Tag tag = Trains.CODEC.encodeStart(NbtOps.INSTANCE, trains).getOrThrow();
+        vehicle.train().setSpeed(0);
+        Trains loaded = Trains.CODEC.parse(NbtOps.INSTANCE, tag).getOrThrow();
+        Train train = loaded.trains().stream().filter(each -> each.id().equals(vehicle.train().id())).findFirst().orElse(null);
+        helper.assertTrue(train != null && train.vehicles().size() == 1, Component.literal("the train is saved"));
+        Vehicle copy = train.vehicles().getFirst();
+        helper.assertValueEqual(copy.id(), vehicle.id(), Component.literal("its vehicle"));
+        helper.assertValueEqual(copy.stock(), MP15DC, Component.literal("what it is"));
+        helper.assertValueEqual(copy.pose(), vehicle.pose(), Component.literal("how it stands"));
+        helper.assertTrue(copy.throttle() == 3 && copy.reverser() == 1 && copy.brake() == 2, Component.literal("its controls"));
+        helper.assertTrue(train.speed() == 1.5 && copy.train() == train, Component.literal("the train's speed"));
+        done(helper, vehicle);
+    }
+
+    // Under power it gathers speed and rolls along the track, its entity with it; at the end of the track it stops with
+    // its front wheels there; reversed, it runs back to the other end; and its brake stops it.
+    static void rolls(GameTestHelper helper) {
+        line(helper, 0, 22, 1);
+        ServerLevel level = helper.getLevel();
+        TrackGraph graph = TrackGraph.get(level);
+        Trains trains = Trains.get(level);
+        Vehicle vehicle = place(helper, new BlockPos(8, 2, 1), EAST);
+        Train train = vehicle.train();
+        double start = vehicle.pose().origin().x(), west = helper.absolutePos(BlockPos.ZERO).getX() + 0.5, east = west + 22;
+        helper.assertFalse(train.tick(level.registryAccess(), graph, trains), Component.literal("with its brake on, nothing happens"));
+
+        // Brake off, forward, full throttle: a second of it.
+        vehicle.setControls(Vehicle.NOTCHES, 1, 0);
+        for (int tick = 0; tick < 20; tick++) {
+            train.tick(level.registryAccess(), graph, trains);
+        }
+        double rolled = vehicle.pose().origin().x() - start;
+        helper.assertTrue(train.speed() > 2 && train.speed() < 2.6, Component.literal("after a second it's doing about 2.4 m/s, got " + train.speed()));
+        helper.assertTrue(rolled > 1 && rolled < 1.4, Component.literal("and has rolled about 1.2 blocks, got " + rolled));
+        helper.assertTrue(vehicle.pose().forward().distanceTo(EAST) < 1e-6, Component.literal("still facing east"));
+        List<Vec3d> axles = axlePoints(helper, vehicle);
+        for (int i = 0; i < 4; i++) {
+            helper.assertTrue(Math.abs(axles.get(i).x() - (vehicle.pose().origin().x() + AXLES[i])) < 1e-6, Component.literal("axle " + i + " rolled with it"));
+        }
+        trains.tick(level);
+        helper.assertTrue(TrackNodes.toVec3d(entity(helper, vehicle).position()).distanceTo(vehicle.pose().origin()) < 1e-9,
+                Component.literal("its entity is moved with it"));
+
+        // On to the end of the track.
+        run(helper, train, 200);
+        helper.assertTrue(Math.abs(axlePoints(helper, vehicle).getFirst().x() - east) < 1e-3,
+                Component.literal("it stops with its front axle at the end of the track, at " + axlePoints(helper, vehicle).getFirst().x() + " for " + east));
+
+        // Back to the other end.
+        vehicle.setControls(0, -1, 0);
+        vehicle.setControls(Vehicle.NOTCHES, -1, 0);
+        train.tick(level.registryAccess(), graph, trains);
+        helper.assertTrue(train.speed() < 0, Component.literal("reversed, it sets off backwards"));
+        run(helper, train, 400);
+        helper.assertTrue(Math.abs(axlePoints(helper, vehicle).getLast().x() - west) < 1e-3,
+                Component.literal("it stops with its rear axle at the other end, at " + axlePoints(helper, vehicle).getLast().x() + " for " + west));
+
+        // Rolling at 3 m/s with the throttle closed, the brake full on stops it in about 3.7 blocks.
+        vehicle.setControls(0, 0, Vehicle.NOTCHES);
+        train.setSpeed(3);
+        double from = vehicle.pose().origin().x();
+        run(helper, train, 100);
+        double braked = vehicle.pose().origin().x() - from;
+        helper.assertTrue(braked > 3.2 && braked < 4.2, Component.literal("it brakes to a stand in about 3.7 blocks, got " + braked));
+        done(helper, vehicle);
+    }
+
+    // A player gets into the cab by using the locomotive, and sits at its seat. Their keys work the controls: forward
+    // lets the brake off and then, with the reverser set, opens the throttle; back closes it and puts the brake on; left
+    // and right move the reverser, with the throttle closed.
+    static void drives(GameTestHelper helper) {
+        line(helper, 0, 19, 1);
+        ServerLevel level = helper.getLevel();
+        Vehicle vehicle = place(helper, MIDDLE, EAST);
+        LocomotiveEntity locomotive = (LocomotiveEntity) entity(helper, vehicle);
+        // The test's own mock player: NeoForge's fake player never rides anything.
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        helper.assertTrue(locomotive.getParts()[6].interact(player, InteractionHand.MAIN_HAND, Vec3.ZERO).consumesAction() && player.getVehicle() == locomotive,
+                Component.literal("using it gets the player in"));
+        // The seat is 24 px right of the middle, 62 up and 96 back: facing east, that's south, up and west.
+        Vec3d seat = vehicle.pose().origin().add(new Vec3d(-96 / 16.0, 62 / 16.0, 24 / 16.0));
+        helper.assertTrue(TrackNodes.toVec3d(locomotive.getPassengerRidingPosition(player)).distanceTo(seat) < 1e-6,
+                Component.literal("the seat is in the cab, at " + locomotive.getPassengerRidingPosition(player) + " for " + seat));
+
+        // Forward held: the brake comes off a notch every fourth tick, and with the reverser in neutral that's all.
+        for (int tick = 0; tick < 40; tick++) {
+            locomotive.drive(FORWARD);
+        }
+        helper.assertTrue(vehicle.brake() == 0 && vehicle.throttle() == 0, Component.literal("the brake is off, got " + vehicle.brake()));
+        locomotive.drive(NO_KEYS);
+        // Right: the reverser forward, a step a press however long it's held.
+        helper.assertTrue(locomotive.drive(RIGHT) && vehicle.reverser() == 1, Component.literal("the reverser goes forward"));
+        helper.assertFalse(locomotive.drive(RIGHT), Component.literal("held, it stays there"));
+        locomotive.drive(NO_KEYS);
+        for (int tick = 0; tick < 9; tick++) {
+            locomotive.drive(FORWARD);
+        }
+        helper.assertValueEqual(vehicle.throttle(), 3, Component.literal("the throttle after nine ticks of forward"));
+        locomotive.drive(NO_KEYS);
+        helper.assertFalse(locomotive.drive(LEFT), Component.literal("the reverser doesn't move with the throttle open"));
+        locomotive.drive(NO_KEYS);
+        for (int tick = 0; tick < 20; tick++) {
+            locomotive.drive(BACK);
+        }
+        helper.assertTrue(vehicle.throttle() == 0 && vehicle.brake() == 2, Component.literal("back closes the throttle, then puts the brake on, got "
+                + vehicle.throttle() + " and " + vehicle.brake()));
+        locomotive.drive(NO_KEYS);
+        locomotive.drive(LEFT);
+        locomotive.drive(NO_KEYS);
+        locomotive.drive(LEFT);
+        helper.assertValueEqual(vehicle.reverser(), -1, Component.literal("left twice puts the reverser in reverse"));
+        player.stopRiding();
+        done(helper, vehicle);
+    }
+
+    // The tank car stands on the track as rolling stock: nobody gets into it, it doesn't pull itself whatever its
+    // controls say, and given a shove with its brake off it rolls and is slowed by its own drag.
+    static void tankCar(GameTestHelper helper) {
+        line(helper, 0, 22, 1);
+        ServerLevel level = helper.getLevel();
+        TrackGraph graph = TrackGraph.get(level);
+        Trains trains = Trains.get(level);
+        Vehicle vehicle = place(helper, TANK_CAR, new BlockPos(11, 2, 1), EAST);
+        StockEntity stock = entity(helper, vehicle);
+        helper.assertTrue(stock instanceof RollingStockEntity, Component.literal("rolling stock, got " + stock));
+        List<Vec3d> axles = axlePoints(helper, vehicle);
+        helper.assertTrue(Math.abs(axles.getFirst().x() - axles.getLast().x() - 2 * 145.6 / 16) < 1e-6, Component.literal("its axles are where its trucks put them"));
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        helper.assertFalse(stock.getParts()[4].interact(player, InteractionHand.MAIN_HAND, Vec3.ZERO).consumesAction() || player.isPassenger(),
+                Component.literal("nobody gets into a tank car"));
+
+        Train train = vehicle.train();
+        vehicle.setControls(Vehicle.NOTCHES, 1, 0);
+        helper.assertFalse(train.tick(level.registryAccess(), graph, trains), Component.literal("it doesn't pull itself"));
+        train.setSpeed(1);
+        double from = vehicle.pose().origin().x();
+        for (int tick = 0; tick < 20; tick++) {
+            train.tick(level.registryAccess(), graph, trains);
+        }
+        double rolled = vehicle.pose().origin().x() - from;
+        helper.assertTrue(rolled > 0.95 && rolled < 1 && train.speed() > 0.95 && train.speed() < 1,
+                Component.literal("shoved, it rolls, slowing a little: " + rolled + " blocks, now at " + train.speed()));
+        done(helper, vehicle);
+    }
+
+    // Ticks a train until it stands, which it has to within the ticks given.
+    private static void run(GameTestHelper helper, Train train, int ticks) {
+        ServerLevel level = helper.getLevel();
+        TrackGraph graph = TrackGraph.get(level);
+        Trains trains = Trains.get(level);
+        for (int tick = 0; tick < ticks; tick++) {
+            train.tick(level.registryAccess(), graph, trains);
+            if (train.speed() == 0) {
+                return;
+            }
+        }
+        helper.fail(Component.literal("the train is still moving after " + ticks + " ticks, at " + train.speed()));
+    }
+
+    // Takes a test's vehicles off the track again, and passes it.
+    private static void done(GameTestHelper helper, Vehicle... vehicles) {
+        for (Vehicle vehicle : vehicles) {
+            Trains.get(helper.getLevel()).remove(vehicle);
+        }
         helper.succeed();
+    }
+
+    private static StockDefinition mp15dc(GameTestHelper helper) {
+        StockDefinition definition = ModRegistries.stock(helper.getLevel().registryAccess(), MP15DC);
+        helper.assertTrue(definition != null, Component.literal("the MP15DC is in the stock registry"));
+        return definition;
     }
 
     // A definition's model, read from the mod's own files as the client reads it from its resource packs.
@@ -396,12 +553,6 @@ final class StockGameTests {
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
-    }
-
-    private static StockDefinition mp15dc(GameTestHelper helper) {
-        StockDefinition definition = ModRegistries.stock(helper.getLevel().registryAccess(), MP15DC);
-        helper.assertTrue(definition != null, Component.literal("the MP15DC is in the stock registry"));
-        return definition;
     }
 
     // Lays an east-west line of track from x0 to x1 at z, on stone, and has the graph take it in.
@@ -423,8 +574,12 @@ final class StockGameTests {
     }
 
     // Stands an MP15DC with its middle at pos, which has to work.
-    private static StockEntity place(GameTestHelper helper, BlockPos pos, Vec3d facing) {
-        StockPlacement.Plan plan = StockPlacement.plan(helper.getLevel(), MP15DC, helper.absolutePos(pos), facing);
+    private static Vehicle place(GameTestHelper helper, BlockPos pos, Vec3d facing) {
+        return place(helper, MP15DC, pos, facing);
+    }
+
+    private static Vehicle place(GameTestHelper helper, ResourceKey<StockDefinition> stock, BlockPos pos, Vec3d facing) {
+        StockPlacement.Plan plan = StockPlacement.plan(helper.getLevel(), stock, helper.absolutePos(pos), facing);
         helper.assertTrue(plan instanceof StockPlacement.Place, Component.literal("expected to place, got " + plan));
         return StockPlacement.place(helper.getLevel(), (StockPlacement.Place) plan);
     }
@@ -436,11 +591,18 @@ final class StockGameTests {
         return ((StockPlacement.Refused) plan).reason();
     }
 
-    // Where each of a stock's axles is in the world, at the bottom of the rails, each found again through the graph.
-    private static List<Vec3d> axlePoints(GameTestHelper helper, StockEntity stock) {
+    // The entity showing a vehicle, which there has to be.
+    private static StockEntity entity(GameTestHelper helper, Vehicle vehicle) {
+        StockEntity entity = vehicle.entity();
+        helper.assertTrue(entity != null && entity.isAlive() && entity.vehicle() == vehicle, Component.literal("the vehicle has an entity showing it"));
+        return entity;
+    }
+
+    // Where each of a vehicle's axles is in the world, at the bottom of the rails, each found again through the graph.
+    private static List<Vec3d> axlePoints(GameTestHelper helper, Vehicle vehicle) {
         TrackGraph graph = TrackGraph.get(helper.getLevel());
         List<Vec3d> points = new ArrayList<>();
-        for (TrackPosition axle : stock.axles()) {
+        for (TrackPosition axle : vehicle.pose().axles()) {
             TrackGraph.Route route = graph.locate(axle);
             helper.assertTrue(route != null, Component.literal("an axle is on the track at " + axle));
             points.add(route.path().positionAt(axle.s()));
@@ -448,23 +610,104 @@ final class StockGameTests {
         return points;
     }
 
-    // The height of a mesh's lowest point.
-    private static double lowest(StockModel.Mesh mesh) {
+    // Drawn as the renderer stands it, each wheelset is over its place on the track with its flanges a pixel below the
+    // rail top.
+    private static void onRails(GameTestHelper helper, List<List<double[]>> pieces, List<Vec3d> axles) {
+        for (int axle = 0; axle < 4; axle++) {
+            double x = 0, z = 0, lowest = Double.POSITIVE_INFINITY;
+            List<double[]> wheelset = pieces.get(3 + axle);
+            for (double[] vertex : wheelset) {
+                x += vertex[0] / wheelset.size();
+                z += vertex[2] / wheelset.size();
+                lowest = Math.min(lowest, vertex[1]);
+            }
+            Vec3d on = axles.get(axle);
+            helper.assertTrue(Math.abs(x - on.x()) < 1e-3 && Math.abs(z - on.z()) < 1e-3,
+                    Component.literal("wheelset " + axle + " is over its place on the track, at " + x + ", " + z + " for " + on));
+            helper.assertTrue(Math.abs(lowest - (on.y() + TrackNodes.RAIL_HEIGHT - StockDefinition.PX)) < 1e-3,
+                    Component.literal("wheelset " + axle + " stands on the rails, its lowest point at " + lowest));
+        }
+    }
+
+    // The model's vertices where the renderer draws them in the world (each x, y, z, u, v), piece by piece: the body,
+    // the front and rear trucks' frames, then the wheelsets from the front. The body stands at the stock's origin the
+    // way it faces; a truck is carried by the body at its pivot, down at the rails, and turned there its own way.
+    private static List<List<double[]>> posed(StockPose pose, StockDefinition definition, StockModel model) {
+        StockFrame body = StockFrame.of(pose.forward());
+        List<List<double[]>> pieces = new ArrayList<>();
+        pieces.add(posed(model.body(), pose.origin(), body, 0));
+        List<List<double[]>> wheelsets = new ArrayList<>();
+        for (boolean front : new boolean[] {true, false}) {
+            StockModel.Truck truck = front ? model.front() : model.rear();
+            double pivot = (front ? definition.trucks().front() : definition.trucks().rear()).pivot() * StockDefinition.PX;
+            Vec3d at = pose.origin().add(body.point(0, 0, pivot));
+            StockFrame frame = StockFrame.of(front ? pose.frontForward() : pose.rearForward());
+            pieces.add(posed(truck.frame(), at, frame, pivot));
+            truck.axles().forEach(axle -> wheelsets.add(posed(axle, at, frame, pivot)));
+        }
+        pieces.addAll(wheelsets);
+        return pieces;
+    }
+
+    private static List<double[]> posed(StockModel.Piece piece, Vec3d at, StockFrame frame, double pivot) {
+        List<double[]> vertices = new ArrayList<>();
+        for (StockModel.Mesh mesh : piece.meshes()) {
+            float[] v = mesh.vertices();
+            for (int i = 0; i < v.length; i += StockModel.STRIDE) {
+                Vec3d p = at.add(frame.point(v[i], v[i + 1], v[i + 2] - pivot));
+                vertices.add(new double[] {p.x(), p.y(), p.z(), v[i + 3], v[i + 4]});
+            }
+        }
+        return vertices;
+    }
+
+    // With a trackdump directory in the test server's folder, the stock as drawn is written there, to be rendered and
+    // looked at: its quads (four vertices a line, from the test's corner) and the rail tops under it (a point a line).
+    private static void dump(GameTestHelper helper, String name, Vehicle vehicle, List<List<double[]>> pieces) {
+        Path dir = Path.of("trackdump");
+        if (!Files.isDirectory(dir)) {
+            return;
+        }
+        BlockPos corner = helper.absolutePos(BlockPos.ZERO);
+        try (PrintWriter quads = new PrintWriter(Files.newBufferedWriter(dir.resolve(name + ".quads")));
+                PrintWriter rails = new PrintWriter(Files.newBufferedWriter(dir.resolve(name + ".rails")))) {
+            for (List<double[]> piece : pieces) {
+                for (int i = 0; i < piece.size(); i += 4) {
+                    StringBuilder line = new StringBuilder();
+                    for (double[] vertex : piece.subList(i, i + 4)) {
+                        line.append(vertex[0] - corner.getX()).append(' ').append(vertex[1] - corner.getY()).append(' ').append(vertex[2] - corner.getZ())
+                                .append(' ').append(vertex[3]).append(' ').append(vertex[4]).append(' ');
+                    }
+                    quads.println(line.toString().trim());
+                }
+            }
+            TrackStretch stretch = TrackStretch.through(TrackGraph.get(helper.getLevel()), vehicle.pose().axles(), 40, 40);
+            for (double d = stretch.min(); d <= stretch.max(); d += 0.125) {
+                Vec3d p = stretch.positionAt(d), t = stretch.tangentAt(d);
+                for (int side = -1; side <= 1; side += 2) {
+                    rails.println((p.x() - t.z() * side * 17 / 16.0 - corner.getX()) + " " + (p.y() + TrackNodes.RAIL_HEIGHT - corner.getY()) + " "
+                            + (p.z() + t.x() * side * 17 / 16.0 - corner.getZ()));
+                }
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    // The height of a piece's lowest point.
+    private static double lowest(StockModel.Piece piece) {
         double lowest = Double.POSITIVE_INFINITY;
-        for (int i = 1; i < mesh.vertices().length; i += StockModel.STRIDE) {
-            lowest = Math.min(lowest, mesh.vertices()[i]);
+        for (StockModel.Mesh mesh : piece.meshes()) {
+            for (int i = 1; i < mesh.vertices().length; i += StockModel.STRIDE) {
+                lowest = Math.min(lowest, mesh.vertices()[i]);
+            }
         }
         return lowest;
     }
 
-    private static boolean same(AABB a, AABB b) {
-        return Math.abs(a.minX - b.minX) + Math.abs(a.minY - b.minY) + Math.abs(a.minZ - b.minZ) + Math.abs(a.maxX - b.maxX)
-                + Math.abs(a.maxY - b.maxY) + Math.abs(a.maxZ - b.maxZ) < 1e-4;
-    }
-
     // The space the layouts are in.
     private static AABB area(GameTestHelper helper) {
-        return AABB.encapsulatingFullBlocks(helper.absolutePos(new BlockPos(-2, 0, -2)), helper.absolutePos(new BlockPos(22, 8, 12)));
+        return AABB.encapsulatingFullBlocks(helper.absolutePos(new BlockPos(-2, 0, -2)), helper.absolutePos(new BlockPos(24, 8, 12)));
     }
 
     private static List<ItemEntity> droppedItems(GameTestHelper helper) {

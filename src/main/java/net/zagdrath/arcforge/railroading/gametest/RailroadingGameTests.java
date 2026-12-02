@@ -118,12 +118,16 @@ public final class RailroadingGameTests {
         TESTS.put("graph_saves", GraphGameTests::saves);
         TESTS.put("stock_definition", StockGameTests::definition);
         TESTS.put("stock_stretch", StockGameTests::stretch);
+        TESTS.put("stock_stretch_through_switch", StockGameTests::stretchThroughSwitch);
         TESTS.put("stock_place_straight", StockGameTests::placeStraight);
         TESTS.put("stock_place_curve", StockGameTests::placeCurve);
         TESTS.put("stock_refused", StockGameTests::refused);
         TESTS.put("stock_use_and_break", StockGameTests::useAndBreak);
         TESTS.put("stock_track_gone", StockGameTests::trackGone);
         TESTS.put("stock_saves", StockGameTests::saves);
+        TESTS.put("stock_rolls", StockGameTests::rolls);
+        TESTS.put("stock_drives", StockGameTests::drives);
+        TESTS.put("stock_tank_car", StockGameTests::tankCar);
         TESTS.forEach((name, test) -> FUNCTIONS.register(name, () -> test));
     }
 

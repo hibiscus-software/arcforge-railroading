@@ -6,6 +6,7 @@
 package net.zagdrath.arcforge.railroading.stock;
 
 import java.util.List;
+import java.util.Optional;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
@@ -26,8 +27,10 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 //
 // It stands on two trucks, front and rear. Each has a pivot on the body's centre line and one axle or more, front one
 // first; its first and last axles are the ones kept on the rails.
+//
+// How it moves is in real units, a block counting as a metre: its mass in kg, and for a locomotive its engine.
 public record StockDefinition(Kind kind, Identifier model, Identifier texture, Bounds bounds, double bodyWidth, double wheelRadius, Trucks trucks,
-        Couplers couplers) {
+        Couplers couplers, double mass, Optional<Engine> engine, Optional<Cab> cab) {
     // Blocks per px.
     public static final double PX = 1 / 16.0;
 
@@ -107,6 +110,23 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         ).apply(i, Couplers::new));
     }
 
+    // A locomotive's engine: its power in W, the most it can pull with in N (from a stand, before its power is the
+    // limit), and the speed in m/s above which it pulls no more.
+    public record Engine(double power, double tractiveEffort, double maxSpeed) {
+        static final Codec<Engine> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.doubleRange(1, 1e9).fieldOf("power").forGetter(Engine::power),
+                Codec.doubleRange(1, 1e9).fieldOf("tractive_effort").forGetter(Engine::tractiveEffort),
+                Codec.doubleRange(0.1, 200).fieldOf("max_speed").forGetter(Engine::maxSpeed)
+        ).apply(i, Engine::new));
+    }
+
+    // A locomotive's cab: where its driver sits, as the point in the model the seat is at.
+    public record Cab(Vec3d seat) {
+        static final Codec<Cab> CODEC = RecordCodecBuilder.create(i -> i.group(
+                VECTOR.fieldOf("seat").forGetter(Cab::seat)
+        ).apply(i, Cab::new));
+    }
+
     public static final Codec<StockDefinition> CODEC = RecordCodecBuilder.<StockDefinition>create(i -> i.group(
             Kind.CODEC.fieldOf("kind").forGetter(StockDefinition::kind),
             Identifier.CODEC.fieldOf("model").forGetter(StockDefinition::model),
@@ -115,7 +135,10 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
             Codec.doubleRange(1, 1024).fieldOf("body_width").forGetter(StockDefinition::bodyWidth),
             Codec.doubleRange(0.5, 256).fieldOf("wheel_radius").forGetter(StockDefinition::wheelRadius),
             Trucks.CODEC.fieldOf("trucks").forGetter(StockDefinition::trucks),
-            Couplers.CODEC.fieldOf("couplers").forGetter(StockDefinition::couplers)
+            Couplers.CODEC.fieldOf("couplers").forGetter(StockDefinition::couplers),
+            Codec.doubleRange(100, 1e7).fieldOf("mass").forGetter(StockDefinition::mass),
+            Engine.CODEC.optionalFieldOf("engine").forGetter(StockDefinition::engine),
+            Cab.CODEC.optionalFieldOf("cab").forGetter(StockDefinition::cab)
     ).apply(i, StockDefinition::new)).validate(StockDefinition::check);
 
     // z in the model, as blocks ahead of the stock's middle: the front is at -z.
@@ -123,7 +146,8 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         return -z * PX;
     }
 
-    // The stock has to be the right way round for the track fitting: front first, and the trucks clear of each other.
+    // The stock has to be the right way round for the track fitting: front first, and the trucks clear of each other;
+    // and a locomotive, and only a locomotive, has an engine.
     private static DataResult<StockDefinition> check(StockDefinition definition) {
         Truck front = definition.trucks.front, rear = definition.trucks.rear;
         for (Truck truck : new Truck[] {front, rear}) {
@@ -142,6 +166,12 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         Vec3d min = definition.bounds.min, max = definition.bounds.max;
         if (min.x() >= max.x() || min.y() >= max.y() || min.z() >= max.z()) {
             return DataResult.error(() -> "The bounds' min must be less than their max");
+        }
+        if (definition.kind == Kind.LOCOMOTIVE && (definition.engine.isEmpty() || definition.cab.isEmpty())) {
+            return DataResult.error(() -> "A locomotive needs an engine and a cab");
+        }
+        if (definition.kind == Kind.ROLLING_STOCK && definition.engine.isPresent()) {
+            return DataResult.error(() -> "Only a locomotive has an engine");
         }
         return DataResult.success(definition);
     }

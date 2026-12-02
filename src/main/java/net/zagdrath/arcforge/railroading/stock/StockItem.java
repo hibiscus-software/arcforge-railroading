@@ -21,6 +21,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.phys.Vec3;
 import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
 import net.zagdrath.arcforge.railroading.registry.ModDataComponents;
 import net.zagdrath.arcforge.railroading.registry.ModItems;
@@ -73,9 +74,9 @@ public class StockItem extends Item {
             player.sendOverlayMessage(Component.translatable(MESSAGE_PREFIX + refused.reason().key()));
             return InteractionResult.FAIL;
         }
-        StockEntity stock = StockPlacement.place(level, (StockPlacement.Place) plan);
-        level.playSound(null, stock.getX(), stock.getY(), stock.getZ(), SoundEvents.ANVIL_PLACE, SoundSource.NEUTRAL, 0.6F, 0.7F);
-        level.gameEvent(player, GameEvent.ENTITY_PLACE, stock.position());
+        Vec3 at = TrackNodes.toVec3(StockPlacement.place(level, (StockPlacement.Place) plan).pose().origin());
+        level.playSound(null, at.x, at.y, at.z, SoundEvents.ANVIL_PLACE, SoundSource.NEUTRAL, 0.6F, 0.7F);
+        level.gameEvent(player, GameEvent.ENTITY_PLACE, at);
         stack.consume(1, player);
         player.awardStat(Stats.ITEM_USED.get(this));
         return InteractionResult.SUCCESS;

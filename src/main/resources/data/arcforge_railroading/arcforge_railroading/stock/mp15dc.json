@@ -29,5 +29,14 @@
   "couplers": {
     "front": -153,
     "rear": 155
+  },
+  "mass": 112000,
+  "engine": {
+    "power": 1119000,
+    "tractive_effort": 276000,
+    "max_speed": 29
+  },
+  "cab": {
+    "seat": [24, 62, 96]
   }
 }

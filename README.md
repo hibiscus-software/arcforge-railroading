@@ -2,9 +2,9 @@
 
 An addon to [Arcforge](https://github.com/zagdrath/arcforge) for Minecraft 26.3 on NeoForge. It adds railway track that
 you lay in straight runs or as smooth curves, picked out with a live preview before you build, and the first of the
-stock to stand on it.
+stock to run on it: a locomotive you can drive, and a tank car.
 
-Stock doesn't move yet, and there are no signals: a locomotive can be put on the track and taken off again.
+Stock doesn't couple yet, and there are no signals.
 
 **Requires:** Arcforge 2.6.0 or later, on NeoForge 26.3.
 
@@ -99,10 +99,10 @@ the blocks. A copy that leaves out one end of a curve drops that curve when it's
 
 ## Stock
 
-There are two kinds of stock: **locomotives**, which will move themselves, and **rolling stock**, which will be pulled
-or pushed. Both are carried as **Stock** items, one for each locomotive or wagon there is, found in the
-**Arcforge: Railroading** creative tab. There's no crafting recipe yet. The first is the **EMD MP15DC**, a diesel
-switcher, in Burlington Northern green.
+There are two kinds of stock: **locomotives**, which move themselves, and **rolling stock**, which will be pulled or
+pushed once stock couples. Both are carried as **Stock** items, one for each locomotive or wagon there is, found in the
+**Arcforge: Railroading** creative tab. There's no crafting recipe yet. There are two so far: the **EMD MP15DC**, a
+diesel switcher in Burlington Northern green, and the **DOT-111 Tank Car (23,000 gal)**.
 
 ### Putting stock on the track
 
@@ -115,10 +115,33 @@ It can't be placed when:
 
 | Reason | |
 |---|---|
-| The track ends before all its wheels are on it | An MP15DC needs about 7 blocks of track each side of its middle |
+| The track ends before all its wheels are on it | An MP15DC needs about 7 blocks of track each side of its middle, the tank car about 9 |
 | Other stock is in the way | On the same track, or one that crosses it; the next line over is fine |
 
-It can only be put down on track blocks, not partway along a curve, though it can reach onto one.
+It can only be put down on track blocks, not partway along a curve, though it can reach onto one. It stands with its
+brake on.
+
+### Driving
+
+Use a locomotive to get into its cab, and sneak to get out. From the seat your movement keys work its controls, shown
+above the hotbar with its speed:
+
+| Key | |
+|---|---|
+| Forward | Lets the brake off, a notch at a time while held, and then opens the throttle, to notch 8 |
+| Back | Closes the throttle, then puts the brake on |
+| Left, Right | Move the reverser a step towards reverse or towards forward. Only with the throttle closed |
+
+The throttle does nothing with the reverser in neutral, which is where it starts. The controls stay as you leave them:
+get out with the throttle open and the locomotive carries on without you.
+
+It pulls as hard as its engine allows, so hardest from a stand and less as it gathers speed, up to its top speed; a
+climb holds it back and a descent runs it on. It follows the track wherever that leads: round curves, and through each
+turnout the way its switch is set as its front wheels (or, backing, its rear ones) reach it. A switch thrown under it
+doesn't part its trucks. At the end of the track, or against other stock, it stops dead. Its wheels turn as it rolls.
+
+Trains are part of the world, not of its chunks: one left running carries on where nobody is, on track that isn't
+loaded, and is there when you catch up with it.
 
 ### Taking it off
 
@@ -159,7 +182,10 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
       ]
     }
   },
-  "couplers": {"front": -153, "rear": 155}
+  "couplers": {"front": -153, "rear": 155},
+  "mass": 112000,
+  "engine": {"power": 1119000, "tractive_effort": 276000, "max_speed": 29},
+  "cab": {"seat": [24, 62, 96]}
 }
 ```
 
@@ -172,22 +198,30 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
 | `wheel_radius` | The wheels' radius at the tread |
 | `trucks` | The `front` and `rear` trucks: the model `group` that turns, where its `pivot` is along the stock, and its `axles` from the front, each with the `group` that rolls and its place along the stock |
 | `couplers` | Where the `front` and `rear` couplers' pulling faces are along the stock: the length of track it takes up |
+| `mass` | Its mass in kg |
+| `engine` | A locomotive's engine, and only a locomotive's: its `power` in W, its `tractive_effort` in N (the most it pulls with, from a stand), and its `max_speed` in m/s |
+| `cab` | A locomotive's cab: the point in the model its driver's `seat` is at. The driver's eyes are about a block above it |
 
-The numbers are in the model's own units and axes, as Blockbench shows them: px, 16 to a block; x across the track, 0 on
+The model's numbers are in its own units and axes, as Blockbench shows them: px, 16 to a block; x across the track, 0 on
 its centre line; y up, 0 at the top of the rail head; z along the track, with the front at the -z end. Wheel treads
-stand on y 0, 15 to 19 px either side of the centre line, where the rail heads are.
+stand on y 0, 15 to 19 px either side of the centre line, where the rail heads are. The mass and the engine are in real
+units, and for them a block counts as a metre: 29 m/s is 29 blocks a second.
 
 The model is an OBJ with one texture. Its objects are named in dotted groups: everything named under a truck's group
 (`truck_front.side_frame_l`) turns with that truck, everything under an axle's group
-(`truck_front.wheelset_front.wheel_l`) belongs to that wheelset, and the rest is the body. Faces must be convex and
-wound anticlockwise seen from outside; any normals in the file are ignored.
+(`truck_front.wheelset_front.wheel_l`) turns with that wheelset too, and the rest is the body. Faces must be convex and
+wound anticlockwise seen from outside; any normals in the file are ignored. An object that's a closed solid is drawn
+from outside only, so a driver sitting inside the cab's box sees out of it; one that isn't (a pipe without ends, a
+sheet) is drawn from both sides.
 
 The stock's name is `stock.<namespace>.<name>` in the language file. Its item's icon is a case for it in
 `assets/arcforge_railroading/items/stock.json`; without one it shows the MP15DC's. `java tools/StockIconGen.java <name>`
 draws an icon from one of the mod's own models.
 
 The MP15DC's Blockbench model is `blockbench/mp15dc.bbmodel`, with its coupler on its own, for other stock, in
-`blockbench/coupler.bbmodel`; `tools/mp15dc_model_gen.py` wrote both, and the OBJ and texture the mod loads.
+`blockbench/coupler.bbmodel`; `tools/mp15dc_model_gen.py` wrote both, and the OBJ and texture the mod loads. The tank
+car's is `blockbench/DOT-111 Tank Car (23,000 gal).bbmodel`, from `tools/dot-111_tank_car_23000_gal_model_gen.py`. In
+the game's own files it's `dot-111_tank_car_23000_gal`, as near its name as a resource can be called.
 
 ## Config
 
@@ -222,8 +256,14 @@ A `TrackPosition` is a place on the track, as a wheel has one: a track block, a 
 it's on one, and how far along. `graph.positionAt(pos, dir)` is the position at a block, `graph.locate(position)` the
 track a position is on (null once that track is gone), and `TrackStretch.around(graph, position, behind, ahead)` the
 track either side of it as one line, through every vertex by the route a train would take, with `positionAt(d)`,
-`tangentAt(d)` and `at(d)` at any distance `d` along it. `StockPose.solve(stretch, definition)` stands a stock on a
-stretch, and `StockPlacement.plan` and `place` put one in the world.
+`tangentAt(d)` and `at(d)` at any distance `d` along it; `TrackStretch.through` does the same by way of the places a
+train's other wheels are. `StockPose.solve(stretch, definition)` stands a stock on a stretch, and `StockPlacement.plan`
+and `place` put one in the world.
+
+`Trains.get(serverLevel)` is the dimension's trains, saved with it. A `Train` is its `vehicles()` and its `speed()`; a
+`Vehicle` is one locomotive or wagon: its `stock()`, its `pose()` on the track, and its controls. The trains tick
+themselves at the end of each level tick. The stock entities are only how vehicles are shown while their chunks are
+loaded (`vehicle.entity()`, `entity.vehicle()`), and aren't saved.
 
 ## Building
 

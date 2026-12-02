@@ -8,7 +8,9 @@ package net.zagdrath.arcforge.railroading.stock.client;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 
@@ -21,8 +23,13 @@ import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 // renderer turns the trucks about their pivots. Faces are quads, as Minecraft draws entities: a triangle is a quad with
 // its last corner twice, and a face with more corners is fanned out from its first (the faces have to be convex). The
 // OBJ's own normals are ignored; each face is lit flat, by the normal its corners give, which run anticlockwise seen
-// from outside. Pure Java, so the game tests can read a model on a server.
-public record StockModel(Mesh body, Truck front, Truck rear) {
+// from outside.
+//
+// Each piece's faces are in two lots. An object that's closed, every edge of every face shared the other way round by
+// another, is a solid: its faces are only ever seen from outside, so they're drawn one-sided, and a driver sitting
+// inside the cab's box sees out through it. An object that isn't (a pipe without ends, a sheet) is drawn two-sided.
+// Pure Java, so the game tests can read a model on a server.
+public record StockModel(Piece body, Truck front, Truck rear) {
     // Floats per vertex: position, UV (0..1, v down as Minecraft has it), normal.
     public static final int STRIDE = 8;
 
@@ -33,8 +40,19 @@ public record StockModel(Mesh body, Truck front, Truck rear) {
         }
     }
 
+    // One piece of the model: the faces of its solid objects, and of its open ones.
+    public record Piece(Mesh solid, Mesh open) {
+        public int quads() {
+            return solid.quads() + open.quads();
+        }
+
+        public List<Mesh> meshes() {
+            return List.of(solid, open);
+        }
+    }
+
     // A truck's frame and its wheelsets, in the order of its axles.
-    public record Truck(Mesh frame, List<Mesh> axles) {}
+    public record Truck(Piece frame, List<Piece> axles) {}
 
     public static StockModel read(BufferedReader obj, StockDefinition definition) throws IOException {
         StockDefinition.Truck front = definition.trucks().front(), rear = definition.trucks().rear();
@@ -44,13 +62,17 @@ public record StockModel(Mesh body, Truck front, Truck rear) {
         rear.axles().forEach(axle -> groups.add(axle.group()));
         groups.add(front.group());
         groups.add(rear.group());
-        List<FloatList> pieces = new ArrayList<>();
+        List<FloatList> solid = new ArrayList<>(), open = new ArrayList<>();
         for (int i = 0; i <= groups.size(); i++) {
-            pieces.add(new FloatList());
+            solid.add(new FloatList());
+            open.add(new FloatList());
         }
 
         List<float[]> positions = new ArrayList<>(), uvs = new ArrayList<>();
-        FloatList piece = pieces.getLast();
+        // The object being read: its faces, the edges they run along, and the piece it goes in.
+        FloatList object = new FloatList();
+        Map<Edge, Integer> edges = new HashMap<>();
+        int piece = groups.size();
         int lineNumber = 0;
         for (String line = obj.readLine(); line != null; line = obj.readLine()) {
             lineNumber++;
@@ -59,8 +81,11 @@ public record StockModel(Mesh body, Truck front, Truck rear) {
                 switch (words[0]) {
                     case "v" -> positions.add(new float[] {px(words[1]), px(words[2]), px(words[3])});
                     case "vt" -> uvs.add(new float[] {Float.parseFloat(words[1]), 1 - Float.parseFloat(words[2])});
-                    case "o", "g" -> piece = pieces.get(pieceOf(groups, words.length > 1 ? words[1] : ""));
-                    case "f" -> face(piece, words, positions, uvs);
+                    case "o", "g" -> {
+                        finish(object, edges, solid.get(piece), open.get(piece));
+                        piece = pieceOf(groups, words.length > 1 ? words[1] : "");
+                    }
+                    case "f" -> face(object, edges, words, positions, uvs);
                     default -> {}
                 }
             } catch (RuntimeException e) {
@@ -68,11 +93,42 @@ public record StockModel(Mesh body, Truck front, Truck rear) {
             }
         }
 
+        finish(object, edges, solid.get(piece), open.get(piece));
+
         int frontAxles = front.axles().size(), rearAxles = rear.axles().size();
-        List<Mesh> meshes = pieces.stream().map(FloatList::mesh).toList();
-        return new StockModel(meshes.getLast(),
-                new Truck(meshes.get(frontAxles + rearAxles), meshes.subList(0, frontAxles)),
-                new Truck(meshes.get(frontAxles + rearAxles + 1), meshes.subList(frontAxles, frontAxles + rearAxles)));
+        List<Piece> pieces = new ArrayList<>();
+        for (int i = 0; i <= groups.size(); i++) {
+            pieces.add(new Piece(solid.get(i).mesh(), open.get(i).mesh()));
+        }
+        return new StockModel(pieces.getLast(),
+                new Truck(pieces.get(frontAxles + rearAxles), List.copyOf(pieces.subList(0, frontAxles))),
+                new Truck(pieces.get(frontAxles + rearAxles + 1), List.copyOf(pieces.subList(frontAxles, frontAxles + rearAxles))));
+    }
+
+    // A face's edge, from one corner to the next, the corners rounded off so that those that meet are equal.
+    private record Edge(long from, long to) {
+        Edge back() {
+            return new Edge(to, from);
+        }
+    }
+
+    private static long corner(float[] at) {
+        return (Math.round(at[0] * 4096.0) & 0x1FFFFF) << 42 | (Math.round(at[1] * 4096.0) & 0x1FFFFF) << 21 | Math.round(at[2] * 4096.0) & 0x1FFFFF;
+    }
+
+    // The end of an object: its faces go with its piece's solid ones when it's closed, with the open ones when not, and
+    // the next object starts.
+    private static void finish(FloatList object, Map<Edge, Integer> edges, FloatList solid, FloatList open) {
+        boolean closed = !edges.isEmpty();
+        for (Map.Entry<Edge, Integer> edge : edges.entrySet()) {
+            if (!edge.getValue().equals(edges.get(edge.getKey().back()))) {
+                closed = false;
+                break;
+            }
+        }
+        (closed ? solid : open).add(object);
+        object.clear();
+        edges.clear();
     }
 
     private static float px(String word) {
@@ -91,7 +147,7 @@ public record StockModel(Mesh body, Truck front, Truck rear) {
 
     // Adds a face's quads. Each corner is "v", "v/vt", "v/vt/vn" or "v//vn", counted from 1, or back from the end when
     // negative.
-    private static void face(FloatList piece, String[] words, List<float[]> positions, List<float[]> uvs) {
+    private static void face(FloatList object, Map<Edge, Integer> edges, String[] words, List<float[]> positions, List<float[]> uvs) {
         int corners = words.length - 1;
         if (corners < 3) {
             return;
@@ -115,10 +171,13 @@ public record StockModel(Mesh body, Truck front, Truck rear) {
             return;
         }
         float[] normal = {(float) (nx / length), (float) (ny / length), (float) (nz / length)};
+        for (int i = 0; i < corners; i++) {
+            edges.merge(new Edge(corner(at[i]), corner(at[(i + 1) % corners])), 1, Integer::sum);
+        }
         for (int i = 1; i < corners - 1; i += 2) {
             int last = Math.min(i + 2, corners - 1);
             for (int corner : new int[] {0, i, i + 1, last}) {
-                piece.add(at[corner][0], at[corner][1], at[corner][2], uv[corner][0], uv[corner][1], normal[0], normal[1], normal[2]);
+                object.add(at[corner][0], at[corner][1], at[corner][2], uv[corner][0], uv[corner][1], normal[0], normal[1], normal[2]);
             }
         }
     }
@@ -139,6 +198,14 @@ public record StockModel(Mesh body, Truck front, Truck rear) {
             }
             System.arraycopy(more, 0, values, size, more.length);
             size += more.length;
+        }
+
+        void add(FloatList other) {
+            add(java.util.Arrays.copyOf(other.values, other.size));
+        }
+
+        void clear() {
+            size = 0;
         }
 
         Mesh mesh() {

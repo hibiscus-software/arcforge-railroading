@@ -10,28 +10,20 @@ import org.jspecify.annotations.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.EntitySpawnReason;
-import net.minecraft.world.phys.AABB;
-import net.zagdrath.arcforge.railroading.registry.ModEntityTypes;
 import net.zagdrath.arcforge.railroading.registry.ModRegistries;
 import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.TrackShape;
-import net.zagdrath.arcforge.railroading.track.geom.CurveHit;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 import net.zagdrath.arcforge.railroading.track.graph.TrackGraph;
 import net.zagdrath.arcforge.railroading.track.graph.TrackPosition;
 import net.zagdrath.arcforge.railroading.track.graph.TrackStretch;
+import net.zagdrath.arcforge.railroading.train.Trains;
+import net.zagdrath.arcforge.railroading.train.Vehicle;
 
 // Putting stock on the track: its middle over a track block, its front the way asked, its trucks on the rails either
 // side wherever they lead (round curves, through turnouts as their switches are set).
 public final class StockPlacement {
-    // How close two stocks' centre lines may come: nearer than this and they're on the same track, or on tracks that
-    // cross. Lines side by side are 3 blocks apart at the least.
-    private static final double CLEARANCE = 2;
-    // How far away other stock is looked for: further than any two stocks' middles can be and still touch.
-    private static final double SEARCH = 64;
-
     private StockPlacement() {}
 
     // What a placement would do: stand the stock as pose says, or nothing, for a reason.
@@ -81,7 +73,7 @@ public final class StockPlacement {
         if (pose == null) {
             return new Refused(Reason.NO_ROOM);
         }
-        return occupied(level, definition, pose) ? new Refused(Reason.OCCUPIED) : new Place(key, definition, pose);
+        return Trains.get(level).occupied(level.registryAccess(), definition, pose, null) ? new Refused(Reason.OCCUPIED) : new Place(key, definition, pose);
     }
 
     // The direction along the track at pos nearest to facing, or null when there's no track there.
@@ -103,36 +95,8 @@ public final class StockPlacement {
         return best;
     }
 
-    // Whether stock standing as pose says would be in the way of stock already there: the two measured as the lines
-    // between their couplers' faces.
-    public static boolean occupied(ServerLevel level, StockDefinition definition, StockPose pose) {
-        Vec3d front = pose.origin().add(pose.forward().scale(definition.frontAhead()));
-        Vec3d rear = pose.origin().add(pose.forward().scale(definition.rearAhead()));
-        AABB search = new AABB(pose.origin().x(), pose.origin().y(), pose.origin().z(), pose.origin().x(), pose.origin().y(), pose.origin().z())
-                .inflate(SEARCH);
-        for (StockEntity other : level.getEntitiesOfClass(StockEntity.class, search, StockEntity::isAlive)) {
-            StockDefinition otherDefinition = other.definition();
-            if (otherDefinition == null) {
-                continue;
-            }
-            Vec3d origin = TrackNodes.toVec3d(other.position());
-            Vec3d otherFront = origin.add(other.forward().scale(otherDefinition.frontAhead()));
-            Vec3d otherRear = origin.add(other.forward().scale(otherDefinition.rearAhead()));
-            if (CurveHit.segmentDistance(front, rear, otherFront, otherRear) < CLEARANCE) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    // Stands the planned stock on the track.
-    public static StockEntity place(ServerLevel level, Place plan) {
-        StockEntity stock = ModEntityTypes.of(plan.definition().kind()).create(level, EntitySpawnReason.SPAWN_ITEM_USE);
-        if (stock == null) {
-            throw new IllegalStateException("Stock entities can't be made in " + level.dimension());
-        }
-        stock.place(plan.key(), plan.pose());
-        level.addFreshEntity(stock);
-        return stock;
+    // Stands the planned stock on the track, as a train of its own with its brake on.
+    public static Vehicle place(ServerLevel level, Place plan) {
+        return Trains.get(level).add(level, plan.key(), plan.pose());
     }
 }
