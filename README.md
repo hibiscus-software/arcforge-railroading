@@ -105,7 +105,9 @@ Both are carried as **Stock** items, one for each locomotive or wagon there is, 
 diesel-electric switcher in Burlington Northern green, and the **DOT-111 Tank Car (23,000 gal)**.
 
 A locomotive is one of three kinds by what moves it: **diesel-electric**, whose diesel engine turns a generator that
-feeds the motors on its axles, and steam and electric, which are still to come.
+feeds the motors on its axles; **steam**, which boils water over a coal fire; and **electric**, which runs on FE. The
+MP15DC is a diesel-electric. Steam and electric locomotives work (see [Adding stock](#adding-stock)), but none is in
+the mod yet.
 
 ### Putting stock on the track
 
@@ -140,8 +142,8 @@ controls, shown above the hotbar with its speed (`Throttle 3 - Forward - Brake 0
 The throttle does nothing with the reverser in neutral, which is where it starts. The controls stay as you leave them:
 get out with the throttle open and the locomotive carries on without you.
 
-A diesel-electric needs fuel in its tank (see [Fuel](#fuel)): with none, the line ends `- No Fuel` and the throttle
-does nothing.
+A locomotive needs what it runs on (see [Fuel](#fuel)): out of it, the line ends with what it's out of (`- No Fuel`,
+`- No Water`, `- No Coal`, `- No Power`) and the throttle does nothing.
 
 Each notch of the throttle is a share of the engine's pull and power, small in the low notches, and a speed it won't
 pull beyond, an eighth of the locomotive's top speed a notch. So an MP15DC on its own settles at about 12 km/h in notch
@@ -192,6 +194,19 @@ The numbers are the real locomotive's, a mB counting as a litre (a bucket is a c
 
 That's real time, so a full tank is about twelve hours of play in notch 8 and far longer switching. `fuelUse` in the
 config multiplies what's burnt (72 makes it a day's fuel in a Minecraft day).
+
+A steam locomotive has two stores opened the same way, on the same screen: its water tank, filled like the Diesel
+Tank, and its coal bunker, whose top slot takes coal a piece at a time (Coal and Charcoal 100 kg, a Block of Coal 900;
+Arcforge's coal coke, petroleum coke and bio coal too). It needs both to run. An electric locomotive has its battery,
+whose top slot drains what holds FE until it's empty and passes it to the bottom slot.
+
+### Tank cars
+
+The **DOT-111 Tank Car (23,000 gal)** carries fluid. Look at its tank and the strip says `Tank` /
+`[Right Click] to Open`: it opens on the same screen as a locomotive's tank, and is filled and drained the same way.
+It holds **87,064 mB** (23,000 US gallons at 3.785 litres) of any one liquid, but not a gas, which wants a pressure
+vessel. What's in it is weight: a mB is a litre at the fluid's own density, so full of water the car is 87 tonnes
+heavier than its 29.5 empty, and the train pulls away, climbs and stops as that much more.
 
 ### Coupling
 
@@ -312,7 +327,10 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
 | `couplers` | The `front` and `rear` couplers: the model `group` that swings, the point in the model it swings about (its `pivot`, where its shank leaves the stock), where its pulling `face` is along the stock (from one face to the other is the length of track the stock takes up), and optionally its `knuckle`, the model `groups` that swing shut when it couples and where the `pin` they swing about is, across and along the stock |
 | `mass` | Its mass in kg |
 | `engine` | A locomotive's engine, and only a locomotive's: its `power` in W, its `tractive_effort` in N (the most it pulls with, from a stand), and its `max_speed` in m/s, which it reaches in notch 8. With `diesel` it's a diesel-electric; without, it runs on nothing |
-| `engine.diesel` | The fuel `tank`: its `name`, the `box` in the model players look at to open it (`min` and `max`), and its `capacity` in mB. The `fuel` it burns, a fluid tag. What it burns in mB an hour, `idle` and at `full` power. And its `rpm`, idling and in notch 8: turning over unloaded in a notch it burns `idle` times that notch's rpm over the idle rpm, and its load adds the rest in proportion |
+| `engine.steam` | A steam locomotive. Its water `tank` and its coal `bunker`, each a store as below (the bunker's `capacity` in kg). Optionally `water`, the fluid tag that's water to it (`#minecraft:water`), and how it uses them: `steam_rate`, the mB of water boiled for each kWh (10, a superheated engine; about 14 for a saturated one); `evaporation`, the mB a kg of coal boils (7); and `standby`, the share of its full rate it uses standing in steam (0.03) |
+| `engine.electric` | An electric locomotive. Its `battery`, a store as below (its `capacity` in FE), and optionally `auxiliary`, the share of its power its auxiliaries draw whenever it's switched on (0.02) |
+| `tank` | A tank for a load, on rolling stock: a store as below, its `capacity` in mB. It takes any liquid |
+| `engine.diesel` | A diesel-electric. The fuel `tank`: its `name`, the `box` in the model players look at to open it (`min` and `max`), and its `capacity` in mB. The `fuel` it burns, a fluid tag. What it burns in mB an hour, `idle` and at `full` power. And its `rpm`, idling and in notch 8: turning over unloaded in a notch it burns `idle` times that notch's rpm over the idle rpm, and its load adds the rest in proportion |
 | `cab` | A locomotive's cab: the point in the model its driver's `seat` is at (the top of the cushion; the driver's eyes are about a block above it). Optionally the point they're stood at when they get up (`exit`: without it they're put down on the ground beside the locomotive), and the `chair`: its `name`, the model `group` it's made of, and where its post stands, across and along the stock (`pivot`), which it turns on. With a chair, a player drives by using the chair; without one, by using the locomotive anywhere |
 | `doors` | Up to eight doors players open and shut, each with its `name`, the model `group` that swings, where its `hinge` stands, across and along the stock, and its `swing` to stand open, in degrees (seen from above with the front at the top, positive is anticlockwise) |
 
@@ -342,7 +360,27 @@ fits where there's 0.4 of a block (6.4 px) across.
 The couplers' sounds are `arcforge_railroading:stock.couple` and `stock.uncouple`, made for now of the game's own
 sounds; a resource pack can give them recordings.
 
-The stock's name is `stock.<namespace>.<name>` in the language file, and each door's, the chair's and the fuel tank's is
+A store (a tank, a bunker, a battery) is `{"name": ..., "box": {"min": [x, y, z], "max": [x, y, z]}, "capacity": ...}`:
+the name it goes by, the box in the model players look at to open it, and how much it holds. Stock has one tank at
+most: its engine's or one for a load.
+
+What a locomotive of each kind uses, for one whose real figures you don't have:
+
+| Kind | Uses | For a 1,000 kW engine at full power |
+|---|---|---|
+| Diesel-electric | Fuel: `idle` and `full` in mB an hour. About 0.3 mB an hour for each kW at `full` (the MP15DC's 341 for 1,119 kW), and 4 to 5% of that at `idle` | 300 mB an hour |
+| Steam | Water: `steam_rate` mB a kWh. Coal: that over `evaporation`. Standing in steam, `standby` of both. Left out they're 10, 7 and 0.03 | 10,000 mB of water and 1,430 kg of coal an hour; 300 mB and 43 kg standing |
+| Electric | FE: the config's `fePerKwh` (128) for each kWh its motors draw, and `auxiliary` (0.02) of its power on top while it's switched on | 130,560 FE an hour, 1.8 FE a tick |
+
+Size a steam locomotive's tank and bunker from those: a real tender holds four to eight hours' water and coal at
+full power (so 40,000 to 80,000 mB and 6,000 to 11,000 kg for 1,000 kW), a tank engine one to two. At 128 FE a kWh an
+electric locomotive costs the same Diesel through an Arcforge Diesel Generator as a diesel-electric burns for the same
+work. All of it is real time, and `fuelUse` multiplies all of it.
+
+What counts as coal, and how much each piece is, is the data map `arcforge_railroading:locomotive_fuels`
+(`data/<namespace>/data_maps/item/locomotive_fuels.json`), keyed by item or item tag: `{"kg": 100}`.
+
+The stock's name is `stock.<namespace>.<name>` in the language file, and each door's, the chair's and each store's is
 `stock.<namespace>.<name>.<their name>`. The fluid tag `arcforge_railroading:locomotive_diesel` is what the MP15DC
 burns: Arcforge's Diesel, and whatever a data pack adds to it. A door's sounds are `arcforge_railroading:stock.door_open` and
 `stock.door_close`. Its item's icon is a case for it in
@@ -373,7 +411,8 @@ Section `stock`:
 
 | Key | Default | What it does |
 |---|---|---|
-| `fuelUse` | 1.0 | How fast locomotives use their fuel, as a multiple of what the real engine burns. 72 is a day's fuel in a Minecraft day; at 0 they need fuel to run but never use any up |
+| `fuelUse` | 1.0 | How fast locomotives use what they run on (fuel, water, coal, FE), as a multiple of what the real engine uses. 72 is a day's worth in a Minecraft day; at 0 they need it to run but never use any up |
+| `fePerKwh` | 128.0 | The FE an electric locomotive draws for each kWh |
 
 ## For mod developers
 

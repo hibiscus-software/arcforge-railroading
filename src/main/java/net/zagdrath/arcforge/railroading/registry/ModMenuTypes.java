@@ -12,14 +12,15 @@ import net.neoforged.neoforge.common.extensions.IMenuTypeExtension;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
-import net.zagdrath.arcforge.railroading.stock.FuelTankMenu;
+import net.zagdrath.arcforge.railroading.stock.StockStoreMenu;
 
 public final class ModMenuTypes {
     public static final DeferredRegister<MenuType<?>> MENU_TYPES = DeferredRegister.create(Registries.MENU, ArcforgeRailroading.MODID);
 
-    // A locomotive's fuel tank, opened by using the tank on the locomotive. The client is told which locomotive.
-    public static final DeferredHolder<MenuType<?>, MenuType<FuelTankMenu>> FUEL_TANK = MENU_TYPES.register("fuel_tank",
-            () -> IMenuTypeExtension.create(FuelTankMenu::new));
+    // One of a stock's stores (its tank, its bunker, its battery), opened by using it on the stock. The client is told
+    // which stock and which store.
+    public static final DeferredHolder<MenuType<?>, MenuType<StockStoreMenu>> STOCK_STORE = MENU_TYPES.register("stock_store",
+            () -> IMenuTypeExtension.create(StockStoreMenu::new));
 
     private ModMenuTypes() {}
 

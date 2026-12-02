@@ -15,6 +15,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+
+import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -27,11 +31,13 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.context.UseOnContext;
@@ -43,11 +49,18 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.entity.PartEntity;
+import net.neoforged.neoforge.transfer.access.ItemAccess;
+import net.neoforged.neoforge.transfer.energy.EnergyHandler;
+import net.neoforged.neoforge.transfer.item.ItemResource;
+import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler;
+import net.neoforged.neoforge.transfer.transaction.Transaction;
+import net.zagdrath.arcforge.api.gas.GasRegistry;
 import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
 import net.zagdrath.arcforge.railroading.registry.ModBlocks;
 import net.zagdrath.arcforge.railroading.registry.ModRegistries;
-import net.zagdrath.arcforge.railroading.stock.FuelTankMenu;
+import net.zagdrath.arcforge.railroading.stock.StockStoreMenu;
 import net.zagdrath.arcforge.railroading.stock.LocomotiveEntity;
 import net.zagdrath.arcforge.railroading.stock.RollingStockEntity;
 import net.zagdrath.arcforge.railroading.stock.StockCollision;
@@ -598,83 +611,314 @@ final class StockGameTests {
         Train train = vehicle.train();
         LocomotiveEntity locomotive = (LocomotiveEntity) entity(helper, vehicle);
         // Empty, as it's placed: the last notch does nothing.
-        helper.assertTrue(vehicle.fuelAmount() == 0 && vehicle.fuel() == Fluids.EMPTY, Component.literal("it's placed with an empty tank"));
+        helper.assertTrue(vehicle.fluidAmount() == 0 && vehicle.fluid() == Fluids.EMPTY, Component.literal("it's placed with an empty tank"));
         vehicle.setControls(Vehicle.NOTCHES, 1, 0);
         for (int tick = 0; tick < 20; tick++) {
             train.tick(level.registryAccess(), graph, trains);
         }
-        helper.assertTrue(train.speed() == 0 && vehicle.burning() == 0 && vehicle.output() == 0, Component.literal("without fuel it stands dead, got " + train.speed()));
+        helper.assertTrue(train.speed() == 0 && vehicle.using() == 0 && vehicle.output() == 0, Component.literal("without fuel it stands dead, got " + train.speed()));
         vehicle.setControls(0, 0, Vehicle.NOTCHES);
 
         // The tank is under the frame between the trucks: opened from the ground beside it, not from far off.
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         Vec3d far = vehicle.pose().point(new Vec3d(200, 0, 0)), by = vehicle.pose().point(new Vec3d(50, 0, 0));
         player.setPos(far.x(), far.y(), far.z());
-        helper.assertFalse(locomotive.tankReached(player) || locomotive.useTank(player), Component.literal("the tank isn't opened from far off"));
+        helper.assertFalse(locomotive.storeReached(player, StockDefinition.Hold.TANK) || locomotive.useStore(player, StockDefinition.Hold.TANK), Component.literal("the tank isn't opened from far off"));
         player.setPos(by.x(), by.y(), by.z());
-        helper.assertTrue(locomotive.tankReached(player), Component.literal("it is from beside it"));
+        helper.assertTrue(locomotive.storeReached(player, StockDefinition.Hold.TANK), Component.literal("it is from beside it"));
 
         // A bucket of Diesel in the top slot is emptied into the tank, and the bucket goes to the bottom slot.
-        FuelTankMenu menu = new FuelTankMenu(1, player.getInventory(), locomotive);
-        menu.getSlot(FuelTankMenu.SLOT_IN).set(new ItemStack(dieselFluid.getBucket()));
-        helper.assertTrue(menu.transfer() && vehicle.fuelAmount() == 1000 && vehicle.fuel() == dieselFluid
-                && menu.getSlot(FuelTankMenu.SLOT_IN).getItem().isEmpty() && menu.getSlot(FuelTankMenu.SLOT_OUT).getItem().is(Items.BUCKET),
-                Component.literal("a bucket of Diesel fills it, got " + vehicle.fuelAmount() + " mB and " + menu.getSlot(FuelTankMenu.SLOT_OUT).getItem()));
-        menu.getSlot(FuelTankMenu.SLOT_IN).set(new ItemStack(Items.WATER_BUCKET));
-        helper.assertTrue(!menu.transfer() && vehicle.fuelAmount() == 1000 && menu.getSlot(FuelTankMenu.SLOT_IN).getItem().is(Items.WATER_BUCKET),
+        StockStoreMenu menu = new StockStoreMenu(1, player.getInventory(), locomotive, StockDefinition.Hold.TANK);
+        menu.getSlot(StockStoreMenu.SLOT_IN).set(new ItemStack(dieselFluid.getBucket()));
+        helper.assertTrue(menu.transfer() && vehicle.fluidAmount() == 1000 && vehicle.fluid() == dieselFluid
+                && menu.getSlot(StockStoreMenu.SLOT_IN).getItem().isEmpty() && menu.getSlot(StockStoreMenu.SLOT_OUT).getItem().is(Items.BUCKET),
+                Component.literal("a bucket of Diesel fills it, got " + vehicle.fluidAmount() + " mB and " + menu.getSlot(StockStoreMenu.SLOT_OUT).getItem()));
+        menu.getSlot(StockStoreMenu.SLOT_IN).set(new ItemStack(Items.WATER_BUCKET));
+        helper.assertTrue(!menu.transfer() && vehicle.fluidAmount() == 1000 && menu.getSlot(StockStoreMenu.SLOT_IN).getItem().is(Items.WATER_BUCKET),
                 Component.literal("water isn't fuel"));
-        helper.assertFalse(menu.getSlot(FuelTankMenu.SLOT_IN).mayPlace(new ItemStack(Items.STONE)) || menu.getSlot(FuelTankMenu.SLOT_OUT).mayPlace(new ItemStack(Items.BUCKET)),
+        helper.assertFalse(menu.getSlot(StockStoreMenu.SLOT_IN).mayPlace(new ItemStack(Items.STONE)) || menu.getSlot(StockStoreMenu.SLOT_OUT).mayPlace(new ItemStack(Items.BUCKET)),
                 Component.literal("only what holds fluid goes in the top slot, and nothing in the bottom"));
         // An empty bucket is filled from it: not while the bottom slot holds something else, and then it is.
-        menu.getSlot(FuelTankMenu.SLOT_IN).set(new ItemStack(Items.BUCKET, 2));
+        menu.getSlot(StockStoreMenu.SLOT_IN).set(new ItemStack(Items.BUCKET, 2));
         helper.assertFalse(menu.transfer(), Component.literal("the bottom slot is in the way"));
-        menu.getSlot(FuelTankMenu.SLOT_OUT).set(ItemStack.EMPTY);
-        helper.assertTrue(menu.transfer() && vehicle.fuelAmount() == 0 && vehicle.fuel() == Fluids.EMPTY && menu.getSlot(FuelTankMenu.SLOT_IN).getItem().getCount() == 1
-                && menu.getSlot(FuelTankMenu.SLOT_OUT).getItem().is(dieselFluid.getBucket()), Component.literal("an empty bucket drains it"));
+        menu.getSlot(StockStoreMenu.SLOT_OUT).set(ItemStack.EMPTY);
+        helper.assertTrue(menu.transfer() && vehicle.fluidAmount() == 0 && vehicle.fluid() == Fluids.EMPTY && menu.getSlot(StockStoreMenu.SLOT_IN).getItem().getCount() == 1
+                && menu.getSlot(StockStoreMenu.SLOT_OUT).getItem().is(dieselFluid.getBucket()), Component.literal("an empty bucket drains it"));
         helper.assertFalse(menu.transfer(), Component.literal("and there's nothing for the second"));
         // It holds four buckets and a bit: a fifth doesn't go in.
-        vehicle.setFuel(dieselFluid, 4000);
-        menu.getSlot(FuelTankMenu.SLOT_IN).set(new ItemStack(dieselFluid.getBucket()));
-        menu.getSlot(FuelTankMenu.SLOT_OUT).set(ItemStack.EMPTY);
-        helper.assertTrue(!menu.transfer() && vehicle.fuelAmount() == 4000, Component.literal("a fifth bucket doesn't fit"));
-        menu.getSlot(FuelTankMenu.SLOT_IN).set(ItemStack.EMPTY);
+        vehicle.setFluid(dieselFluid, 4000);
+        menu.getSlot(StockStoreMenu.SLOT_IN).set(new ItemStack(dieselFluid.getBucket()));
+        menu.getSlot(StockStoreMenu.SLOT_OUT).set(ItemStack.EMPTY);
+        helper.assertTrue(!menu.transfer() && vehicle.fluidAmount() == 4000, Component.literal("a fifth bucket doesn't fit"));
+        menu.getSlot(StockStoreMenu.SLOT_IN).set(ItemStack.EMPTY);
 
         // Saved with what's in the tank.
         Vehicle saved = Vehicle.CODEC.parse(NbtOps.INSTANCE, Vehicle.CODEC.encodeStart(NbtOps.INSTANCE, vehicle).getOrThrow()).getOrThrow();
-        helper.assertTrue(saved.fuel() == dieselFluid && saved.fuelAmount() == 4000, Component.literal("the fuel is saved, got " + saved.fuelAmount()));
+        helper.assertTrue(saved.fluid() == dieselFluid && saved.fluidAmount() == 4000, Component.literal("the fuel is saved, got " + saved.fluidAmount()));
 
         // The reverser forward, the throttle closed and the brake on: it idles. Centred again, it's shut down.
         vehicle.setControls(0, 1, Vehicle.NOTCHES);
         train.tick(level.registryAccess(), graph, trains);
-        helper.assertTrue(near(vehicle.burning(), 15) && vehicle.output() == 0, Component.literal("it idles on 15 mB an hour, got " + vehicle.burning()));
+        helper.assertTrue(near(vehicle.using(), 15) && vehicle.output() == 0, Component.literal("it idles on 15 mB an hour, got " + vehicle.using()));
         vehicle.setControls(0, 0, Vehicle.NOTCHES);
         train.tick(level.registryAccess(), graph, trains);
-        helper.assertTrue(vehicle.burning() == 0, Component.literal("in neutral it's shut down"));
+        helper.assertTrue(vehicle.using() == 0, Component.literal("in neutral it's shut down"));
         // The last notch: it pulls away, burning more as its generator is loaded, and never more than flat out.
         vehicle.setControls(Vehicle.NOTCHES, 1, 0);
         train.tick(level.registryAccess(), graph, trains);
-        double first = vehicle.burning(), most = first;
+        double first = vehicle.using(), most = first;
         for (int tick = 0; tick < 60; tick++) {
             train.tick(level.registryAccess(), graph, trains);
-            most = Math.max(most, vehicle.burning());
-            helper.assertTrue(vehicle.burning() <= 341 + 1e-6 && vehicle.output() <= 1119000 + 1e-6, Component.literal("no more than flat out, got " + vehicle.burning()));
+            most = Math.max(most, vehicle.using());
+            helper.assertTrue(vehicle.using() <= 341 + 1e-6 && vehicle.output() <= 1119000 + 1e-6, Component.literal("no more than flat out, got " + vehicle.using()));
         }
         helper.assertTrue(train.speed() > 2 && first > 15 * 900 / 315.0 && most > 2 * first, Component.literal("it pulls away, loading up: from " + first + " to " + most
                 + " mB an hour, at " + train.speed()));
         // A notch pulls only as fast as its own speed: beyond it the engine turns over unloaded.
-        helper.assertTrue(Train.run(vehicle, engine, 29) == 0 && near(vehicle.burning(), 15 * 900 / 315.0) && vehicle.output() == 0,
-                Component.literal("past the notch's speed it's unloaded, got " + vehicle.burning()));
+        helper.assertTrue(Train.run(vehicle, engine, 29) == 0 && near(vehicle.using(), 15 * 900 / 315.0) && vehicle.output() == 0,
+                Component.literal("past the notch's speed it's unloaded, got " + vehicle.using()));
 
         // The last mB: it runs the tank dry, and stops pulling.
-        vehicle.setFuel(dieselFluid, 1);
+        vehicle.setFluid(dieselFluid, 1);
         int ticks = 0;
-        while (vehicle.fuelAmount() > 0 && ticks++ < 2400) {
+        while (vehicle.fluidAmount() > 0 && ticks++ < 2400) {
             train.tick(level.registryAccess(), graph, trains);
         }
-        helper.assertTrue(vehicle.fuelAmount() == 0 && vehicle.fuel() == Fluids.EMPTY, Component.literal("the last of it is burnt"));
-        helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && vehicle.burning() == 0, Component.literal("and dry, it pulls nothing"));
+        helper.assertTrue(vehicle.fluidAmount() == 0 && vehicle.fluid() == Fluids.EMPTY, Component.literal("the last of it is burnt"));
+        helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && vehicle.using() == 0, Component.literal("and dry, it pulls nothing"));
         vehicle.setControls(0, 0, Vehicle.NOTCHES);
         run(helper, train, 4000);
+        done(helper, vehicle);
+    }
+
+    // The DOT-111's tank is its load: 23,000 gallons (87,064 mB) of any liquid, but not a gas, filled and drained through
+    // the same menu as a locomotive's tank. What's in it is weight the train has to move.
+    static void tankCarTank(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        StockDefinition definition = ModRegistries.stock(level.registryAccess(), TANK_CAR);
+        helper.assertTrue(definition != null && definition.tank().isPresent() && definition.tank().get().capacity() == 87064
+                && definition.store(StockDefinition.Hold.TANK).equals(definition.tank()) && definition.store(StockDefinition.Hold.BUNKER).isEmpty()
+                && definition.store(StockDefinition.Hold.BATTERY).isEmpty(), Component.literal("the tank car's tank, and nothing else"));
+        Fluid diesel = BuiltInRegistries.FLUID.getValue(Identifier.parse("arcforge:diesel"));
+        helper.assertTrue(definition.holds(Fluids.WATER) && definition.holds(Fluids.LAVA) && definition.holds(diesel) && !definition.holds(Fluids.EMPTY),
+                Component.literal("it takes any liquid"));
+        BuiltInRegistries.FLUID.stream().filter(GasRegistry::isGas).findFirst().ifPresent(gas ->
+                helper.assertFalse(definition.holds(gas), Component.literal("but not a gas: " + BuiltInRegistries.FLUID.getKey(gas))));
+        helper.assertTrue(mp15dc(helper).holds(diesel) && !mp15dc(helper).holds(Fluids.WATER), Component.literal("a locomotive's tank takes only what it runs on"));
+
+        line(helper, 0, 55, 1);
+        TrackGraph graph = TrackGraph.get(level);
+        Trains trains = Trains.get(level);
+        Vehicle vehicle = place(helper, TANK_CAR, new BlockPos(13, 2, 1), EAST);
+        StockEntity stock = entity(helper, vehicle);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        Vec3d by = vehicle.pose().point(new Vec3d(50, 0, 0));
+        player.setPos(by.x(), by.y(), by.z());
+        helper.assertTrue(stock.storeReached(player, StockDefinition.Hold.TANK) && !stock.storeReached(player, StockDefinition.Hold.BUNKER)
+                && !stock.useStore(player, StockDefinition.Hold.BATTERY), Component.literal("its tank is opened from beside it, and it has no other store"));
+        StockStoreMenu menu = new StockStoreMenu(1, player.getInventory(), stock, StockDefinition.Hold.TANK);
+        menu.getSlot(StockStoreMenu.SLOT_IN).set(new ItemStack(Items.WATER_BUCKET));
+        helper.assertTrue(menu.transfer() && vehicle.fluid() == Fluids.WATER && vehicle.fluidAmount() == 1000
+                && menu.getSlot(StockStoreMenu.SLOT_OUT).getItem().is(Items.BUCKET), Component.literal("a bucket of water goes in, got " + vehicle.fluidAmount()));
+        menu.getSlot(StockStoreMenu.SLOT_IN).set(new ItemStack(Items.LAVA_BUCKET));
+        helper.assertTrue(!menu.transfer() && vehicle.fluidAmount() == 1000, Component.literal("lava doesn't go in on top of it"));
+        menu.getSlot(StockStoreMenu.SLOT_IN).set(ItemStack.EMPTY);
+        helper.assertTrue(near(vehicle.load(), 1000), Component.literal("a bucket of water is a tonne, got " + vehicle.load()));
+
+        // Full of water it's 87 t heavier, and the air slows it less than it slows the empty car.
+        Train train = vehicle.train();
+        vehicle.setControls(0, 0, 0);
+        vehicle.setFluid(Fluids.WATER, 87064);
+        Vehicle saved = Vehicle.CODEC.parse(NbtOps.INSTANCE, Vehicle.CODEC.encodeStart(NbtOps.INSTANCE, vehicle).getOrThrow()).getOrThrow();
+        helper.assertTrue(saved.fluid() == Fluids.WATER && saved.fluidAmount() == 87064, Component.literal("its load is saved"));
+        train.setSpeed(10);
+        for (int tick = 0; tick < 20; tick++) {
+            train.tick(level.registryAccess(), graph, trains);
+        }
+        double full = train.speed();
+        vehicle.setFluid(Fluids.EMPTY, 0);
+        train.setSpeed(10);
+        for (int tick = 0; tick < 20; tick++) {
+            train.tick(level.registryAccess(), graph, trains);
+        }
+        helper.assertTrue(full > train.speed() + 0.005 && train.speed() > 9.9, Component.literal("full it runs on further: " + full + " against " + train.speed()));
+        train.setSpeed(0);
+        vehicle.setControls(0, 0, Vehicle.NOTCHES);
+        done(helper, vehicle);
+    }
+
+    // The MP15DC's definition with another engine in it: stock no data pack has, for the kinds of locomotive there's no
+    // model of yet.
+    private static StockDefinition with(GameTestHelper helper, StockDefinition.Engine engine) {
+        StockDefinition base = mp15dc(helper);
+        return new StockDefinition(base.kind(), base.model(), base.texture(), base.bounds(), base.bodyWidth(), base.wheelRadius(), base.trucks(), base.couplers(),
+                base.mass(), Optional.of(engine), base.cab(), base.doors(), Optional.empty());
+    }
+
+    private static StockDefinition.Engine engine(String json) {
+        return StockDefinition.Engine.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(json)).getOrThrow();
+    }
+
+    private static final String WATER_TANK = "{\"name\": \"water_tank\", \"box\": {\"min\": [-20, 30, 100], \"max\": [20, 60, 160]}, \"capacity\": 20000}";
+    private static final String BUNKER = "{\"name\": \"coal_bunker\", \"box\": {\"min\": [-20, 60, 100], \"max\": [20, 80, 160]}, \"capacity\": 8000}";
+    private static final String BATTERY = "{\"name\": \"battery\", \"box\": {\"min\": [-20, 30, 100], \"max\": [20, 60, 160]}, \"capacity\": 600000}";
+
+    // A steam locomotive runs on the water in its tank and the coal in its bunker, and needs both. Left to itself it's a
+    // superheated engine: 10 mB of water a kWh, 7 mB boiled by each kg of coal, and 3% of its full rate standing in
+    // steam. Coal goes in through the bunker's top slot, a piece 100 kg and a block 900.
+    static void steam(GameTestHelper helper) {
+        StockDefinition.Engine engine = engine("{\"power\": 1000000, \"tractive_effort\": 200000, \"max_speed\": 25, \"steam\": {\"tank\": " + WATER_TANK
+                + ", \"bunker\": " + BUNKER + "}}");
+        StockDefinition.Steam steam = engine.steam().get();
+        helper.assertTrue(steam.steamRate() == 10 && steam.evaporation() == 7 && steam.standby() == 0.03 && steam.water().equals(FluidTags.WATER),
+                Component.literal("what's left out is a superheated engine's, got " + steam));
+        helper.assertTrue(near(steam.water(1e6, 1), 10000) && near(steam.coal(1e6, 1), 10000 / 7.0) && near(steam.water(1e6, 0), 300) && near(steam.coal(1e6, 0), 300 / 7.0),
+                Component.literal("1,000 kW takes 10,000 mB of water and 1,429 kg of coal an hour, and 3% of that standing"));
+        helper.assertTrue(StockDefinition.Engine.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("{\"power\": 1000000, \"tractive_effort\": 200000, \"max_speed\": 25,"
+                + " \"steam\": {\"tank\": " + WATER_TANK + ", \"bunker\": " + BUNKER + "}, \"electric\": {\"battery\": " + BATTERY + "}}")).isError(),
+                Component.literal("an engine is one kind"));
+        StockDefinition definition = with(helper, engine);
+        Fluid diesel = BuiltInRegistries.FLUID.getValue(Identifier.parse("arcforge:diesel"));
+        helper.assertTrue(definition.store(StockDefinition.Hold.TANK).get().name().equals("water_tank") && definition.store(StockDefinition.Hold.BUNKER).get().capacity() == 8000
+                && definition.store(StockDefinition.Hold.BATTERY).isEmpty() && definition.holds(Fluids.WATER) && !definition.holds(diesel),
+                Component.literal("its stores: a tank that takes water, and a bunker"));
+
+        line(helper, 0, 19, 1);
+        Vehicle vehicle = place(helper, MP15DC, MIDDLE, EAST);
+        LocomotiveEntity locomotive = (LocomotiveEntity) entity(helper, vehicle);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        // Cold and empty, then with water and no coal: nothing.
+        vehicle.setControls(Vehicle.NOTCHES, 1, 0);
+        helper.assertTrue(Train.run(vehicle, engine, 0) == 0, Component.literal("empty, it doesn't pull"));
+        vehicle.setFluid(Fluids.WATER, 20000);
+        helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && vehicle.using() == 0, Component.literal("nor with water and no fire"));
+
+        // Coal through the bunker's top slot, while there's room for the whole piece; and nothing else.
+        helper.assertTrue(StockStoreMenu.accepts(StockDefinition.Hold.BUNKER, new ItemStack(Items.COAL)) && StockStoreMenu.accepts(StockDefinition.Hold.BUNKER, new ItemStack(Items.CHARCOAL))
+                && StockStoreMenu.accepts(StockDefinition.Hold.BUNKER, new ItemStack(Items.COAL_BLOCK)) && !StockStoreMenu.accepts(StockDefinition.Hold.BUNKER, new ItemStack(Items.STONE))
+                && !StockStoreMenu.accepts(StockDefinition.Hold.BUNKER, new ItemStack(Items.WATER_BUCKET)), Component.literal("coal, charcoal and blocks of coal are coal"));
+        StockStoreMenu bunker = new StockStoreMenu(1, player.getInventory(), locomotive, StockDefinition.Hold.BUNKER);
+        bunker.getSlot(StockStoreMenu.SLOT_IN).set(new ItemStack(Items.COAL, 3));
+        helper.assertTrue(bunker.transfer(vehicle, definition) && near(vehicle.coal(), 100) && bunker.getSlot(StockStoreMenu.SLOT_IN).getItem().getCount() == 2,
+                Component.literal("a piece of coal is 100 kg, got " + vehicle.coal()));
+        bunker.getSlot(StockStoreMenu.SLOT_IN).set(new ItemStack(Items.COAL_BLOCK));
+        helper.assertTrue(bunker.transfer(vehicle, definition) && near(vehicle.coal(), 1000) && bunker.getSlot(StockStoreMenu.SLOT_IN).getItem().isEmpty(),
+                Component.literal("a block of it 900, got " + vehicle.coal()));
+        vehicle.setCoal(7950);
+        bunker.getSlot(StockStoreMenu.SLOT_IN).set(new ItemStack(Items.COAL));
+        helper.assertTrue(!bunker.transfer(vehicle, definition) && near(vehicle.coal(), 7950), Component.literal("a piece the bunker has no room for stays out"));
+        vehicle.setCoal(7900);
+        helper.assertTrue(bunker.transfer(vehicle, definition) && near(vehicle.coal(), 8000), Component.literal("and goes in when it has"));
+        helper.assertFalse(bunker.transfer(), Component.literal("the MP15DC itself has no bunker"));
+        // Water through the tank's, and not Diesel.
+        StockStoreMenu tank = new StockStoreMenu(2, player.getInventory(), locomotive, StockDefinition.Hold.TANK);
+        vehicle.setFluid(Fluids.EMPTY, 0);
+        tank.getSlot(StockStoreMenu.SLOT_IN).set(new ItemStack(diesel.getBucket()));
+        helper.assertFalse(tank.transfer(vehicle, definition), Component.literal("Diesel isn't water"));
+        tank.getSlot(StockStoreMenu.SLOT_IN).set(new ItemStack(Items.WATER_BUCKET));
+        helper.assertTrue(tank.transfer(vehicle, definition) && vehicle.fluid() == Fluids.WATER && vehicle.fluidAmount() == 1000, Component.literal("a bucket of water fills the tank"));
+
+        // In steam with the regulator shut: 3% of its full rate. Pulling at its whole power: all of it.
+        vehicle.setFluid(Fluids.WATER, 20000);
+        vehicle.setControls(0, 1, Vehicle.NOTCHES);
+        helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && near(vehicle.using(), 300) && near(vehicle.firing(), 300 / 7.0) && vehicle.output() == 0,
+                Component.literal("standing in steam, got " + vehicle.using() + " mB and " + vehicle.firing() + " kg an hour"));
+        vehicle.setControls(Vehicle.NOTCHES, 1, 0);
+        helper.assertTrue(near(Train.run(vehicle, engine, 10), 100000) && near(vehicle.output(), 1e6) && near(vehicle.using(), 10000) && near(vehicle.firing(), 10000 / 7.0),
+                Component.literal("at its whole power, got " + vehicle.using() + " mB and " + vehicle.firing() + " kg an hour"));
+        // Eighty ticks of that: 11 mB of water and a little under 1.6 kg of coal.
+        for (int tick = 0; tick < 80; tick++) {
+            helper.assertTrue(Train.consume(vehicle, engine), Component.literal("it uses them up"));
+        }
+        helper.assertTrue(vehicle.fluidAmount() == 20000 - 11 && near(8000 - vehicle.coal(), 80 * 10000 / 7.0 / 72000),
+                Component.literal("after four seconds, " + vehicle.fluidAmount() + " mB and " + vehicle.coal() + " kg left"));
+        // The reverser centred, the fire's banked. Out of coal or of water, it stops.
+        vehicle.setControls(0, 0, Vehicle.NOTCHES);
+        helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && vehicle.using() == 0 && vehicle.firing() == 0, Component.literal("in neutral it uses nothing"));
+        vehicle.setControls(Vehicle.NOTCHES, 1, 0);
+        vehicle.setCoal(0);
+        helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && vehicle.using() == 0, Component.literal("out of coal it stops"));
+        vehicle.setCoal(1234.5);
+        vehicle.setFluid(Fluids.EMPTY, 0);
+        helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && vehicle.firing() == 0, Component.literal("and out of water"));
+        Vehicle saved = Vehicle.CODEC.parse(NbtOps.INSTANCE, Vehicle.CODEC.encodeStart(NbtOps.INSTANCE, vehicle).getOrThrow()).getOrThrow();
+        helper.assertTrue(near(saved.coal(), 1234.5), Component.literal("its coal is saved, got " + saved.coal()));
+        vehicle.setControls(0, 0, Vehicle.NOTCHES);
+        done(helper, vehicle);
+    }
+
+    // An electric locomotive runs on the FE in its battery: what its motors draw and 2% of its power for its
+    // auxiliaries, at the config's 128 FE a kWh. The battery is charged from what holds FE, through its top slot.
+    static void electric(GameTestHelper helper) {
+        StockDefinition.Engine engine = engine("{\"power\": 4000000, \"tractive_effort\": 300000, \"max_speed\": 40, \"electric\": {\"battery\": " + BATTERY + "}}");
+        helper.assertTrue(engine.electric().get().auxiliary() == 0.02, Component.literal("its auxiliaries, left out, are 2%"));
+        StockDefinition definition = with(helper, engine);
+        helper.assertTrue(definition.store(StockDefinition.Hold.BATTERY).get().capacity() == 600000 && definition.store(StockDefinition.Hold.TANK).isEmpty()
+                && definition.store(StockDefinition.Hold.BUNKER).isEmpty() && !definition.holds(Fluids.WATER), Component.literal("its one store is its battery"));
+
+        line(helper, 0, 19, 1);
+        Vehicle vehicle = place(helper, MP15DC, MIDDLE, EAST);
+        LocomotiveEntity locomotive = (LocomotiveEntity) entity(helper, vehicle);
+        vehicle.setControls(Vehicle.NOTCHES, 1, 0);
+        helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && vehicle.output() == 0, Component.literal("flat, it doesn't pull"));
+        vehicle.setEnergy(1000);
+        vehicle.setControls(0, 1, Vehicle.NOTCHES);
+        helper.assertTrue(Train.run(vehicle, engine, 0) == 0 && near(vehicle.output(), 80000), Component.literal("switched on it draws its auxiliaries' 80 kW, got " + vehicle.output()));
+        vehicle.setControls(Vehicle.NOTCHES, 1, 0);
+        helper.assertTrue(near(Train.run(vehicle, engine, 20), 200000) && near(vehicle.output(), 4080000) && vehicle.using() == 0 && vehicle.firing() == 0,
+                Component.literal("at its whole power it draws that and the motors' 4,000 kW, got " + vehicle.output()));
+        // A tick of 4,080 kW at 128 FE a kWh: 522,240 FE an hour, 7.25 a tick.
+        helper.assertTrue(Train.consume(vehicle, engine) && near(1000 - vehicle.energy(), 4080 * 128 / 72000.0), Component.literal("a tick of that leaves " + vehicle.energy() + " FE"));
+        vehicle.setEnergy(5);
+        helper.assertTrue(Train.consume(vehicle, engine) && vehicle.energy() == 0 && Train.run(vehicle, engine, 20) == 0, Component.literal("it runs the battery flat, and stops"));
+        vehicle.setEnergy(4321.5);
+        Vehicle saved = Vehicle.CODEC.parse(NbtOps.INSTANCE, Vehicle.CODEC.encodeStart(NbtOps.INSTANCE, vehicle).getOrThrow()).getOrThrow();
+        helper.assertTrue(near(saved.energy(), 4321.5), Component.literal("its charge is saved, got " + saved.energy()));
+
+        // Something holding FE that gives it up again (one of Arcforge's), with some in it.
+        ItemStack charged = ItemStack.EMPTY;
+        for (Item item : BuiltInRegistries.ITEM) {
+            if (new ItemStack(item).isEmpty()) {
+                continue;
+            }
+            ItemStacksResourceHandler one = new ItemStacksResourceHandler(1);
+            one.set(0, ItemResource.of(new ItemStack(item)), 1);
+            EnergyHandler held = ItemAccess.forHandlerIndexStrict(one, 0).getCapability(Capabilities.Energy.ITEM);
+            if (held == null) {
+                continue;
+            }
+            try (Transaction transaction = Transaction.openRoot()) {
+                if (held.insert(2000, transaction) > 0 && held.extract(1, transaction) > 0) {
+                    held.insert(1, transaction);
+                    transaction.commit();
+                    charged = one.getResource(0).toStack(1);
+                }
+            }
+            if (!charged.isEmpty()) {
+                break;
+            }
+        }
+        helper.assertFalse(charged.isEmpty(), Component.literal("Arcforge has something that holds FE and gives it back"));
+        helper.assertTrue(StockStoreMenu.accepts(StockDefinition.Hold.BATTERY, charged) && !StockStoreMenu.accepts(StockDefinition.Hold.BATTERY, new ItemStack(Items.COAL)),
+                Component.literal("what holds FE goes in a battery's top slot"));
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        StockStoreMenu battery = new StockStoreMenu(1, player.getInventory(), locomotive, StockDefinition.Hold.BATTERY);
+        vehicle.setEnergy(0);
+        battery.getSlot(StockStoreMenu.SLOT_IN).set(charged.copy());
+        int ticks = 0;
+        while (battery.getSlot(StockStoreMenu.SLOT_OUT).getItem().isEmpty() && ticks++ < 4000) {
+            battery.transfer(vehicle, definition);
+        }
+        helper.assertTrue(vehicle.energy() > 0 && vehicle.energy() <= 2000 && battery.getSlot(StockStoreMenu.SLOT_IN).getItem().isEmpty()
+                && ItemStack.isSameItem(battery.getSlot(StockStoreMenu.SLOT_OUT).getItem(), charged),
+                Component.literal("it's drained into the battery and passed on: " + vehicle.energy() + " FE from " + charged));
+        // A full battery takes no more.
+        vehicle.setEnergy(600000);
+        battery.getSlot(StockStoreMenu.SLOT_OUT).set(ItemStack.EMPTY);
+        battery.getSlot(StockStoreMenu.SLOT_IN).set(charged.copy());
+        helper.assertTrue(!battery.transfer(vehicle, definition) && vehicle.energy() == 600000 && !battery.getSlot(StockStoreMenu.SLOT_IN).getItem().isEmpty(),
+                Component.literal("a full battery takes no more"));
+        vehicle.setControls(0, 0, Vehicle.NOTCHES);
         done(helper, vehicle);
     }
 
@@ -1241,7 +1485,7 @@ final class StockGameTests {
     // Stands an MP15DC with its middle at pos, which has to work, with a full tank of Diesel.
     private static Vehicle place(GameTestHelper helper, BlockPos pos, Vec3d facing) {
         Vehicle vehicle = place(helper, MP15DC, pos, facing);
-        vehicle.setFuel(BuiltInRegistries.FLUID.getValue(Identifier.parse("arcforge:diesel")), mp15dc(helper).engine().get().diesel().get().tank().capacity());
+        vehicle.setFluid(BuiltInRegistries.FLUID.getValue(Identifier.parse("arcforge:diesel")), mp15dc(helper).engine().get().diesel().get().tank().capacity());
         return vehicle;
     }
 

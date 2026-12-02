@@ -10,7 +10,6 @@ import java.util.List;
 import net.minecraft.util.Mth;
 import org.jspecify.annotations.Nullable;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -20,20 +19,15 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.material.Fluid;
-import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.fluids.FluidStack;
 import net.zagdrath.arcforge.railroading.config.RailroadingConfig;
-import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.TrackTurnouts;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 import net.zagdrath.arcforge.railroading.track.graph.TrackGraph;
@@ -53,8 +47,8 @@ import net.zagdrath.arcforge.railroading.train.Vehicle;
 // standing against that end, or lets go of what's coupled there. The switch key throws the next switch ahead of the
 // train.
 //
-// A diesel-electric's fuel tank is opened by looking at it on the locomotive and using it (StockTargets): FuelTankMenu.
-// What it holds and what the engine is doing are synced to every client, for that screen and the driver's.
+// What its engine is doing is synced to every client, for the screens of its stores (StockStoreMenu) and the driver's
+// line.
 public class LocomotiveEntity extends StockEntity {
     // How many ticks a held key takes to move its handle another notch.
     private static final int REPEAT = 4;
@@ -64,12 +58,10 @@ public class LocomotiveEntity extends StockEntity {
     private static final EntityDataAccessor<Integer> DATA_CONTROLS = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> DATA_SPEED = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> DATA_NOTICE = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.INT);
-    // What's in its fuel tank: how many mB, and of which fluid, by its number in the registry. And what its engine is
-    // doing: the electricity its generator is giving, in kW, in the low sixteen bits, and above them the fuel it's
-    // burning, in mB an hour.
-    private static final EntityDataAccessor<Integer> DATA_FUEL = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.INT);
-    private static final EntityDataAccessor<Integer> DATA_FUEL_FLUID = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.INT);
+    // What its engine is doing: the power it's giving, in kW, in the low sixteen bits, and above them what it's using
+    // from its tank, in mB an hour; and the coal it's burning, in kg an hour.
     private static final EntityDataAccessor<Integer> DATA_PLANT = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> DATA_FIRING = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.INT);
 
     // What a notice says: the coupler coupled, let go, or had nothing to couple to; there's no switch ahead, or the
     // driver may not throw it; and from NOTICE_SWITCH on, a switch thrown, to the route that many along SWITCH_ROUTES.
@@ -81,8 +73,6 @@ public class LocomotiveEntity extends StockEntity {
     private static final double SIT_REACH = 6;
     // How far ahead of the train along the track the switch key reaches, in blocks.
     private static final double SWITCH_REACH = 128;
-    // How far from the fuel tank a player's eyes may be for them to open it, and keep it open, in blocks.
-    private static final double TANK_REACH = 7;
 
     // Server side, of the driver's keys: how long forward or back has been held, and whether left or right was down.
     private int held;
@@ -103,67 +93,40 @@ public class LocomotiveEntity extends StockEntity {
         entityData.define(DATA_CONTROLS, 0);
         entityData.define(DATA_SPEED, 0);
         entityData.define(DATA_NOTICE, 0);
-        entityData.define(DATA_FUEL, 0);
-        entityData.define(DATA_FUEL_FLUID, BuiltInRegistries.FLUID.getId(Fluids.EMPTY));
         entityData.define(DATA_PLANT, 0);
+        entityData.define(DATA_FIRING, 0);
     }
 
-    // Its fuel tank, or null when it hasn't one.
-    public StockDefinition.@Nullable Tank tank() {
+    // What its engine can't run for want of, as a client has it: "fuel", "water", "coal" or "power"; or null when it has
+    // what it runs on.
+    public @Nullable String outOf() {
         StockDefinition definition = definition();
-        return definition == null ? null : definition.engine().flatMap(StockDefinition.Engine::tank).orElse(null);
+        StockDefinition.Engine engine = definition == null ? null : definition.engine().orElse(null);
+        if (engine == null) {
+            return null;
+        }
+        if (engine.diesel().isPresent()) {
+            return stored(StockDefinition.Hold.TANK) <= 0 ? "fuel" : null;
+        }
+        if (engine.steam().isPresent()) {
+            return stored(StockDefinition.Hold.TANK) <= 0 ? "water" : stored(StockDefinition.Hold.BUNKER) <= 0 ? "coal" : null;
+        }
+        return engine.electric().isPresent() && stored(StockDefinition.Hold.BATTERY) <= 0 ? "power" : null;
     }
 
-    // What's in its fuel tank, as a client has it from the server.
-    public FluidStack fuel() {
-        int amount = entityData.get(DATA_FUEL);
-        Fluid fluid = BuiltInRegistries.FLUID.byId(entityData.get(DATA_FUEL_FLUID));
-        return amount <= 0 || fluid == Fluids.EMPTY ? FluidStack.EMPTY : new FluidStack(fluid, amount);
-    }
-
-    // Whether it has a fuel tank with nothing in it: its engine won't run.
-    public boolean outOfFuel() {
-        return tank() != null && entityData.get(DATA_FUEL) <= 0;
-    }
-
-    // What its engine is doing, as a client has it: the electricity its generator is giving, in kW, and the fuel it's
-    // burning, in mB an hour of play (so with the config's fuelUse in it). Neither while it's shut down.
+    // What its engine is doing, as a client has it: the power it's giving, in kW (a diesel-electric's generator, a steam
+    // engine's cylinders, what an electric one draws); what it's using from its tank, in mB an hour of play (so with the
+    // config's fuelUse in it); and the coal it's burning, in kg an hour of play. None of them while it's shut down.
     public int outputKw() {
         return entityData.get(DATA_PLANT) & 0xFFFF;
     }
 
-    public int burning() {
+    public int using() {
         return entityData.get(DATA_PLANT) >>> 16;
     }
 
-    // Whether a player is near enough the fuel tank to have it open: their eyes within reach of its box.
-    public boolean tankReached(Player player) {
-        StockDefinition.Tank tank = tank();
-        if (tank == null) {
-            return false;
-        }
-        Vec3d eye = TrackNodes.toVec3d(player.getEyePosition().subtract(position()));
-        StockFrame frame = frame();
-        double[] at = {eye.dot(frame.right()), eye.dot(frame.up()), -eye.dot(frame.forward())};
-        Vec3d min = tank.box().min().scale(StockDefinition.PX), max = tank.box().max().scale(StockDefinition.PX);
-        double[] low = {min.x(), min.y(), min.z()}, high = {max.x(), max.y(), max.z()};
-        double square = 0;
-        for (int axis = 0; axis < 3; axis++) {
-            double off = Math.max(0, Math.max(low[axis] - at[axis], at[axis] - high[axis]));
-            square += off * off;
-        }
-        return square <= TANK_REACH * TANK_REACH;
-    }
-
-    // A player opens the fuel tank, which they have to be near. Says whether it's theirs to open.
-    public boolean useTank(Player player) {
-        StockDefinition.Tank tank = tank();
-        if (tank == null || vehicle() == null || !tankReached(player)) {
-            return false;
-        }
-        player.openMenu(new SimpleMenuProvider((containerId, inventory, opener) -> new FuelTankMenu(containerId, inventory, this), partName(tank.name())),
-                buffer -> buffer.writeVarInt(getId()));
-        return true;
+    public int firing() {
+        return entityData.get(DATA_FIRING);
     }
 
     // The controls and the speed, as a client has them from the server.
@@ -300,10 +263,10 @@ public class LocomotiveEntity extends StockEntity {
         }
         entityData.set(DATA_CONTROLS, vehicle.throttle() | vehicle.reverser() + 1 << 4 | vehicle.brake() << 8);
         entityData.set(DATA_SPEED, (int) Math.round(Math.abs(vehicle.train().speed()) * 3.6));
-        entityData.set(DATA_FUEL, vehicle.fuelAmount());
-        entityData.set(DATA_FUEL_FLUID, BuiltInRegistries.FLUID.getId(vehicle.fuel()));
+        double fuelUse = RailroadingConfig.FUEL_USE.get();
         entityData.set(DATA_PLANT, (int) Math.clamp(Math.round(vehicle.output() / 1000), 0, 0xFFFF)
-                | (int) Math.clamp(Math.round(vehicle.burning() * RailroadingConfig.FUEL_USE.get()), 0, 0x7FFF) << 16);
+                | (int) Math.clamp(Math.round(vehicle.using() * fuelUse), 0, 0x7FFF) << 16);
+        entityData.set(DATA_FIRING, (int) Math.clamp(Math.round(vehicle.firing() * fuelUse), 0, Integer.MAX_VALUE));
     }
 
     // A tick of the driver's keys on the controls. Says whether it moved any. Public for tests.

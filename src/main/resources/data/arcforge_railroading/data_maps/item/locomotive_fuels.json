@@ -1,0 +1,22 @@
+{
+  "values": {
+    "#minecraft:coals": {
+      "kg": 100
+    },
+    "minecraft:coal_block": {
+      "kg": 900
+    },
+    "arcforge:coal_coke": {
+      "kg": 100
+    },
+    "arcforge:coal_coke_block": {
+      "kg": 900
+    },
+    "arcforge:petroleum_coke": {
+      "kg": 100
+    },
+    "arcforge:bio_coal": {
+      "kg": 100
+    }
+  }
+}

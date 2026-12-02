@@ -10,6 +10,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.ItemStack;
@@ -116,9 +118,11 @@ final class TrackBlockGameTests {
         helper.succeed();
     }
 
-    @SuppressWarnings("removal")
+    // NeoForge's fake player, not the test framework's mock server player: that one joins the server as a real player
+    // does, and other mods' packets to a player joining (Curios's, which Arcforge brings) can't be sent to it.
     private static ServerPlayer player(GameTestHelper helper, float yaw) {
-        ServerPlayer player = helper.makeMockServerPlayerInLevel();
+        ServerPlayer player = FakePlayerFactory.getMinecraft(helper.getLevel());
+        player.setGameMode(GameType.CREATIVE);
         player.setYRot(yaw);
         return player;
     }

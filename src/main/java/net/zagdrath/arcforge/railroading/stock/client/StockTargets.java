@@ -31,13 +31,14 @@ import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // The parts of stock a player uses by looking at them: its doors, which open and shut; the driver's chair, which they
-// sit down in; and a locomotive's fuel tank, which they open. Each client tick the part under the crosshair is found,
-// the nearest within the player's reach with no block in the way: a door by the box round its model, turned as far as
-// it's open; the chair by the box round its own; the tank by the box its definition gives. StockHud says what it is and
+// sit down in; and its stores (its tank, a steam locomotive's bunker, an electric one's battery), which they open. Each
+// client tick the part under the crosshair is found, the nearest within the player's reach with no block in the way: a
+// door by the box round its model, turned as far as it's open; the chair by the box round its own; a store by the box
+// its definition gives. StockHud says what it is and
 // what using it does; the use key, pressed, does it (the server is asked to), and nothing else that press.
 public final class StockTargets {
-    // A part aimed at: the stock, which part (a door's place in the definition, or StockUsePayload.CHAIR or TANK), what
-    // it's called and what using it does.
+    // A part aimed at: the stock, which part (a door's place in the definition, StockUsePayload.CHAIR, or one of its
+    // stores as StockUsePayload.store has it), what it's called and what using it does.
     public record Target(StockEntity stock, int part, Component name, Component action) {}
 
     private static final String PREFIX = "message." + ArcforgeRailroading.MODID + ".stock.use.";
@@ -123,13 +124,16 @@ public final class StockTargets {
                     best = new Target(stock, StockUsePayload.CHAIR, stock.partName(chair.name()), Component.translatable(PREFIX + "sit", key));
                 }
             }
-            StockDefinition.Tank tank = stock instanceof LocomotiveEntity locomotive ? locomotive.tank() : null;
-            if (tank != null) {
-                Vec3d min = tank.box().min().scale(StockDefinition.PX), max = tank.box().max().scale(StockDefinition.PX);
+            for (StockDefinition.Hold hold : StockDefinition.Hold.values()) {
+                StockDefinition.Store store = definition.store(hold).orElse(null);
+                if (store == null) {
+                    continue;
+                }
+                Vec3d min = store.box().min().scale(StockDefinition.PX), max = store.box().max().scale(StockDefinition.PX);
                 double at = enters(new StockCollision.Box(min.x(), min.y(), min.z(), max.x(), max.y(), max.z()), from, way);
                 if (at < reach) {
                     reach = at;
-                    best = new Target(stock, StockUsePayload.TANK, stock.partName(tank.name()), Component.translatable(PREFIX + "open", key));
+                    best = new Target(stock, StockUsePayload.store(hold), stock.partName(store.name()), Component.translatable(PREFIX + "open", key));
                 }
             }
         }

@@ -40,17 +40,19 @@ public final class Vehicle {
             Codec.intRange(-1, 1).optionalFieldOf("reverser", 0).forGetter(Vehicle::reverser),
             Codec.intRange(0, NOTCHES).optionalFieldOf("brake", NOTCHES).forGetter(Vehicle::brake),
             Codec.INT.optionalFieldOf("doors", 0).forGetter(Vehicle::doors),
-            Fuel.CODEC.optionalFieldOf("fuel", Fuel.NONE).forGetter(vehicle -> new Fuel(vehicle.fuel, vehicle.fuelAmount, vehicle.fuelBurnt))
+            Tank.CODEC.optionalFieldOf("tank", Tank.NONE).forGetter(vehicle -> new Tank(vehicle.fluid, vehicle.fluidAmount, vehicle.fluidUsed)),
+            Codec.doubleRange(0, 1e12).optionalFieldOf("coal", 0.0).forGetter(Vehicle::coal),
+            Codec.doubleRange(0, 1e12).optionalFieldOf("energy", 0.0).forGetter(Vehicle::energy)
     ).apply(i, Vehicle::new));
 
-    // What's in a fuel tank, as it's saved: the fluid, how many mB of it, and how much of the next mB is burnt already.
-    private record Fuel(Fluid fluid, int amount, double burnt) {
-        static final Fuel NONE = new Fuel(Fluids.EMPTY, 0, 0);
-        static final Codec<Fuel> CODEC = RecordCodecBuilder.create(i -> i.group(
-                BuiltInRegistries.FLUID.byNameCodec().fieldOf("fluid").forGetter(Fuel::fluid),
-                Codec.intRange(0, Integer.MAX_VALUE).fieldOf("amount").forGetter(Fuel::amount),
-                Codec.doubleRange(0, 1).optionalFieldOf("burnt", 0.0).forGetter(Fuel::burnt)
-        ).apply(i, Fuel::new));
+    // What's in a tank, as it's saved: the fluid, how many mB of it, and how much of the next mB is used already.
+    private record Tank(Fluid fluid, int amount, double used) {
+        static final Tank NONE = new Tank(Fluids.EMPTY, 0, 0);
+        static final Codec<Tank> CODEC = RecordCodecBuilder.create(i -> i.group(
+                BuiltInRegistries.FLUID.byNameCodec().fieldOf("fluid").forGetter(Tank::fluid),
+                Codec.intRange(0, Integer.MAX_VALUE).fieldOf("amount").forGetter(Tank::amount),
+                Codec.doubleRange(0, 1).optionalFieldOf("used", 0.0).forGetter(Tank::used)
+        ).apply(i, Tank::new));
     }
 
     private final UUID id;
@@ -64,29 +66,33 @@ public final class Vehicle {
     private int throttle, reverser, brake;
     // Which of its doors stand open: a bit each, in its definition's order.
     private int doors;
-    // A locomotive's fuel tank: the fluid in it (none when it's empty), how many mB, and how much of the next mB is
-    // burnt already.
-    private Fluid fuel;
-    private int fuelAmount;
-    private double fuelBurnt;
+    // What it holds (see StockDefinition.Hold). Its tank, which is a locomotive's fuel or water or a wagon's load: the
+    // fluid in it (none when it's empty), how many mB, and how much of the next mB is used already. A steam
+    // locomotive's coal, in kg. An electric one's charge, in FE.
+    private Fluid fluid;
+    private int fluidAmount;
+    private double fluidUsed;
+    private double coal, energy;
     // Not saved: the train it's in, the entity showing it, and how many checks in a row have found its track gone.
     @Nullable Train train;
     @Nullable StockEntity entity;
     int trackChecksFailed;
-    // Nor what a locomotive's engine was doing last tick: the electricity its generator gave, in W, and the fuel it was
-    // burning, in mB an hour.
-    private double output, burning;
+    // Nor what a locomotive's engine was doing last tick: the power it gave, in W; what it was using from its tank, in mB
+    // an hour; and the coal it was burning, in kg an hour.
+    private double output, using, firing;
 
     // New stock stands with its brake on.
     public Vehicle(ResourceKey<StockDefinition> stock, StockPose pose) {
-        this(UUID.randomUUID(), stock, pose, false, 0, 0, NOTCHES, 0, Fuel.NONE);
+        this(UUID.randomUUID(), stock, pose, false, 0, 0, NOTCHES, 0, Tank.NONE, 0, 0);
     }
 
     private Vehicle(UUID id, ResourceKey<StockDefinition> stock, StockPose pose, boolean flipped, int throttle, int reverser, int brake, int doors,
-            Fuel fuel) {
+            Tank tank, double coal, double energy) {
         this.doors = doors;
-        setFuel(fuel.fluid, fuel.amount);
-        this.fuelBurnt = this.fuelAmount > 0 ? fuel.burnt : 0;
+        setFluid(tank.fluid, tank.amount);
+        this.fluidUsed = this.fluidAmount > 0 ? tank.used : 0;
+        this.coal = coal;
+        this.energy = energy;
         this.id = id;
         this.stock = stock;
         this.pose = pose;
@@ -174,53 +180,89 @@ public final class Vehicle {
         doors = open ? doors | 1 << door : doors & ~(1 << door);
     }
 
-    // The fluid in its fuel tank (Fluids.EMPTY when there's none), and how many mB of it.
-    public Fluid fuel() {
-        return fuel;
+    // The fluid in its tank (Fluids.EMPTY when there's none), and how many mB of it.
+    public Fluid fluid() {
+        return fluid;
     }
 
-    public int fuelAmount() {
-        return fuelAmount;
+    public int fluidAmount() {
+        return fluidAmount;
     }
 
-    // Puts this in its fuel tank, in place of what's there. Whoever does marks the Trains changed.
-    public void setFuel(Fluid fluid, int amount) {
+    // Puts this in its tank, in place of what's there. Whoever does marks the Trains changed.
+    public void setFluid(Fluid fluid, int amount) {
         boolean none = amount <= 0 || fluid == Fluids.EMPTY;
-        if (none || fluid != fuel) {
-            fuelBurnt = 0;
+        if (none || fluid != this.fluid) {
+            fluidUsed = 0;
         }
-        fuel = none ? Fluids.EMPTY : fluid;
-        fuelAmount = none ? 0 : amount;
+        this.fluid = none ? Fluids.EMPTY : fluid;
+        fluidAmount = none ? 0 : amount;
     }
 
-    // Burns some of its fuel, in mB (a small part of one, most ticks). Says whether a whole mB went from the tank.
-    boolean burn(double amount) {
-        if (fuelAmount <= 0 || amount <= 0) {
-            return false;
-        }
-        fuelBurnt += amount;
-        int whole = (int) Math.min(Math.floor(fuelBurnt), fuelAmount);
-        if (whole == 0) {
-            return false;
-        }
-        fuelBurnt -= whole;
-        setFuel(fuel, fuelAmount - whole);
-        return true;
+    // What its tank's fluid weighs, in kg: a mB is a litre, at the fluid's own density.
+    public double load() {
+        return fluidAmount <= 0 ? 0 : fluidAmount * Math.max(0, fluid.getFluidType().getDensity()) / 1000.0;
     }
 
-    // What its engine was doing last tick: the electricity its generator gave, in W, and the fuel it was burning, in mB
-    // an hour. Nothing for stock without an engine that burns fuel, or one that isn't running.
+    // The coal in its bunker, in kg, and the charge in its battery, in FE.
+    public double coal() {
+        return coal;
+    }
+
+    public double energy() {
+        return energy;
+    }
+
+    // Sets them. Whoever does marks the Trains changed.
+    public void setCoal(double coal) {
+        this.coal = Math.max(0, coal);
+    }
+
+    public void setEnergy(double energy) {
+        this.energy = Math.max(0, energy);
+    }
+
+    // Uses some of what's in its tank, in mB (a small part of one, most ticks), some of its coal, in kg, and some of
+    // its charge, in FE. Says whether any of them went.
+    boolean use(double fluid, double coal, double energy) {
+        boolean used = false;
+        if (fluidAmount > 0 && fluid > 0) {
+            fluidUsed += fluid;
+            int whole = (int) Math.min(Math.floor(fluidUsed), fluidAmount);
+            fluidUsed -= whole;
+            setFluid(this.fluid, fluidAmount - whole);
+            used = true;
+        }
+        if (this.coal > 0 && coal > 0) {
+            this.coal = Math.max(0, this.coal - coal);
+            used = true;
+        }
+        if (this.energy > 0 && energy > 0) {
+            this.energy = Math.max(0, this.energy - energy);
+            used = true;
+        }
+        return used;
+    }
+
+    // What its engine was doing last tick: the power it gave, in W (a diesel-electric's generator, a steam engine's
+    // cylinders, what an electric one drew); what it was using from its tank, in mB an hour (fuel, or water); and the
+    // coal it was burning, in kg an hour. Nothing for stock without an engine, or one that isn't running.
     public double output() {
         return output;
     }
 
-    public double burning() {
-        return burning;
+    public double using() {
+        return using;
     }
 
-    void setPlant(double output, double burning) {
+    public double firing() {
+        return firing;
+    }
+
+    void setPlant(double output, double using, double firing) {
         this.output = output;
-        this.burning = burning;
+        this.using = using;
+        this.firing = firing;
     }
 
     // The train it's in.

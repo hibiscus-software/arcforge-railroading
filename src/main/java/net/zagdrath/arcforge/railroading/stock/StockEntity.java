@@ -10,6 +10,7 @@ import org.joml.Vector3fc;
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -21,6 +22,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
+import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -33,12 +35,15 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.material.PushReaction;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.entity.PartEntity;
+import net.neoforged.neoforge.fluids.FluidStack;
 import net.zagdrath.arcforge.railroading.registry.ModItems;
 import net.zagdrath.arcforge.railroading.registry.ModSounds;
 import net.zagdrath.arcforge.railroading.registry.ModRegistries;
@@ -59,6 +64,9 @@ import net.zagdrath.arcforge.railroading.train.Vehicle;
 // end of a locomotive. A client eases its position and those directions towards the server's over the same few ticks,
 // turns the wheels by how far it has seen the stock roll, swings a coupler's knuckle shut when it couples, and rocks the
 // stock back and forth a little as it does.
+//
+// What its vehicle holds (its tank's fluid, its coal, its charge) is synced to every client too, for the screens of its
+// stores: each is opened by looking at it on the stock and using it (StockTargets, StockStoreMenu).
 //
 // A long thing on a diagonal doesn't fit in one upright box, so it's clicked and hit by its parts (StockPart), a row of
 // boxes along the body, which creatures bump into too. Players are stopped by its real shape, on their own clients
@@ -83,6 +91,14 @@ public abstract class StockEntity extends VehicleEntity {
     private static final EntityDataAccessor<Byte> DATA_COUPLED = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.BYTE);
     // Which of its doors stand open, a bit each.
     private static final EntityDataAccessor<Integer> DATA_DOORS = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.INT);
+    // What its vehicle holds: its tank's fluid, how many mB and of which fluid, by its number in the registry; its
+    // coal, in kg; and its charge, in FE. The last two rounded up, so there's none only when there is none.
+    private static final EntityDataAccessor<Integer> DATA_TANK = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> DATA_TANK_FLUID = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> DATA_COAL = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> DATA_ENERGY = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.INT);
+    // How far from one of its stores a player's eyes may be for them to open it, and keep it open, in blocks.
+    private static final double STORE_REACH = 7;
     // How many ticks a door takes to swing open or shut; how far a player may be from a door's hinge to work it, across
     // the ground, in blocks; and how fast an empty chair turns back to face the front, in degrees a tick.
     private static final int DOOR_TICKS = 8;
@@ -142,6 +158,10 @@ public abstract class StockEntity extends VehicleEntity {
         entityData.define(DATA_FRONT_AIM, new Vector3f());
         entityData.define(DATA_REAR_AIM, new Vector3f());
         entityData.define(DATA_DOORS, 0);
+        entityData.define(DATA_TANK, 0);
+        entityData.define(DATA_TANK_FLUID, BuiltInRegistries.FLUID.getId(Fluids.EMPTY));
+        entityData.define(DATA_COAL, 0);
+        entityData.define(DATA_ENERGY, 0);
     }
 
     // What it shows.
@@ -291,6 +311,66 @@ public abstract class StockEntity extends VehicleEntity {
         return true;
     }
 
+    // One of its stores, or null when it hasn't that one.
+    public StockDefinition.@Nullable Store store(StockDefinition.Hold hold) {
+        StockDefinition definition = definition();
+        return definition == null ? null : definition.store(hold).orElse(null);
+    }
+
+    // What's in its tank, as a client has it from the server.
+    public FluidStack tankFluid() {
+        int amount = entityData.get(DATA_TANK);
+        Fluid fluid = BuiltInRegistries.FLUID.byId(entityData.get(DATA_TANK_FLUID));
+        return amount <= 0 || fluid == Fluids.EMPTY ? FluidStack.EMPTY : new FluidStack(fluid, amount);
+    }
+
+    // How much is in one of its stores, as a client has it: mB in its tank, kg of coal in its bunker, FE in its battery.
+    public int stored(StockDefinition.Hold hold) {
+        return entityData.get(switch (hold) {
+            case TANK -> DATA_TANK;
+            case BUNKER -> DATA_COAL;
+            case BATTERY -> DATA_ENERGY;
+        });
+    }
+
+    // Tells the clients what its vehicle holds.
+    private void syncStores(Vehicle vehicle) {
+        entityData.set(DATA_TANK, vehicle.fluidAmount());
+        entityData.set(DATA_TANK_FLUID, BuiltInRegistries.FLUID.getId(vehicle.fluid()));
+        entityData.set(DATA_COAL, (int) Math.min(Integer.MAX_VALUE, Math.ceil(vehicle.coal())));
+        entityData.set(DATA_ENERGY, (int) Math.min(Integer.MAX_VALUE, Math.ceil(vehicle.energy())));
+    }
+
+    // Whether a player is near enough one of its stores to have it open: their eyes within reach of its box.
+    public boolean storeReached(Player player, StockDefinition.Hold hold) {
+        StockDefinition.Store store = store(hold);
+        if (store == null) {
+            return false;
+        }
+        Vec3d eye = TrackNodes.toVec3d(player.getEyePosition().subtract(position()));
+        StockFrame frame = frame();
+        double[] at = {eye.dot(frame.right()), eye.dot(frame.up()), -eye.dot(frame.forward())};
+        Vec3d min = store.box().min().scale(StockDefinition.PX), max = store.box().max().scale(StockDefinition.PX);
+        double[] low = {min.x(), min.y(), min.z()}, high = {max.x(), max.y(), max.z()};
+        double square = 0;
+        for (int axis = 0; axis < 3; axis++) {
+            double off = Math.max(0, Math.max(low[axis] - at[axis], at[axis] - high[axis]));
+            square += off * off;
+        }
+        return square <= STORE_REACH * STORE_REACH;
+    }
+
+    // A player opens one of its stores, which they have to be near. Says whether it's theirs to open.
+    public boolean useStore(Player player, StockDefinition.Hold hold) {
+        StockDefinition.Store store = store(hold);
+        if (store == null || vehicle() == null || !storeReached(player, hold)) {
+            return false;
+        }
+        player.openMenu(new SimpleMenuProvider((containerId, inventory, opener) -> new StockStoreMenu(containerId, inventory, this, hold), partName(store.name())),
+                buffer -> buffer.writeVarInt(getId()).writeByte(hold.ordinal()));
+        return true;
+    }
+
     // The frame its body stands in: on a client as drawn now, on the server as it is.
     protected StockFrame frame() {
         return StockFrame.of(level().isClientSide() && easing >= 0 ? drawn[0] : forward());
@@ -436,6 +516,7 @@ public abstract class StockEntity extends VehicleEntity {
             // Not a vehicle's entity (any more): one loaded from a world saved before there were trains, or a stray.
             discard();
         } else if (level() instanceof ServerLevel level) {
+            syncStores(vehicle);
             // A player standing on it is standing on something, though the server has no block to show for it: it isn't
             // to throw them out for flying.
             AABB near = getBoundingBox().inflate(1);

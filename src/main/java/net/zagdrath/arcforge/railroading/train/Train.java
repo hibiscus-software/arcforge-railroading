@@ -161,18 +161,20 @@ public final class Train {
         for (int i = 0; i < vehicles.size(); i++) {
             Vehicle vehicle = vehicles.get(i);
             StockDefinition definition = definitions.get(i);
-            double weight = definition.mass() * GRAVITY;
+            // A tank for a load weighs what's in it too. (A locomotive's weight is with its fuel and water aboard.)
+            double loaded = definition.mass() + (definition.tank().isPresent() ? vehicle.load() : 0);
+            double weight = loaded * GRAVITY;
             int brake = trainBrake < 0 ? vehicle.brake() : trainBrake;
-            mass += definition.mass();
+            mass += loaded;
             // The way it faces tips up on a climb, which its weight pulls it back down.
             pull -= weight * vehicle.pose().forward().y() * vehicle.facing();
             hold += weight * (ROLLING + BRAKING * brake / Vehicle.NOTCHES) + AIR * speed * speed;
             if (definition.engine().isPresent()) {
                 // The way it's pulling, along the train, and how hard at the train's speed that way.
                 int way = vehicle.reverser() * vehicle.facing();
-                double pulls = run(vehicle, definition.engine().get(), speed * way);
-                pull += way * pulls;
-                burnt |= definition.engine().get().diesel().isPresent() && vehicle.burn(vehicle.burning() * RailroadingConfig.FUEL_USE.get() * TICK / 3600);
+                StockDefinition.Engine engine = definition.engine().get();
+                pull += way * run(vehicle, engine, speed * way);
+                burnt |= consume(vehicle, engine);
             }
         }
         if (speed == 0) {
@@ -187,24 +189,50 @@ public final class Train {
         return burnt;
     }
 
+    // Takes from a locomotive what its engine used in the tick it has just run (see run): fuel or water from its tank,
+    // coal from its bunker, charge from its battery, each as fast as the engine was using it, times the config's
+    // fuelUse. Says whether anything went.
+    public static boolean consume(Vehicle vehicle, StockDefinition.Engine engine) {
+        // An hour's worth is 72,000 ticks'.
+        double hours = RailroadingConfig.FUEL_USE.get() * TICK / 3600;
+        return vehicle.use(vehicle.using() * hours, vehicle.firing() * hours,
+                engine.electric().isPresent() ? vehicle.output() / 1000 * RailroadingConfig.FE_PER_KWH.get() * hours : 0);
+    }
+
     // A tick of a locomotive's engine, at the train's speed the way its reverser is set (in m/s): says how hard it
     // pulls, in N, and leaves with the vehicle what the engine is doing (Vehicle.output, Vehicle.burning).
     //
-    // A diesel-electric's engine runs while its reverser is out of neutral and there's fuel in its tank; with the
-    // reverser centred it's shut down, and burns nothing. Running, it turns at its notch's speed and is loaded by what
-    // its motors draw: idling with the throttle closed, and in a notch whatever pulling at this speed takes, up to the
-    // notch's share of its power. Out of fuel it stops, and pulls nothing. An engine that's no kind pulls on nothing.
+    // An engine runs while its reverser is out of neutral and it has what it runs on: a diesel-electric fuel in its
+    // tank, a steam locomotive water in its tank and coal in its bunker, an electric one charge in its battery. With the
+    // reverser centred it's shut down (a steam locomotive's fire banked), and uses nothing; out of what it runs on it
+    // stops, and pulls nothing. Running, it works as hard as pulling at this speed takes, up to its notch's share of its
+    // power, and uses what that takes:
+    // - a diesel-electric turns at its notch's speed, loaded by what its motors draw, and burns fuel by both;
+    // - a steam locomotive boils water for the work, on top of what it uses standing in steam, and burns the coal that
+    //   boils it;
+    // - an electric one draws what its motors do and its auxiliaries on top.
+    // An engine that's no kind pulls on nothing.
     public static double run(Vehicle vehicle, StockDefinition.Engine engine, double along) {
         StockDefinition.Diesel diesel = engine.diesel().orElse(null);
-        boolean running = vehicle.reverser() != 0 && (diesel == null || vehicle.fuelAmount() > 0);
-        if (!running) {
-            vehicle.setPlant(0, 0);
+        StockDefinition.Steam steam = engine.steam().orElse(null);
+        StockDefinition.Electric electric = engine.electric().orElse(null);
+        boolean fed = (diesel == null || vehicle.fluidAmount() > 0) && (steam == null || vehicle.fluidAmount() > 0 && vehicle.coal() > 0)
+                && (electric == null || vehicle.energy() > 0);
+        if (vehicle.reverser() == 0 || !fed) {
+            vehicle.setPlant(0, 0, 0);
             return 0;
         }
         int notch = Math.clamp(vehicle.throttle(), 0, Vehicle.NOTCHES);
         double pulls = pull(engine, notch, along);
         double output = engine.draw(pulls, along, engine.power() * NOTCH_POWER[notch]);
-        vehicle.setPlant(output, diesel == null ? 0 : diesel.burn((double) notch / Vehicle.NOTCHES, output / engine.power()));
+        double load = output / engine.power();
+        if (diesel != null) {
+            vehicle.setPlant(output, diesel.burn((double) notch / Vehicle.NOTCHES, load), 0);
+        } else if (steam != null) {
+            vehicle.setPlant(output, steam.water(engine.power(), load), steam.coal(engine.power(), load));
+        } else {
+            vehicle.setPlant(output + (electric == null ? 0 : electric.auxiliary() * engine.power()), 0, 0);
+        }
         return pulls;
     }
 

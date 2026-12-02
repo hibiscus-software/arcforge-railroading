@@ -45,10 +45,17 @@ public final class RailroadingConfig {
     }
 
     public static final ModConfigSpec.DoubleValue FUEL_USE = BUILDER
-            .comment("How fast locomotives use their fuel, as a multiple of what the real engine burns (a mB being a litre): at 1 an",
-                    "EMD MP15DC's 4,164 mB tank lasts about twelve hours of play in the last notch, as the real one's 1,100",
-                    "gallons do. 72 is a day's fuel in a Minecraft day. At 0 they still need fuel to run but never use any up.")
+            .comment("How fast locomotives use what they run on (fuel, water, coal, FE), as a multiple of what the real engine",
+                    "uses (a mB being a litre): at 1 an EMD MP15DC's 4,164 mB tank lasts about twelve hours of play in the last",
+                    "notch, as the real one's 1,100 gallons do. 72 is a day's worth in a Minecraft day. At 0 they still need it",
+                    "to run but never use any up.")
             .defineInRange("fuelUse", 1.0, 0.0, 10_000.0);
+
+    public static final ModConfigSpec.DoubleValue FE_PER_KWH = BUILDER
+            .comment("The FE an electric locomotive draws for each kWh. At 128 it costs the same Diesel through an Arcforge Diesel",
+                    "Generator (420 FE a mB) as a diesel-electric burns in its own engine for the same work (341 mB an hour for",
+                    "1,119 kW). fuelUse multiplies this too.")
+            .defineInRange("fePerKwh", 128.0, 0.0, 1_000_000.0);
 
     static {
         BUILDER.pop();

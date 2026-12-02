@@ -14,9 +14,12 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.Fluids;
+import net.zagdrath.arcforge.api.gas.GasRegistry;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // One kind of thing that runs on the rails (an EMD MP15DC, say), as data: a file in a data pack at
@@ -32,10 +35,15 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // It stands on two trucks, front and rear. Each has a pivot on the body's centre line and one axle or more, front one
 // first; its first and last axles are the ones kept on the rails.
 //
-// How it moves is in real units, a block counting as a metre: its mass in kg, and for a locomotive its engine. Fluids
-// are in real units too: a block of one is a cubic metre and a bucket of it, so a mB is a litre.
+// How it moves is in real units, a block counting as a metre: its mass in kg, and for a locomotive its engine. What it
+// holds is in real units too: a block of a fluid is a cubic metre and a bucket of it, so a mB is a litre; coal is in kg;
+// electricity is in FE, which the config gives a size (fePerKwh).
+//
+// What it holds is in its stores (Hold): a tank of fluid, which is a locomotive's fuel or water or a wagon's load; a
+// steam locomotive's bunker of coal; an electric one's battery. Players open each by looking at it on the stock and
+// using it (StockStoreMenu).
 public record StockDefinition(Kind kind, Identifier model, Identifier texture, Bounds bounds, double bodyWidth, double wheelRadius, Trucks trucks,
-        Couplers couplers, double mass, Optional<Engine> engine, Optional<Cab> cab, List<Door> doors) {
+        Couplers couplers, double mass, Optional<Engine> engine, Optional<Cab> cab, List<Door> doors, Optional<Store> tank) {
     // Blocks per px.
     public static final double PX = 1 / 16.0;
 
@@ -141,22 +149,28 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         ).apply(i, Couplers::new));
     }
 
-    // A tank on a stock that players open by looking at it and using it: the name it goes by (see StockEntity.partName),
-    // the box in the model that's looked at, and how much it holds in mB.
-    public record Tank(String name, Bounds box, int capacity) {
-        static final Codec<Tank> CODEC = RecordCodecBuilder.create(i -> i.group(
-                Codec.STRING.fieldOf("name").forGetter(Tank::name),
-                Bounds.CODEC.fieldOf("box").forGetter(Tank::box),
-                Codec.intRange(1, 100_000_000).fieldOf("capacity").forGetter(Tank::capacity)
-        ).apply(i, Tank::new));
+    // The stores a stock may have, each one thing held in it: a tank of fluid, in mB; a bunker of coal, in kg; a battery,
+    // in FE.
+    public enum Hold {
+        TANK, BUNKER, BATTERY
+    }
+
+    // A store on a stock that players open by looking at it and using it: the name it goes by (see
+    // StockEntity.partName), the box in the model that's looked at, and how much it holds, in its hold's units.
+    public record Store(String name, Bounds box, int capacity) {
+        static final Codec<Store> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.fieldOf("name").forGetter(Store::name),
+                Bounds.CODEC.fieldOf("box").forGetter(Store::box),
+                Codec.intRange(1, 2_000_000_000).fieldOf("capacity").forGetter(Store::capacity)
+        ).apply(i, Store::new));
     }
 
     // What makes a locomotive a diesel-electric: a diesel engine that turns a generator, which feeds the motors on its
     // axles. Its fuel tank; the fluids it burns, as a tag; how much of them it burns an hour, in mB, idling and with the
     // generator giving the engine's whole power; and how fast it turns, in rpm, idling and in the last notch.
-    public record Diesel(Tank tank, TagKey<Fluid> fuel, double idle, double full, double idleRpm, double maxRpm) {
+    public record Diesel(Store tank, TagKey<Fluid> fuel, double idle, double full, double idleRpm, double maxRpm) {
         static final Codec<Diesel> CODEC = RecordCodecBuilder.<Diesel>create(i -> i.group(
-                Tank.CODEC.fieldOf("tank").forGetter(Diesel::tank),
+                Store.CODEC.fieldOf("tank").forGetter(Diesel::tank),
                 TagKey.hashedCodec(Registries.FLUID).fieldOf("fuel").forGetter(Diesel::fuel),
                 Codec.doubleRange(0, 1e6).fieldOf("idle").forGetter(Diesel::idle),
                 Codec.doubleRange(0, 1e6).fieldOf("full").forGetter(Diesel::full),
@@ -180,16 +194,63 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         }
     }
 
+    // What makes a locomotive a steam one: a fire that boils water, whose steam works its cylinders. Its water tank, and
+    // the fluids that are water to it, as a tag; its bunker of coal (what counts as coal, and how much each piece is,
+    // is the data map LocomotiveFuel); and how it uses them, which left out are a superheated engine's:
+    // - steam_rate: the water it boils for each kWh its cylinders give, in mB. 10 for a superheated engine, about 14 for
+    //   a saturated one.
+    // - evaporation: the water a kg of coal boils, in mB. 7 for good coal well fired, 6 for ordinary.
+    // - standby: the share of what it uses at its whole power that it uses standing in steam with the regulator shut:
+    //   the fire kept up, the blower, the pumps and what the safety valves let go.
+    public record Steam(Store tank, TagKey<Fluid> water, Store bunker, double steamRate, double evaporation, double standby) {
+        public static final double STEAM_RATE = 10, EVAPORATION = 7, STANDBY = 0.03;
+
+        static final Codec<Steam> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Store.CODEC.fieldOf("tank").forGetter(Steam::tank),
+                TagKey.hashedCodec(Registries.FLUID).optionalFieldOf("water", FluidTags.WATER).forGetter(Steam::water),
+                Store.CODEC.fieldOf("bunker").forGetter(Steam::bunker),
+                Codec.doubleRange(0.1, 1000).optionalFieldOf("steam_rate", STEAM_RATE).forGetter(Steam::steamRate),
+                Codec.doubleRange(0.1, 100).optionalFieldOf("evaporation", EVAPORATION).forGetter(Steam::evaporation),
+                Codec.doubleRange(0, 1).optionalFieldOf("standby", STANDBY).forGetter(Steam::standby)
+        ).apply(i, Steam::new));
+
+        // The water it boils, in mB an hour, for an engine of some power (in W) giving some share of it: what it uses
+        // standing in steam, and the rest in proportion to the work.
+        public double water(double power, double load) {
+            return steamRate * power / 1000 * (standby + (1 - standby) * Math.clamp(load, 0, 1));
+        }
+
+        // The coal it burns to boil that, in kg an hour.
+        public double coal(double power, double load) {
+            return water(power, load) / evaporation;
+        }
+    }
+
+    // What makes a locomotive an electric one: motors fed from a battery, which is charged from what holds FE. The
+    // battery, and the share of the engine's power its auxiliaries draw whenever it's switched on (its compressors,
+    // blowers and lights): 0.02 left out. How many FE a kWh is, is the config's (fePerKwh).
+    public record Electric(Store battery, double auxiliary) {
+        public static final double AUXILIARY = 0.02;
+
+        static final Codec<Electric> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Store.CODEC.fieldOf("battery").forGetter(Electric::battery),
+                Codec.doubleRange(0, 1).optionalFieldOf("auxiliary", AUXILIARY).forGetter(Electric::auxiliary)
+        ).apply(i, Electric::new));
+    }
+
     // A locomotive's engine: its power in W, the most it can pull with in N (from a stand, before its power is the
-    // limit), the speed in m/s above which it pulls no more, and what kind it is: a diesel-electric has its diesel. One
-    // that's no kind runs on nothing.
-    public record Engine(double power, double tractiveEffort, double maxSpeed, Optional<Diesel> diesel) {
-        static final Codec<Engine> CODEC = RecordCodecBuilder.create(i -> i.group(
+    // limit), the speed in m/s above which it pulls no more, and what kind it is: a diesel-electric has its diesel, a
+    // steam locomotive its steam, an electric one its electric. One that's no kind runs on nothing.
+    public record Engine(double power, double tractiveEffort, double maxSpeed, Optional<Diesel> diesel, Optional<Steam> steam, Optional<Electric> electric) {
+        public static final Codec<Engine> CODEC = RecordCodecBuilder.<Engine>create(i -> i.group(
                 Codec.doubleRange(1, 1e9).fieldOf("power").forGetter(Engine::power),
                 Codec.doubleRange(1, 1e9).fieldOf("tractive_effort").forGetter(Engine::tractiveEffort),
                 Codec.doubleRange(0.1, 200).fieldOf("max_speed").forGetter(Engine::maxSpeed),
-                Diesel.CODEC.optionalFieldOf("diesel").forGetter(Engine::diesel)
-        ).apply(i, Engine::new));
+                Diesel.CODEC.optionalFieldOf("diesel").forGetter(Engine::diesel),
+                Steam.CODEC.optionalFieldOf("steam").forGetter(Engine::steam),
+                Electric.CODEC.optionalFieldOf("electric").forGetter(Engine::electric)
+        ).apply(i, Engine::new)).validate(engine -> (engine.diesel.isPresent() ? 1 : 0) + (engine.steam.isPresent() ? 1 : 0) + (engine.electric.isPresent() ? 1 : 0) > 1
+                ? DataResult.error(() -> "An engine is one kind: diesel, steam or electric") : DataResult.success(engine));
 
         // The share of the motors' hardest pull that's lost in their windings as heat, as a share of the engine's power.
         private static final double WINDINGS = 0.1;
@@ -203,9 +264,13 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
             return Math.min(most, pull * Math.max(along, 0) + WINDINGS * power * hard * hard);
         }
 
-        // Its fuel tank, if it has one.
-        public Optional<Tank> tank() {
-            return diesel.map(Diesel::tank);
+        // Its tank, if it has one: a diesel's fuel, a steam engine's water. And the fluids that go in it.
+        public Optional<Store> tank() {
+            return diesel.map(Diesel::tank).or(() -> steam.map(Steam::tank));
+        }
+
+        public Optional<TagKey<Fluid>> fluids() {
+            return diesel.map(Diesel::fuel).or(() -> steam.map(Steam::water));
         }
     }
 
@@ -258,7 +323,8 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
             Codec.doubleRange(100, 1e7).fieldOf("mass").forGetter(StockDefinition::mass),
             Engine.CODEC.optionalFieldOf("engine").forGetter(StockDefinition::engine),
             Cab.CODEC.optionalFieldOf("cab").forGetter(StockDefinition::cab),
-            Door.CODEC.listOf(0, MAX_DOORS).optionalFieldOf("doors", List.of()).forGetter(StockDefinition::doors)
+            Door.CODEC.listOf(0, MAX_DOORS).optionalFieldOf("doors", List.of()).forGetter(StockDefinition::doors),
+            Store.CODEC.optionalFieldOf("tank").forGetter(StockDefinition::tank)
     ).apply(i, StockDefinition::new)).validate(StockDefinition::check);
 
     // z in the model, as blocks ahead of the stock's middle: the front is at -z.
@@ -293,7 +359,29 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         if (definition.kind == Kind.ROLLING_STOCK && definition.engine.isPresent()) {
             return DataResult.error(() -> "Only a locomotive has an engine");
         }
+        if (definition.tank.isPresent() && definition.engine.flatMap(Engine::tank).isPresent()) {
+            return DataResult.error(() -> "Stock has one tank: its engine's, or one for a load");
+        }
         return DataResult.success(definition);
+    }
+
+    // One of its stores, if it has it: its tank (its own, for a load, or its engine's), a steam locomotive's bunker, an
+    // electric one's battery.
+    public Optional<Store> store(Hold hold) {
+        return switch (hold) {
+            case TANK -> tank.or(() -> engine.flatMap(Engine::tank));
+            case BUNKER -> engine.flatMap(Engine::steam).map(Steam::bunker);
+            case BATTERY -> engine.flatMap(Engine::electric).map(Electric::battery);
+        };
+    }
+
+    // Whether a fluid goes in its tank: an engine's takes what the engine runs on; one for a load takes any liquid, but
+    // not a gas, which wants a pressure vessel.
+    public boolean holds(Fluid fluid) {
+        if (fluid == Fluids.EMPTY || store(Hold.TANK).isEmpty()) {
+            return false;
+        }
+        return tank.isPresent() ? !GasRegistry.isGas(fluid) : fluid.defaultFluidState().is(engine.flatMap(Engine::fluids).orElseThrow());
     }
 
     // Its front coupler, or its rear one.

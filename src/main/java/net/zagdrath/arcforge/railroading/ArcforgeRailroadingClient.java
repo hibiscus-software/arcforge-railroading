@@ -19,7 +19,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.zagdrath.arcforge.railroading.registry.ModBlockEntityTypes;
 import net.zagdrath.arcforge.railroading.registry.ModEntityTypes;
 import net.zagdrath.arcforge.railroading.registry.ModMenuTypes;
-import net.zagdrath.arcforge.railroading.stock.client.FuelTankScreen;
+import net.zagdrath.arcforge.railroading.stock.client.StockStoreScreen;
 import net.zagdrath.arcforge.railroading.stock.client.StockCollider;
 import net.zagdrath.arcforge.railroading.stock.client.StockControls;
 import net.zagdrath.arcforge.railroading.stock.client.StockHud;
@@ -67,7 +67,7 @@ public class ArcforgeRailroadingClient {
     }
 
     private static void registerScreens(RegisterMenuScreensEvent event) {
-        event.register(ModMenuTypes.FUEL_TANK.get(), FuelTankScreen::new);
+        event.register(ModMenuTypes.STOCK_STORE.get(), StockStoreScreen::new);
     }
 
     // Stock models are read from the resource packs as they're needed, so they're dropped when the packs reload.
