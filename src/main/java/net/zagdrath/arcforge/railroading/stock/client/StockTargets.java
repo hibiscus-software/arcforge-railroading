@@ -43,8 +43,10 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // Each client tick the part under the crosshair is found, the nearest within the player's reach with no block in the
 // way: a door by the box round its model, turned as far as it's open; the chair by the box round its own; a store by
 // the box its definition gives; a handle by the box round its model, a little bigger than it is and swung as far as the
-// handle is. StockHud says what it is and what working it does; the use key or the wheel does it (the server is asked
-// to), and nothing else that press or that turn of the wheel.
+// handle is. Nor is a part found through the stock itself: its walls (windows and all), its hood, its floor and its
+// doors as they stand hide what's behind them, as the solid boxes players bump into. StockHud says what it is and what
+// working it does; the use key or the wheel does it (the server is asked to), and nothing else that press or that turn
+// of the wheel.
 public final class StockTargets {
     // A part aimed at: the stock; which part (a door's place in the definition, StockUsePayload.CHAIR, or one of its
     // stores as StockUsePayload.store has it) or, for a handle, which control; what it's called; for a handle, where
@@ -57,6 +59,9 @@ public final class StockTargets {
     private static final List<String> REVERSER = List.of("reverse", "neutral", "forward");
     // How much bigger than its model a handle is to aim at, each way, in blocks.
     private static final double LEVER_MARGIN = 1.5 * StockDefinition.PX;
+    // How much nearer than a part something solid has to be to hide it, in blocks: a part set in a wall, or standing
+    // against one, isn't hidden by it.
+    private static final double HIDES = StockDefinition.PX;
     private static @Nullable Target aimed;
     // Whether the use key has been down since it last used a part: held, it doesn't use it again.
     private static boolean held;
@@ -134,7 +139,7 @@ public final class StockTargets {
                 }
                 StockDefinition.Door hung = definition.doors().get(door);
                 double at = entersTurned(box, from, way, hung.hingeX(), hung.hingeZ(), Math.toRadians(hung.swing()) * stock.drawnDoor(door, 1));
-                if (at < reach) {
+                if (at < reach && at <= hidden(stock, definition, model, from, way, door, null) + HIDES) {
                     reach = at;
                     best = new Target(stock, door, null, stock.partName(hung.name()), null, Component.translatable(PREFIX + (stock.doorOpen(door) ? "close" : "open"), key));
                 }
@@ -142,8 +147,8 @@ public final class StockTargets {
             StockDefinition.Chair chair = definition.cab().flatMap(StockDefinition.Cab::chair).orElse(null);
             StockCollision.Box seat = model.chair().bounds();
             if (chair != null && seat != null && stock instanceof LocomotiveEntity && stock.getPassengers().isEmpty() && !player.isPassenger()) {
-                double at = enters(seat, from, way);
-                if (at < reach) {
+                double at = StockCollision.enters(seat, from, way);
+                if (at < reach && at <= hidden(stock, definition, model, from, way, -1, null) + HIDES) {
                     reach = at;
                     best = new Target(stock, StockUsePayload.CHAIR, null, stock.partName(chair.name()), null, Component.translatable(PREFIX + "sit", key));
                 }
@@ -154,8 +159,9 @@ public final class StockTargets {
                     continue;
                 }
                 Vec3d min = store.box().min().scale(StockDefinition.PX), max = store.box().max().scale(StockDefinition.PX);
-                double at = enters(new StockCollision.Box(min.x(), min.y(), min.z(), max.x(), max.y(), max.z()), from, way);
-                if (at < reach) {
+                StockCollision.Box held = new StockCollision.Box(min.x(), min.y(), min.z(), max.x(), max.y(), max.z());
+                double at = StockCollision.enters(held, from, way);
+                if (at < reach && at <= hidden(stock, definition, model, from, way, -1, held) + HIDES) {
                     reach = at;
                     best = new Target(stock, StockUsePayload.store(hold), null, stock.partName(store.name()), null, Component.translatable(PREFIX + "open", key));
                 }
@@ -170,7 +176,7 @@ public final class StockTargets {
                 StockCollision.Box wide = new StockCollision.Box(box.minX() - LEVER_MARGIN, box.minY() - LEVER_MARGIN, box.minZ() - LEVER_MARGIN,
                         box.maxX() + LEVER_MARGIN, box.maxY() + LEVER_MARGIN, box.maxZ() + LEVER_MARGIN);
                 double at = entersTurned(wide, from, way, lever.pivotX(), lever.pivotZ(), Math.toRadians(lever.angle(locomotive.drawnLever(lever.control(), 1))));
-                if (at < reach) {
+                if (at < reach && at <= hidden(stock, definition, model, from, way, -1, null) + HIDES) {
                     reach = at;
                     best = new Target(stock, 0, lever.control(), stock.partName(lever.name()), places(lever.control(), locomotive.place(lever.control())),
                             Component.translatable(PREFIX + "scroll"));
@@ -178,6 +184,23 @@ public final class StockTargets {
             }
         }
         return best;
+    }
+
+    // How far along a look the stock's own solid parts first get in its way: its body's, and its doors' as they stand
+    // (but for one door, the one looked for, when one's given). A store's own solid isn't in front of it: apart is the
+    // store's box, and no part that touches it counts.
+    private static double hidden(StockEntity stock, StockDefinition definition, StockModel model, Vec3d from, Vec3d way, int butDoor, StockCollision.@Nullable Box apart) {
+        double at = StockCollision.meets(model.body().boxes(), from, way, apart);
+        for (int door = 0; door < definition.doors().size() && door < model.doors().size(); door++) {
+            if (door == butDoor) {
+                continue;
+            }
+            StockDefinition.Door hung = definition.doors().get(door);
+            double angle = Math.toRadians(hung.swing()) * stock.drawnDoor(door, 1);
+            Vec3d pivot = new Vec3d(hung.hingeX() * StockDefinition.PX, 0, hung.hingeZ() * StockDefinition.PX);
+            at = Math.min(at, StockCollision.meets(model.doors().get(door).boxes(), turned(from.subtract(pivot), -angle).add(pivot), turned(way, -angle), apart));
+        }
+        return at;
     }
 
     // A handle's places in a row with the one it's in picked out: that one green, the rest light grey, and the strokes
@@ -216,25 +239,6 @@ public final class StockTargets {
     // turned back the other way instead.
     private static double entersTurned(StockCollision.Box box, Vec3d from, Vec3d way, double pivotX, double pivotZ, double angle) {
         Vec3d pivot = new Vec3d(pivotX * StockDefinition.PX, 0, pivotZ * StockDefinition.PX);
-        return enters(box, turned(from.subtract(pivot), -angle).add(pivot), turned(way, -angle));
-    }
-
-    // How far along a ray (from a point, a unit way) it enters a box: 0 from inside it, infinite when it misses.
-    private static double enters(StockCollision.Box box, Vec3d from, Vec3d way) {
-        double[] f = {from.x(), from.y(), from.z()}, w = {way.x(), way.y(), way.z()};
-        double[] min = {box.minX(), box.minY(), box.minZ()}, max = {box.maxX(), box.maxY(), box.maxZ()};
-        double near = 0, far = Double.POSITIVE_INFINITY;
-        for (int axis = 0; axis < 3; axis++) {
-            if (Math.abs(w[axis]) < 1e-9) {
-                if (f[axis] < min[axis] || f[axis] > max[axis]) {
-                    return Double.POSITIVE_INFINITY;
-                }
-                continue;
-            }
-            double a = (min[axis] - f[axis]) / w[axis], b = (max[axis] - f[axis]) / w[axis];
-            near = Math.max(near, Math.min(a, b));
-            far = Math.min(far, Math.max(a, b));
-        }
-        return near <= far ? near : Double.POSITIVE_INFINITY;
+        return StockCollision.enters(box, turned(from.subtract(pivot), -angle).add(pivot), turned(way, -angle));
     }
 }

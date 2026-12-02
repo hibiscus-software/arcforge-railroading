@@ -84,21 +84,21 @@
         "control": "throttle",
         "name": "throttle",
         "group": "lever_throttle",
-        "pivot": [8, 87.15],
+        "pivot": [8, 89.15],
         "swing": [38, -38]
       },
       {
         "control": "reverser",
         "name": "reverser",
         "group": "lever_reverser",
-        "pivot": [8, 88.75],
+        "pivot": [8, 90.75],
         "swing": [-30, 30]
       },
       {
         "control": "brake",
         "name": "brake",
         "group": "lever_brake",
-        "pivot": [8, 90.35],
+        "pivot": [8, 92.35],
         "swing": [-38, 38]
       }
     ]

@@ -154,6 +154,9 @@ Throttle
 [Scrollwheel]
 ```
 
+Nothing on stock is looked at through the stock itself: a handle, a door, the chair or a tank behind a wall, a window
+or a shut door isn't named and isn't worked.
+
 Turn the scroll wheel while you look at it: up for the next place, down for the one before. The Reverser's places are
 `Reverse / Neutral / Forward`. The handles keep the keys' rules: the throttle opens only with the reverser set, and the
 reverser moves only with the throttle closed.

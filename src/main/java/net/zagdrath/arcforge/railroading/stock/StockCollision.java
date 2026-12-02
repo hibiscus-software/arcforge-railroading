@@ -42,6 +42,43 @@ public final class StockCollision {
         double max(int axis) {
             return axis == 0 ? maxX : axis == 1 ? maxY : maxZ;
         }
+
+        // Whether it and another box have any space in common, or a face.
+        public boolean touches(Box other) {
+            return minX <= other.maxX && maxX >= other.minX && minY <= other.maxY && maxY >= other.minY && minZ <= other.maxZ && maxZ >= other.minZ;
+        }
+    }
+
+    // How far along a ray (from a point, a unit way) it enters a box: 0 from inside it, infinite when it misses.
+    public static double enters(Box box, Vec3d from, Vec3d way) {
+        double[] f = {from.x(), from.y(), from.z()}, w = {way.x(), way.y(), way.z()};
+        double near = 0, far = Double.POSITIVE_INFINITY;
+        for (int axis = 0; axis < 3; axis++) {
+            if (Math.abs(w[axis]) < 1e-9) {
+                if (f[axis] < box.min(axis) || f[axis] > box.max(axis)) {
+                    return Double.POSITIVE_INFINITY;
+                }
+                continue;
+            }
+            double a = (box.min(axis) - f[axis]) / w[axis], b = (box.max(axis) - f[axis]) / w[axis];
+            near = Math.max(near, Math.min(a, b));
+            far = Math.min(far, Math.max(a, b));
+        }
+        return near <= far ? near : Double.POSITIVE_INFINITY;
+    }
+
+    // How far along a ray it first meets one of the parts: what's in the way of a look. Infinite when it meets none. A
+    // part the ray starts inside isn't in its way; nor, when apart is given, is one that touches it (the part that's
+    // being looked for, which its own solid isn't in front of).
+    public static double meets(List<Box> boxes, Vec3d from, Vec3d way, @org.jspecify.annotations.Nullable Box apart) {
+        double nearest = Double.POSITIVE_INFINITY;
+        for (Box box : boxes) {
+            double at = enters(box, from, way);
+            if (at > 0 && at < nearest && (apart == null || !box.touches(apart))) {
+                nearest = at;
+            }
+        }
+        return nearest;
     }
 
     // A ladder: the space round its rungs; the way across the stock its rungs are thin (0 for x, 2 for z) and which way

@@ -498,7 +498,7 @@ PIVOTS = {}
 LIGHTS = []
 DOORS = {}
 LEVERS = {}
-STAND = (0, 11, 75, 94)         # the control stand's foot on the cab floor: across, and along from the front wall back
+STAND = (0, 11, 75, 96)         # the control stand's foot on the cab floor: across, and along from the front wall back
 
 
 # A Blomberg B, measured off three side-on photographs of the truck (9 ft between the axles gives their scale).
@@ -884,22 +884,32 @@ def build():
         box(f"arm_{s}", chair, "seat", *sorted((cx + side * 4, cx + side * 5.5)), SEAT + 3.6, SEAT + 5, cz - 3, cz + 5.5)
         box(f"arm_bracket_{s}", chair, "gen", *sorted((cx + side * 4.5, cx + side * 5.3)), SEAT - 1.5, SEAT + 3.6, cz + 1.5, cz + 3.5)
 
-    # The control stand, an AAR one, its shape laid out as a block model of six boxes: on the floor right of the cab's
-    # middle, between it and the engineer's platform, its end a pixel off the front wall. It stands side on to the cab,
-    # its face looking across at the engineer, who sits beside its back end with the handles at their left hand.
-    # Along the face, a pedestal the stand's whole length. On it at the back end, by the engineer, the controller: the
-    # tall box the three handles are on. On it at the front end a lower box, and behind that the gauge panel, a slab
-    # leaning back from the lower box's top to the controller's height (its gauges still to come). And behind them all,
-    # against the pedestal's back, a box higher than the pedestal (and than a player steps up) that stands out a little
-    # past the controller's end. Black, as most of them are.
+    # The control stand, an AAR one, its shape laid out as a block model: on the floor right of the cab's middle,
+    # between it and the engineer's platform, its end a pixel off the front wall. It stands side on to the cab, its
+    # face looking across at the engineer, who sits beside its back end with the handles at their left hand. It's in
+    # two halves of one width. Along the face, a pedestal the stand's whole length. On it at the back end, by the
+    # engineer, the controller: the tall box the three handles are on. On it at the front end the wing: a lower box
+    # whose face is turned a little to the engineer, standing further out over the pedestal the nearer the front wall;
+    # and on that the gauge panel, set back a little from the wing's face and leaning back from there up to the
+    # controller's height, solid behind (its gauges still to come). And behind them all, against the pedestal's back, a
+    # box higher than the pedestal (and than a player steps up) that stands out a little past the controller's end.
+    # Black, as most of them are.
     sx0, sx1, sz0, sz1 = STAND
-    deck, face, behind, split = y0 + 8.5, sx1, sx1 - 6, sz1 - 10.5      # the pedestal's top, the stand's face and its back, and where the controller starts
-    top, low = deck + 13, deck + 8                                      # the controller's top, and the lower box's
+    deck, face, behind, split = y0 + 8.5, sx1, sx1 - 6, (sz0 + sz1) / 2     # the pedestal's top, the stand's face and its back, and where the controller starts
+    top, low = deck + 13, deck + 8                                      # the controller's top, and the wing's
+    out, shelf, lean = 3, 2, 2.5                                        # how far out the wing's face is at the front wall; how far back from it the panel's foot is, and its top from its foot
     box("stand_pedestal", cab, "shade", behind, face, y0, deck, sz0, sz1)
     box("stand_controller", cab, "shade", behind, face, deck, top, split, sz1)
-    box("stand_front", cab, "shade", behind, face, deck, low, sz0, split)
+    prism("stand_front", cab, "shade", [(behind, sz0), (face + out, sz0), (face, split), (behind, split)], deck, low, axis="y")
     box("stand_back", cab, "shade", sx0, behind, y0, deck + 5.5, sz0, sz1 + 1.5)
-    prism("stand_gauge_panel", cab, "shade", [(behind + 0.8, low - 1.1), (behind - 3.5, top), (behind - 4.8, top), (behind - 0.5, low - 1.1)], sz0, split)
+    box("stand_panel_foot", cab, "shade", sx0, behind, deck + 5.5, low, sz0, split)
+    solid("stand_gauge_panel", cab, "shade", [
+        [V(face + out - shelf, low, sz0), V(face - shelf, low, split), V(face - shelf - lean, top, split), V(face + out - shelf - lean, top, sz0)],
+        [V(face + out - shelf - lean, top, sz0), V(face - shelf - lean, top, split), V(sx0, top, split), V(sx0, top, sz0)],
+        [V(sx0, top, sz0), V(sx0, top, split), V(sx0, low, split), V(sx0, low, sz0)],
+        [V(face + out - shelf, low, sz0), V(face - shelf, low, split), V(sx0, low, split), V(sx0, low, sz0)],
+        [V(face + out - shelf, low, sz0), V(face + out - shelf - lean, top, sz0), V(sx0, top, sz0), V(sx0, low, sz0)],
+        [V(face - shelf, low, split), V(face - shelf - lean, top, split), V(sx0, top, split), V(sx0, low, split)]])
     # The controller's face, as EMD made it: three units one above the other, each a plate with a slot across it that
     # its handle swings in. Top, the brake, its slot towards the engineer's end of the face; middle, the throttle, its
     # slot towards the far end; bottom, the reverser, smaller, in the middle.

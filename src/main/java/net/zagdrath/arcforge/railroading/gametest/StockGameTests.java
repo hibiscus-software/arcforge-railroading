@@ -1083,6 +1083,33 @@ final class StockGameTests {
             helper.assertTrue(near(lever.angle(0), lever.from()) && near(lever.angle(1), lever.to()) && near(lever.angle(0.5), (lever.from() + lever.to()) / 2),
                     Component.literal("and swings evenly from its first place to its last"));
         }
+        // A handle is looked at from the chair with nothing in the way. From outside the cab the side wall is, through
+        // its window as much as through its plate; and from out on the hood's walkway, the front wall.
+        List<StockCollision.Box> walls = new ArrayList<>(model.body().boxes());
+        model.doors().forEach(door -> walls.addAll(door.boxes()));
+        StockCollision.Box throttle = model.levers().get(cab.levers().indexOf(cab.lever(StockDefinition.Control.THROTTLE).orElseThrow())).bounds();
+        Vec3d grip = new Vec3d(throttle.maxX() - px, (throttle.minY() + throttle.maxY()) / 2, (throttle.minZ() + throttle.maxZ()) / 2);
+        Vec3d seated = new Vec3d(24 * px, 82 * px, 93 * px), standing = new Vec3d(20 * px, 78 * px, 104 * px);
+        for (Vec3d eye : List.of(seated, standing)) {
+            double met = StockCollision.meets(walls, eye, grip.subtract(eye).normalize(), null);
+            helper.assertTrue(met > grip.distanceTo(eye) - px, Component.literal("nothing between " + eye + " and the throttle, got " + met + " of " + grip.distanceTo(eye)));
+        }
+        Vec3d throughWindow = new Vec3d(45 * px, 82 * px, 90 * px), throughPlate = new Vec3d(45 * px, 62 * px, 90 * px), fromHood = new Vec3d(10 * px, 70 * px, 40 * px);
+        for (Vec3d eye : List.of(throughWindow, throughPlate, fromHood)) {
+            double met = StockCollision.meets(walls, eye, grip.subtract(eye).normalize(), null);
+            helper.assertTrue(met < grip.distanceTo(eye) - 4 * px, Component.literal("a wall between " + eye + " and the throttle, got " + met + " of " + grip.distanceTo(eye)));
+        }
+        // A part's own solid isn't in front of it: the diesel tank is looked at from beside it.
+        StockDefinition.Store tank = definition.store(StockDefinition.Hold.TANK).orElseThrow();
+        Vec3d tankLow = tank.box().min().scale(px), tankHigh = tank.box().max().scale(px);
+        StockCollision.Box tankBox = new StockCollision.Box(tankLow.x(), tankLow.y(), tankLow.z(), tankHigh.x(), tankHigh.y(), tankHigh.z());
+        Vec3d tankSide = new Vec3d(60 * px, 20 * px, 0), tankWay = new Vec3d(-1, 0, 0);
+        helper.assertTrue(StockCollision.meets(walls, tankSide, tankWay, tankBox) >= StockCollision.enters(tankBox, tankSide, tankWay) - px,
+                Component.literal("the tank isn't hidden by itself, got " + StockCollision.meets(walls, tankSide, tankWay, tankBox)));
+        Vec3d overhead = new Vec3d(0, 85 * px, 100 * px);
+        Vec3d downward = new Vec3d(0, tankLow.y() + px, -3 * px).subtract(overhead).normalize();
+        helper.assertTrue(StockCollision.meets(walls, overhead, downward, tankBox) < StockCollision.enters(tankBox, overhead, downward) - 4 * px,
+                Component.literal("but it is by the cab's floor, got " + StockCollision.meets(walls, overhead, downward, tankBox) + " of " + StockCollision.enters(tankBox, overhead, downward)));
         // And out at the front: the door beside the hood, shut and open.
         Vec3d byFront = new Vec3d(-25 * px, 51 * px, 80 * px);
         StockCollision.Move frontShut = StockCollision.move(shut, byFront, halfWidth, height, new Vec3d(0, -0.08, -1), true);
