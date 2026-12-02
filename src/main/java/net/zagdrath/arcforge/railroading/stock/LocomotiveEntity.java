@@ -7,6 +7,8 @@ package net.zagdrath.arcforge.railroading.stock;
 
 import java.util.List;
 
+import net.minecraft.util.Mth;
+import org.jspecify.annotations.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -59,12 +61,19 @@ public class LocomotiveEntity extends StockEntity {
             NOTICE_SWITCH = 8;
     // A turnout's routes, as TrackTurnouts names them.
     public static final List<String> SWITCH_ROUTES = List.of("straight", "left", "middle", "right");
+    // How far from the seat a player's eyes may be for them to sit down in it, in blocks.
+    private static final double SIT_REACH = 6;
     // How far ahead of the train along the track the switch key reaches, in blocks.
     private static final double SWITCH_REACH = 128;
 
     // Server side, of the driver's keys: how long forward or back has been held, and whether left or right was down.
     private int held;
     private boolean levered;
+    // The rider last put in their seat, when, and the way the locomotive faced then (as yaw): they're turned as it turns
+    // from one tick to the next.
+    private @Nullable Entity turnedWith;
+    private int turnedAt;
+    private float facingBefore;
 
     public LocomotiveEntity(EntityType<? extends LocomotiveEntity> type, Level level) {
         super(type, level);
@@ -117,11 +126,22 @@ public class LocomotiveEntity extends StockEntity {
         entityData.set(DATA_NOTICE, (notice() >>> 12) + 1 << 12 | Math.clamp(distance, 0, 255) << 4 | code);
     }
 
-    // Used with an empty seat, it's got into.
+    // A player sits down in the driver's chair, which has to be empty and within their reach. Says whether they did.
+    public boolean sit(Player player) {
+        StockDefinition definition = definition();
+        if (definition == null || definition.cab().isEmpty() || !getPassengers().isEmpty() || player.isPassenger() || level().isClientSide()) {
+            return false;
+        }
+        return player.getEyePosition().distanceTo(bodyPoint(definition.cab().get().seat())) <= SIT_REACH && player.startRiding(this);
+    }
+
+    // Used with an empty seat, it's got into: unless its model has the driver's chair, when it's the chair that's used
+    // (StockTargets), from inside the cab.
     @Override
     public InteractionResult interact(Player player, InteractionHand hand, Vec3 location) {
         StockDefinition definition = definition();
-        if (definition == null || definition.cab().isEmpty() || player.isSecondaryUseActive() || !getPassengers().isEmpty()) {
+        if (definition == null || definition.cab().isEmpty() || definition.cab().get().chair().isPresent() || player.isSecondaryUseActive()
+                || !getPassengers().isEmpty()) {
             return InteractionResult.PASS;
         }
         if (level().isClientSide()) {
@@ -142,10 +162,36 @@ public class LocomotiveEntity extends StockEntity {
         return definition == null || definition.cab().isEmpty() ? super.getPassengerRidingPosition(passenger) : bodyPoint(definition.cab().get().seat());
     }
 
-    // Out of the cab, the driver is put down beside it, on the seat's side if there's room and the other if not.
+    // The driver turns with the locomotive as it goes round a curve, as someone sitting in it would: what was ahead of
+    // them stays ahead. (Their own client does the turning: it's theirs to say which way they look.)
+    @Override
+    protected void positionRider(Entity passenger, Entity.MoveFunction moveFunction) {
+        super.positionRider(passenger, moveFunction);
+        float facing = yaw(frame().forward());
+        if (passenger == turnedWith && tickCount - turnedAt <= 1 && passenger.isLocalInstanceAuthoritative()) {
+            float turned = Mth.wrapDegrees(facing - facingBefore);
+            passenger.setYRot(passenger.getYRot() + turned);
+            passenger.setYHeadRot(passenger.getYHeadRot() + turned);
+            passenger.yRotO += turned;
+            if (passenger instanceof LivingEntity living) {
+                living.yBodyRot += turned;
+                living.yBodyRotO += turned;
+                living.yHeadRotO += turned;
+            }
+        }
+        turnedWith = passenger;
+        turnedAt = tickCount;
+        facingBefore = facing;
+    }
+
+    // Getting up, the driver is stood where the cab says (on its floor, beside the chair); or where it doesn't, put down
+    // on the ground beside the locomotive, on the seat's side if there's room and the other if not.
     @Override
     public Vec3 getDismountLocationForPassenger(LivingEntity passenger) {
         StockDefinition definition = definition();
+        if (definition != null && definition.cab().isPresent() && definition.cab().get().exit().isPresent()) {
+            return bodyPoint(definition.cab().get().exit().get());
+        }
         if (definition != null && definition.cab().isPresent()) {
             Vec3d seat = definition.cab().get().seat();
             double beside = definition.bodyWidth() / 2 + 16;

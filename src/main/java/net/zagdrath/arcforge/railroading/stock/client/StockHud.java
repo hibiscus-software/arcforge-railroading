@@ -16,16 +16,19 @@ import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
 import net.zagdrath.arcforge.railroading.stock.LocomotiveEntity;
 import net.zagdrath.arcforge.railroading.track.TrackMessages;
+import org.jspecify.annotations.Nullable;
 
 // What a driver sees of their locomotive: a line above the hotbar with the throttle's notch, the reverser, the brake's
 // notch and the speed, on a strip of the chat's own see-through black. For a couple of seconds after the couple key or
-// the switch key is pressed it says what that did instead.
+// the switch key is pressed it says what that did instead. And what anyone sees who is looking at a part of a stock
+// they can use (StockTargets), in the same place and on a strip of the same kind, above the driver's if that's there
+// too: the part's name, and under it what using it does.
 public final class StockHud {
     private static final String PREFIX = "message." + ArcforgeRailroading.MODID + ".stock.";
     // The line's top, above the bottom of the screen: clear of the hotbar, the bars over it, and the action bar's text.
     private static final int FROM_BOTTOM = 88;
-    // The strip's margin round the text, across and up and down.
-    private static final int PAD_X = 5, PAD_Y = 3;
+    // The strip's margin round the text, across and up and down, and the gap between two strips.
+    private static final int PAD_X = 5, PAD_Y = 3, GAP = 2;
     // How long what a key did is shown, in ticks.
     private static final int NOTICE_TICKS = 40;
 
@@ -41,9 +44,25 @@ public final class StockHud {
 
     private static void render(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.player == null || !(minecraft.player.getVehicle() instanceof LocomotiveEntity locomotive)) {
-            driven = -1;
+        if (minecraft.player == null) {
             return;
+        }
+        int bottom = graphics.guiHeight() - FROM_BOTTOM + minecraft.font.lineHeight;
+        Component controls = controls(minecraft);
+        if (controls != null) {
+            bottom = strip(graphics, minecraft, bottom, controls) - GAP;
+        }
+        StockTargets.Target target = StockTargets.aimed();
+        if (target != null) {
+            strip(graphics, minecraft, bottom, target.name(), target.action());
+        }
+    }
+
+    // The driver's line, or null for someone who isn't driving.
+    private static @Nullable Component controls(Minecraft minecraft) {
+        if (!(minecraft.player.getVehicle() instanceof LocomotiveEntity locomotive)) {
+            driven = -1;
+            return null;
         }
         long time = locomotive.level().getGameTime();
         int notice = locomotive.notice();
@@ -55,26 +74,39 @@ public final class StockHud {
             noticeUntil = time + NOTICE_TICKS;
         }
         noticeSeen = notice;
-
+        if (time >= noticeUntil) {
+            return Component.translatable(PREFIX + "controls", locomotive.throttle(),
+                    Component.translatable(PREFIX + (locomotive.reverser() > 0 ? "forward" : locomotive.reverser() < 0 ? "reverse" : "neutral")),
+                    locomotive.brake(), locomotive.speedKmh());
+        }
         int code = locomotive.noticeCode();
-        Component text = time >= noticeUntil ? null : code >= LocomotiveEntity.NOTICE_SWITCH
-                ? Component.translatable(PREFIX + "switch", locomotive.noticeDistance(), TrackMessages.message("route."
-                        + LocomotiveEntity.SWITCH_ROUTES.get(Math.min(code - LocomotiveEntity.NOTICE_SWITCH, LocomotiveEntity.SWITCH_ROUTES.size() - 1))))
-                : Component.translatable(PREFIX + switch (code) {
-                    case LocomotiveEntity.NOTICE_COUPLED -> "coupled";
-                    case LocomotiveEntity.NOTICE_UNCOUPLED -> "uncoupled";
-                    case LocomotiveEntity.NOTICE_NO_SWITCH -> "no_switch";
-                    case LocomotiveEntity.NOTICE_SWITCH_REFUSED -> "switch_refused";
-                    default -> "nothing_to_couple";
-                });
-        text = text != null ? text : Component.translatable(PREFIX + "controls", locomotive.throttle(),
-                Component.translatable(PREFIX + (locomotive.reverser() > 0 ? "forward" : locomotive.reverser() < 0 ? "reverse" : "neutral")),
-                locomotive.brake(), locomotive.speedKmh());
+        if (code >= LocomotiveEntity.NOTICE_SWITCH) {
+            return Component.translatable(PREFIX + "switch", locomotive.noticeDistance(), TrackMessages.message("route."
+                    + LocomotiveEntity.SWITCH_ROUTES.get(Math.min(code - LocomotiveEntity.NOTICE_SWITCH, LocomotiveEntity.SWITCH_ROUTES.size() - 1))));
+        }
+        return Component.translatable(PREFIX + switch (code) {
+            case LocomotiveEntity.NOTICE_COUPLED -> "coupled";
+            case LocomotiveEntity.NOTICE_UNCOUPLED -> "uncoupled";
+            case LocomotiveEntity.NOTICE_NO_SWITCH -> "no_switch";
+            case LocomotiveEntity.NOTICE_SWITCH_REFUSED -> "switch_refused";
+            default -> "nothing_to_couple";
+        });
+    }
+
+    // Lines of text, each in the middle of the screen, on one strip whose last line's foot is at bottom. Says where the
+    // strip's top is.
+    private static int strip(GuiGraphicsExtractor graphics, Minecraft minecraft, int bottom, Component... lines) {
         Font font = minecraft.font;
-        int width = font.width(text);
-        int x = (graphics.guiWidth() - width) / 2, y = graphics.guiHeight() - FROM_BOTTOM;
-        graphics.fill(x - PAD_X, y - PAD_Y, x + width + PAD_X, y + font.lineHeight + PAD_Y - 1,
-                ARGB.black(minecraft.options.textBackgroundOpacity().get().floatValue()));
-        graphics.text(font, text, x, y, -1, true);
+        int width = 0;
+        for (Component line : lines) {
+            width = Math.max(width, font.width(line));
+        }
+        int top = bottom - lines.length * font.lineHeight - (lines.length - 1);
+        int left = (graphics.guiWidth() - width) / 2;
+        graphics.fill(left - PAD_X, top - PAD_Y, left + width + PAD_X, bottom + PAD_Y - 1, ARGB.black(minecraft.options.textBackgroundOpacity().get().floatValue()));
+        for (int i = 0; i < lines.length; i++) {
+            graphics.text(font, lines[i], (graphics.guiWidth() - font.width(lines[i])) / 2, top + i * (font.lineHeight + 1), -1, true);
+        }
+        return top - PAD_Y;
     }
 }

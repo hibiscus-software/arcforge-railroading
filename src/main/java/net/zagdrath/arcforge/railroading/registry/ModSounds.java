@@ -20,6 +20,9 @@ public final class ModSounds {
     // Two couplers' knuckles closing on each other, and one being let go.
     public static final DeferredHolder<SoundEvent, SoundEvent> COUPLE = register("stock.couple");
     public static final DeferredHolder<SoundEvent, SoundEvent> UNCOUPLE = register("stock.uncouple");
+    // A door of a stock swinging open, and shutting.
+    public static final DeferredHolder<SoundEvent, SoundEvent> DOOR_OPEN = register("stock.door_open");
+    public static final DeferredHolder<SoundEvent, SoundEvent> DOOR_CLOSE = register("stock.door_close");
 
     private ModSounds() {}
 

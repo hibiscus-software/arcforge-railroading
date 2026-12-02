@@ -12,6 +12,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import net.zagdrath.arcforge.railroading.stock.StockCollision;
 import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 
@@ -39,7 +41,10 @@ import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 // to stand on, but rungs to climb (StockCollider), and the slanted rails beside them, its stiles, are left out so they
 // don't catch whoever is climbing.
 // Pure Java, so the game tests can read a model on a server.
-public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler, Piece rearCoupler, Piece frontKnuckle, Piece rearKnuckle) {
+//
+// Its doors, in the definition's order, and the driver's chair (a piece of nothing when there's none) are pieces too.
+public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler, Piece rearCoupler, Piece frontKnuckle, Piece rearKnuckle,
+        List<Piece> doors, Piece chair) {
     // Floats per vertex: position, UV (0..1, v down as Minecraft has it), normal.
     public static final int STRIDE = 8;
 
@@ -70,9 +75,28 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
     // A slanted rail this near a ladder is the ladder's own, and left out.
     private static final double STILE = 1.5 * StockDefinition.PX;
 
-    // One piece of the model: the faces of its solid objects, and of its open ones; its solid parts as boxes; and its
-    // ladders.
-    public record Piece(Mesh solid, Mesh open, List<StockCollision.Box> boxes, List<StockCollision.Ladder> ladders) {
+    // One piece of the model: the faces of its solid objects, and of its open ones; its solid parts as boxes; its
+    // ladders; and the box round all of it, null when it has no faces.
+    public record Piece(Mesh solid, Mesh open, List<StockCollision.Box> boxes, List<StockCollision.Ladder> ladders, StockCollision.@Nullable Box bounds) {
+        Piece(Mesh solid, Mesh open, List<StockCollision.Box> boxes, List<StockCollision.Ladder> ladders) {
+            this(solid, open, boxes, ladders, around(solid, open));
+        }
+
+        private static StockCollision.@Nullable Box around(Mesh... meshes) {
+            double[] min = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
+            double[] max = {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
+            for (Mesh mesh : meshes) {
+                float[] v = mesh.vertices();
+                for (int i = 0; i < v.length; i += STRIDE) {
+                    for (int axis = 0; axis < 3; axis++) {
+                        min[axis] = Math.min(min[axis], v[i + axis]);
+                        max[axis] = Math.max(max[axis], v[i + axis]);
+                    }
+                }
+            }
+            return min[0] > max[0] ? null : new StockCollision.Box(min[0], min[1], min[2], max[0], max[1], max[2]);
+        }
+
         public int quads() {
             return solid.quads() + open.quads();
         }
@@ -110,7 +134,17 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
             }
         }
         int frontKnuckle = count++, rearKnuckle = count++, frontCoupler = count++, rearCoupler = count++, frontFrame = count++, rearFrame = count++;
+        int chair = count++, firstDoor = count;
+        count += definition.doors().size();
         int body = count++;
+        definition.cab().flatMap(StockDefinition.Cab::chair).ifPresent(seat -> {
+            groups.add(seat.group());
+            owners.add(chair);
+        });
+        for (int i = 0; i < definition.doors().size(); i++) {
+            groups.add(definition.doors().get(i).group());
+            owners.add(firstDoor + i);
+        }
         definition.couplers().front().knuckle().ifPresent(knuckle -> knuckle.groups().forEach(group -> {
             groups.add(group);
             owners.add(frontKnuckle);
@@ -187,7 +221,8 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
         return new StockModel(pieces.get(body),
                 new Truck(pieces.get(frontFrame), List.copyOf(pieces.subList(0, frontAxles))),
                 new Truck(pieces.get(rearFrame), List.copyOf(pieces.subList(frontAxles, frontAxles + rearAxles))),
-                pieces.get(frontCoupler), pieces.get(rearCoupler), pieces.get(frontKnuckle), pieces.get(rearKnuckle));
+                pieces.get(frontCoupler), pieces.get(rearCoupler), pieces.get(frontKnuckle), pieces.get(rearKnuckle),
+                List.copyOf(pieces.subList(firstDoor, firstDoor + definition.doors().size())), pieces.get(chair));
     }
 
     // A face's edge, from one corner to the next, the corners rounded off so that those that meet are equal.

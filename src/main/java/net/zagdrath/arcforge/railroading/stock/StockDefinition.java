@@ -23,14 +23,15 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // Its numbers are in the model's own units and axes, as Blockbench shows them: px, 16 to a block; x across the track
 // (0 on its centre line), y up (0 at the top of the rail head), z along it, the front at the -z end. The model is an
 // OBJ whose objects are named in dotted groups: those under a truck's group turn with the truck, those under an axle's
-// group roll with its wheels too, and the rest is the body.
+// group roll with its wheels too, those under a coupler's swing with it, those under a door's or the driver's chair's
+// turn with that, and the rest is the body.
 //
 // It stands on two trucks, front and rear. Each has a pivot on the body's centre line and one axle or more, front one
 // first; its first and last axles are the ones kept on the rails.
 //
 // How it moves is in real units, a block counting as a metre: its mass in kg, and for a locomotive its engine.
 public record StockDefinition(Kind kind, Identifier model, Identifier texture, Bounds bounds, double bodyWidth, double wheelRadius, Trucks trucks,
-        Couplers couplers, double mass, Optional<Engine> engine, Optional<Cab> cab) {
+        Couplers couplers, double mass, Optional<Engine> engine, Optional<Cab> cab, List<Door> doors) {
     // Blocks per px.
     public static final double PX = 1 / 16.0;
 
@@ -146,12 +147,42 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         ).apply(i, Engine::new));
     }
 
-    // A locomotive's cab: where its driver sits, as the point in the model the seat is at.
-    public record Cab(Vec3d seat) {
+    // The driver's chair, when the model has one: the name it goes by (see StockEntity.partName), the model group it's
+    // made of, and where its post stands, across and along the stock, which it turns on as whoever sits in it looks
+    // round. A locomotive with a chair is driven by sitting in it; one without, by using the locomotive.
+    public record Chair(String name, String group, double pivotX, double pivotZ) {
+        static final Codec<Chair> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.fieldOf("name").forGetter(Chair::name),
+                Codec.STRING.fieldOf("group").forGetter(Chair::group),
+                Codec.DOUBLE.listOf(2, 2).fieldOf("pivot").forGetter(chair -> List.of(chair.pivotX, chair.pivotZ))
+        ).apply(i, (name, group, pivot) -> new Chair(name, group, pivot.get(0), pivot.get(1))));
+    }
+
+    // A locomotive's cab: where its driver sits, as the point in the model the seat is at (the top of its cushion);
+    // where they're stood when they get up, if that's somewhere in the model (its floor beside the chair) and not on the
+    // ground beside the locomotive; and the chair itself, if the model has one.
+    public record Cab(Vec3d seat, Optional<Vec3d> exit, Optional<Chair> chair) {
         static final Codec<Cab> CODEC = RecordCodecBuilder.create(i -> i.group(
-                VECTOR.fieldOf("seat").forGetter(Cab::seat)
+                VECTOR.fieldOf("seat").forGetter(Cab::seat),
+                VECTOR.optionalFieldOf("exit").forGetter(Cab::exit),
+                Chair.CODEC.optionalFieldOf("chair").forGetter(Cab::chair)
         ).apply(i, Cab::new));
     }
+
+    // A door a player opens and shuts: the name it goes by, the model group that swings, where its hinge stands, across
+    // and along the stock, and how far it swings to stand open, in degrees about the upright (seen from above, positive
+    // is anticlockwise with the stock's front at the top).
+    public record Door(String name, String group, double hingeX, double hingeZ, double swing) {
+        static final Codec<Door> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.fieldOf("name").forGetter(Door::name),
+                Codec.STRING.fieldOf("group").forGetter(Door::group),
+                Codec.DOUBLE.listOf(2, 2).fieldOf("hinge").forGetter(door -> List.of(door.hingeX, door.hingeZ)),
+                Codec.doubleRange(-180, 180).fieldOf("swing").forGetter(Door::swing)
+        ).apply(i, (name, group, hinge, swing) -> new Door(name, group, hinge.get(0), hinge.get(1), swing)));
+    }
+
+    // The most doors a stock has.
+    public static final int MAX_DOORS = 8;
 
     public static final Codec<StockDefinition> CODEC = RecordCodecBuilder.<StockDefinition>create(i -> i.group(
             Kind.CODEC.fieldOf("kind").forGetter(StockDefinition::kind),
@@ -164,7 +195,8 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
             Couplers.CODEC.fieldOf("couplers").forGetter(StockDefinition::couplers),
             Codec.doubleRange(100, 1e7).fieldOf("mass").forGetter(StockDefinition::mass),
             Engine.CODEC.optionalFieldOf("engine").forGetter(StockDefinition::engine),
-            Cab.CODEC.optionalFieldOf("cab").forGetter(StockDefinition::cab)
+            Cab.CODEC.optionalFieldOf("cab").forGetter(StockDefinition::cab),
+            Door.CODEC.listOf(0, MAX_DOORS).optionalFieldOf("doors", List.of()).forGetter(StockDefinition::doors)
     ).apply(i, StockDefinition::new)).validate(StockDefinition::check);
 
     // z in the model, as blocks ahead of the stock's middle: the front is at -z.

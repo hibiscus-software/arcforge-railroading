@@ -35,7 +35,8 @@ public final class Vehicle {
             Codec.BOOL.optionalFieldOf("flipped", false).forGetter(Vehicle::flipped),
             Codec.intRange(0, NOTCHES).optionalFieldOf("throttle", 0).forGetter(Vehicle::throttle),
             Codec.intRange(-1, 1).optionalFieldOf("reverser", 0).forGetter(Vehicle::reverser),
-            Codec.intRange(0, NOTCHES).optionalFieldOf("brake", NOTCHES).forGetter(Vehicle::brake)
+            Codec.intRange(0, NOTCHES).optionalFieldOf("brake", NOTCHES).forGetter(Vehicle::brake),
+            Codec.INT.optionalFieldOf("doors", 0).forGetter(Vehicle::doors)
     ).apply(i, Vehicle::new));
 
     private final UUID id;
@@ -47,6 +48,8 @@ public final class Vehicle {
     // reverse), and the brake's notch. Rolling stock has only the brake, which is its own (a handbrake): in a train with
     // a locomotive the locomotive's brake works the whole train's.
     private int throttle, reverser, brake;
+    // Which of its doors stand open: a bit each, in its definition's order.
+    private int doors;
     // Not saved: the train it's in, the entity showing it, and how many checks in a row have found its track gone.
     @Nullable Train train;
     @Nullable StockEntity entity;
@@ -54,10 +57,11 @@ public final class Vehicle {
 
     // New stock stands with its brake on.
     public Vehicle(ResourceKey<StockDefinition> stock, StockPose pose) {
-        this(UUID.randomUUID(), stock, pose, false, 0, 0, NOTCHES);
+        this(UUID.randomUUID(), stock, pose, false, 0, 0, NOTCHES, 0);
     }
 
-    private Vehicle(UUID id, ResourceKey<StockDefinition> stock, StockPose pose, boolean flipped, int throttle, int reverser, int brake) {
+    private Vehicle(UUID id, ResourceKey<StockDefinition> stock, StockPose pose, boolean flipped, int throttle, int reverser, int brake, int doors) {
+        this.doors = doors;
         this.id = id;
         this.stock = stock;
         this.pose = pose;
@@ -129,6 +133,20 @@ public final class Vehicle {
         this.throttle = Math.clamp(throttle, 0, NOTCHES);
         this.reverser = Math.clamp(reverser, -1, 1);
         this.brake = Math.clamp(brake, 0, NOTCHES);
+    }
+
+    // Which of its doors stand open, a bit each.
+    public int doors() {
+        return doors;
+    }
+
+    public boolean doorOpen(int door) {
+        return (doors >> door & 1) != 0;
+    }
+
+    // Opens or shuts a door. Whoever does marks the Trains changed.
+    public void setDoorOpen(int door, boolean open) {
+        doors = open ? doors | 1 << door : doors & ~(1 << door);
     }
 
     // The train it's in.

@@ -123,8 +123,10 @@ brake on.
 
 ### Driving
 
-Use a locomotive to get into its cab, and sneak to get out. From the seat your movement keys work its controls, shown
-above the hotbar with its speed (`Throttle 3 - Forward - Brake 0 - 38 km/h`):
+The MP15DC is driven from the **Engineer Chair** in its cab, on the right. The cab is a room: open one of its doors
+(see below), walk in, look at the chair and use it to sit down, and sneak to get up again, onto the floor beside it.
+The chair swivels: it turns with you as you look round the cab, and you turn with the locomotive as it goes round a curve. From the seat your movement keys work the locomotive's
+controls, shown above the hotbar with its speed (`Throttle 3 - Forward - Brake 0 - 38 km/h`):
 
 | Key | |
 |---|---|
@@ -146,6 +148,20 @@ the end of the track, or against other stock, it stops dead, coupler to coupler.
 
 Trains are part of the world, not of its chunks: one left running carries on where nobody is, on track that isn't
 loaded, and is there when you catch up with it.
+
+### Doors and the chair
+
+Look at a part of a stock you can use and a strip above the hotbar says what it is and what using it does:
+
+```
+Front Cab Door
+[Right Click] to Open
+```
+
+The MP15DC has a **Front Cab Door**, on the left beside the hood, up two steps from the walkway, and a **Rear Cab
+Door**, in the middle of the back wall, up the steps between the aprons. Using one swings it open into the cab, with a
+sound, and using it again shuts it; it stays as it's left, for everyone. Shut, a door is as solid as the wall; open,
+you walk through its doorway. The cab's windows are glass you see through, from outside and from in.
 
 ### Coupling
 
@@ -182,7 +198,7 @@ middle of a train, it leaves the stock either side of it as two trains.
 ### Walking on it
 
 Stock is solid where its model is. You can walk its decks and platforms, climb its steps by walking at them (the first
-step up from the ground too), and stand on its hood and roofs; its hood and cab stop you, its handrails keep you on
+step up from the ground too), and stand on its hood and roofs; its hood and its cab's walls stop you, its handrails keep you on
 its decks, and you can't build inside it. This works whichever way it stands on the track.
 
 Ladders are climbed as any ladder is: walk into one and hold forward (or jump) to go up, sneak to hold on. A ladder
@@ -240,7 +256,11 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
   },
   "mass": 112000,
   "engine": {"power": 1119000, "tractive_effort": 276000, "max_speed": 29},
-  "cab": {"seat": [24, 62, 96]}
+  "cab": {"seat": [23, 62, 96], "exit": [11, 51, 96], "chair": {"name": "engineer_chair", "group": "chair_engineer", "pivot": [23, 96]}},
+  "doors": [
+    {"name": "front_cab_door", "group": "door_front", "hinge": [-31.5, 74], "swing": -90},
+    {"name": "rear_cab_door", "group": "door_rear", "hinge": [-7.5, 115], "swing": 90}
+  ]
 }
 ```
 
@@ -255,7 +275,8 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
 | `couplers` | The `front` and `rear` couplers: the model `group` that swings, the point in the model it swings about (its `pivot`, where its shank leaves the stock), where its pulling `face` is along the stock (from one face to the other is the length of track the stock takes up), and optionally its `knuckle`, the model `groups` that swing shut when it couples and where the `pin` they swing about is, across and along the stock |
 | `mass` | Its mass in kg |
 | `engine` | A locomotive's engine, and only a locomotive's: its `power` in W, its `tractive_effort` in N (the most it pulls with, from a stand), and its `max_speed` in m/s, which it reaches in notch 8 |
-| `cab` | A locomotive's cab: the point in the model its driver's `seat` is at. The driver's eyes are about a block above it |
+| `cab` | A locomotive's cab: the point in the model its driver's `seat` is at (the top of the cushion; the driver's eyes are about a block above it). Optionally the point they're stood at when they get up (`exit`: without it they're put down on the ground beside the locomotive), and the `chair`: its `name`, the model `group` it's made of, and where its post stands, across and along the stock (`pivot`), which it turns on. With a chair, a player drives by using the chair; without one, by using the locomotive anywhere |
+| `doors` | Up to eight doors players open and shut, each with its `name`, the model `group` that swings, where its `hinge` stands, across and along the stock, and its `swing` to stand open, in degrees (seen from above with the front at the top, positive is anticlockwise) |
 
 The model's numbers are in its own units and axes, as Blockbench shows them: px, 16 to a block; x across the track, 0 on
 its centre line; y up, 0 at the top of the rail head; z along the track, with the front at the -z end. Wheel treads
@@ -265,10 +286,12 @@ units, and for them a block counts as a metre: 29 m/s is 29 blocks a second.
 The model is an OBJ with one texture. Its objects are named in dotted groups: everything named under a truck's group
 (`truck_front.side_frame_l`) turns with that truck, everything under an axle's group
 (`truck_front.wheelset_front.wheel_l`) turns with that wheelset too, everything under a coupler's group swings with
-that coupler, and the rest is the body. Faces must be convex and
+that coupler, everything under a door's group swings with that door, everything under the chair's turns with it, and
+the rest is the body. Faces must be convex and
 wound anticlockwise seen from outside; any normals in the file are ignored. An object that's a closed solid is drawn
-from outside only, so a driver sitting inside the cab's box sees out of it; one that isn't (a pipe without ends, a
-sheet) is drawn from both sides.
+from outside only; one that isn't (a pipe without ends, a sheet) is drawn from both sides. The texture's clear texels
+are left out, so a sheet painted as a window frame with clear glass in it is a window: that's how the MP15DC's cab is
+glazed, a pane across each opening in its walls.
 
 What players stand on and bump into is taken from the model too: the box round each object that fills at least 0.4 of
 its box, unless it's under 1.1 px both across and along (a post), or under 1.1 px one way and 4 px the other (a stub).
@@ -281,7 +304,9 @@ fits where there's 0.4 of a block (6.4 px) across.
 The couplers' sounds are `arcforge_railroading:stock.couple` and `stock.uncouple`, made for now of the game's own
 sounds; a resource pack can give them recordings.
 
-The stock's name is `stock.<namespace>.<name>` in the language file. Its item's icon is a case for it in
+The stock's name is `stock.<namespace>.<name>` in the language file, and each door's and the chair's is
+`stock.<namespace>.<name>.<their name>`. A door's sounds are `arcforge_railroading:stock.door_open` and
+`stock.door_close`. Its item's icon is a case for it in
 `assets/arcforge_railroading/items/stock.json`; without one it shows the MP15DC's. `java tools/StockIconGen.java <name>`
 draws an icon from one of the mod's own models.
 

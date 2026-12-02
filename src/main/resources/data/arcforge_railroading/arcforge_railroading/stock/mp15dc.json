@@ -53,6 +53,26 @@
     "max_speed": 29
   },
   "cab": {
-    "seat": [24, 62, 96]
-  }
+    "seat": [23, 62, 96],
+    "exit": [11, 51, 96],
+    "chair": {
+      "name": "engineer_chair",
+      "group": "chair_engineer",
+      "pivot": [23, 96]
+    }
+  },
+  "doors": [
+    {
+      "name": "front_cab_door",
+      "group": "door_front",
+      "hinge": [-31.5, 74],
+      "swing": -90
+    },
+    {
+      "name": "rear_cab_door",
+      "group": "door_rear",
+      "hinge": [-7.5, 115],
+      "swing": 90
+    }
+  ]
 }

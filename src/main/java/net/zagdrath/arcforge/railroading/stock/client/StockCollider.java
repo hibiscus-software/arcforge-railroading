@@ -212,7 +212,16 @@ public final class StockCollider {
             }
             Vec3d origin = TrackNodes.toVec3d(stock.position());
             StockFrame body = StockFrame.of(stock.drawnForward(0, 1));
-            spaces.add(new Space(new Key(stock.getId(), 0), origin, body, 0, model.body().boxes(), model.body().ladders()));
+            // With the body go the driver's chair and every door that's shut (or nearer shut than open): an open one is
+            // out of the way.
+            List<StockCollision.Box> boxes = new ArrayList<>(model.body().boxes());
+            boxes.addAll(model.chair().boxes());
+            for (int door = 0; door < model.doors().size(); door++) {
+                if (stock.drawnDoor(door, 1) < 0.5) {
+                    boxes.addAll(model.doors().get(door).boxes());
+                }
+            }
+            spaces.add(new Space(new Key(stock.getId(), 0), origin, body, 0, boxes, model.body().ladders()));
             for (int truck = 1; truck <= 2; truck++) {
                 double pivot = (truck == 1 ? definition.trucks().front() : definition.trucks().rear()).pivot() * StockDefinition.PX;
                 spaces.add(new Space(new Key(stock.getId(), truck), origin.add(body.point(0, 0, pivot)), StockFrame.of(stock.drawnForward(truck, 1)), pivot,

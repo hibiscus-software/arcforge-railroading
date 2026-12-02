@@ -50,6 +50,9 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         double jolt;
         // The way each coupler points, coupled; zero for one that's free, which stands straight out.
         Vec3d frontAim = Vec3d.ZERO, rearAim = Vec3d.ZERO;
+        // How far open each door is, 0 shut to 1 open, and how far the driver's chair is turned, in radians.
+        final float[] doors = new float[StockDefinition.MAX_DOORS];
+        float chair;
     }
 
     public StockRenderer(EntityRendererProvider.Context context) {
@@ -76,6 +79,10 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         state.jolt = stock.drawnJolt(partialTicks);
         state.frontAim = stock.drawnForward(3, partialTicks);
         state.rearAim = stock.drawnForward(4, partialTicks);
+        for (int door = 0; door < state.doors.length; door++) {
+            state.doors[door] = stock.drawnDoor(door, partialTicks);
+        }
+        state.chair = stock.drawnChair(partialTicks);
     }
 
     @Override
@@ -95,6 +102,16 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
                     state.frontKnuckle, light);
             submit(collector, poseStack, types, model.rearCoupler(), model.rearKnuckle(), definition.couplers().rear(), body, state.rearAim, false,
                     state.rearKnuckle, light);
+            // Each door, swung on its hinge as far as it's open; and the driver's chair, turned on its post.
+            for (int door = 0; door < model.doors().size() && door < definition.doors().size(); door++) {
+                StockDefinition.Door hung = definition.doors().get(door);
+                turned(collector, poseStack, types, model.doors().get(door), (float) Math.toRadians(hung.swing()) * state.doors[door], hung.hingeX(), hung.hingeZ(),
+                        light);
+            }
+            StockDefinition.Chair chair = definition.cab().flatMap(StockDefinition.Cab::chair).orElse(null);
+            if (chair != null) {
+                turned(collector, poseStack, types, model.chair(), state.chair, chair.pivotX(), chair.pivotZ(), light);
+            }
             poseStack.popPose();
             submit(collector, poseStack, types, model.front(), body, definition, definition.trucks().front(), state.frontForward, state.wheelTurn, light);
             submit(collector, poseStack, types, model.rear(), body, definition, definition.trucks().rear(), state.rearForward, state.wheelTurn, light);
@@ -151,6 +168,15 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
             submit(collector, poseStack, types, knuckle, light);
             poseStack.popPose();
         }
+        poseStack.popPose();
+    }
+
+    // A piece turned about an upright through a point of the model (px): a door on its hinge, the chair on its post.
+    private static void turned(SubmitNodeCollector collector, PoseStack poseStack, RenderType[] types, StockModel.Piece piece, float angle, double x, double z,
+            int light) {
+        poseStack.pushPose();
+        poseStack.rotateAround(new Quaternionf().rotationY(angle), (float) (x * StockDefinition.PX), 0, (float) (z * StockDefinition.PX));
+        submit(collector, poseStack, types, piece, light);
         poseStack.popPose();
     }
 

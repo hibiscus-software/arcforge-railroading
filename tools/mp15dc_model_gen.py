@@ -56,6 +56,9 @@ DIGITS = {
 }
 YELLOW = [(40, 0x2E2206), (70, 0x5A420C), (120, 0x9E7A16), (150, 0xC2961C), (172, 0xE0B020), (200, 0xF2CC54)]
 BLACK = [(20, 0x141414), (26, 0x1A1A1A), (40, 0x282828), (60, 0x3C3C3C)]
+LINING = [(70, 0x4E5246), (110, 0x767B69), (150, 0x9A9F8A), (175, 0xB3B8A2), (205, 0xD0D4C0)]
+FLOOR = [(20, 0x161616), (40, 0x2A2B2C), (60, 0x3D3E40), (80, 0x515356), (110, 0x6E7074)]
+CLOTH = [(15, 0x101012), (30, 0x1C1C1F), (45, 0x2A2A2E), (65, 0x3E3E44), (90, 0x58585F)]
 MATS = {
     "steel": dict(ramp=STEEL, field=[63, 66, 69, 72], edges=(84, 54, 37), round=[50, 57, 64, 71, 78, 85, 92]),
     "shade": dict(ramp=STEEL, field=[40, 43, 46, 49], edges=(56, 34, 27), round=[32, 36, 40, 44, 48, 52, 56]),
@@ -70,6 +73,11 @@ MATS = {
     "amber": dict(ramp=[(60, 0x5A3210), (95, 0x9E5A1C), (125, 0xC8782A), (150, 0xE8913A), (185, 0xF5B574)], field=[142, 148, 154, 160], edges=(178, 120, 95),
                   round=[110, 120, 130, 140, 150, 160, 170]),
     "yellow": dict(ramp=YELLOW, field=[158, 164, 170, 176], edges=(190, 140, 118), round=[130, 140, 150, 160, 170, 180, 190]),
+    # Inside the cab: the walls' and ceiling's paint, a light grey leaning to a beige green; the floor's dark grey; and
+    # the black cloth of the seat.
+    "lining": dict(ramp=LINING, field=[160, 164, 168, 172], edges=(188, 140, 114), round=[136, 144, 152, 160, 168, 176, 184]),
+    "floor": dict(ramp=FLOOR, field=[50, 53, 56, 59], edges=(70, 42, 32), round=[38, 43, 48, 53, 58, 63, 68]),
+    "seat": dict(ramp=CLOTH, field=[30, 33, 36, 39], edges=(52, 24, 17), round=[22, 26, 30, 34, 38, 42, 46]),
 }
 GLASS = (0x16212B, 0x1D2B36, 0x6F93A6)
 LENS = (0xF4F0D0, 0x9AA0A8)
@@ -173,6 +181,92 @@ def box(name, group, mat, x0, x1, y0, y1, z0, z1, decals=None, splits=None, mats
         face.region.spec["splits"] = model_splits(face, (splits or {}).get(tag))
         faces.append(face)
     element(name, group, "cube", faces, decals, lo=lo, hi=hi)
+
+
+# A flat rectangle of the model painted as one region of the sheet, which any number of faces lying in it show their own
+# parts of: a wall's outside, cut up round its windows and shared with its door and its panes of glass, is still one
+# painting. Decals are (kind, corner, corner), as a box's are.
+class Skin:
+    def __init__(self, corners, n, mat, decals=None, splits=None):
+        whole = planar(corners, V(*n), mat, "skin")
+        self.region, self.frame, self.n = whole.region, whole.frame, whole.n
+        self.region.spec["splits"] = model_splits(whole, splits)
+        u, v, u0, v0 = self.frame
+        for kind, p0, p1 in decals or []:
+            a, b = (V(*p0) @ u - u0, V(*p0) @ v - v0), (V(*p1) @ u - u0, V(*p1) @ v - v0)
+            at = [round(min(a[0], b[0])), round(min(a[1], b[1])), round(max(a[0], b[0])), round(max(a[1], b[1]))]
+            self.region.decals.append((kind, [max(0, at[0]), max(0, at[1]), min(self.region.tw, at[2]), min(self.region.th, at[3])]))
+
+    def face(self, verts, tag):
+        u, v, u0, v0 = self.frame
+        verts = wound(verts, self.n)
+        face = Face(verts, self.n, self.region, [(float(q @ u) - u0, float(q @ v) - v0) for q in verts], tag)
+        face.frame = self.frame
+        return face
+
+
+# A wall of a shell, `thick` through, standing across z (its corners x, y) or across x (its corners z, y): its outside
+# at `at`, its inside `inward` (-1 or 1) of that. It's made in pieces, each an object of its own (so a door is one, and
+# what's left of the wall beside a doorway another): a rectangle (a0, a1, b0, b1) with openings cut through it, each
+# (a0, a1, b0, b1, glazed). Every piece shows its part of the wall's two skins, `outer` and `inner`. The edges through
+# its thickness are painted `rim`, except an end of the whole wall that `ends` gives a skin for (the next wall's
+# outside, which it carries on round the corner). A glazed opening gets a pane across its outside, an object of one face
+# showing the outer skin there: the window painted on it, clear between its frame and its glints.
+def shell_wall(axis, at, inward, outer, inner, pieces, ends=None, thick=1.0, rim="lining"):
+    point = (lambda a, b, t: V(a, b, t)) if axis == "z" else (lambda a, b, t: V(t, b, a))
+    along = (lambda sign: (sign, 0, 0)) if axis == "z" else (lambda sign: (0, 0, sign))
+    back = at + inward * thick
+    for piece in pieces:
+        a0, a1, b0, b1 = piece["rect"]
+        holes = piece.get("holes", [])
+        A = sorted({a0, a1} | {a for h in holes for a in h[:2]})
+        B = sorted({b0, b1} | {b for h in holes for b in h[2:4]})
+        filled = lambda i, j: (0 <= i < len(A) - 1 and 0 <= j < len(B) - 1
+                               and not any(h[0] < (A[i] + A[i + 1]) / 2 < h[1] and h[2] < (B[j] + B[j + 1]) / 2 < h[3] for h in holes))
+        faces = []
+        for i in range(len(A) - 1):
+            for j in range(len(B) - 1):
+                if filled(i, j):
+                    for t, skin in ((at, outer), (back, inner)):
+                        faces.append(skin.face([point(A[i], B[j], t), point(A[i + 1], B[j], t), point(A[i + 1], B[j + 1], t), point(A[i], B[j + 1], t)], "wall"))
+
+        # The edges through it: each run of them along one line, looking one way, is one strip of the sheet.
+        def strip(run, n, corners):
+            if not run:
+                return
+            lo, hi = corners(run[0])[0], corners(run[-1])[1]
+            at_end = ends and axis_of(n) == "a" and line in ends
+            skin = ends[line] if at_end else Skin([lo(at), hi(at), hi(back), lo(back)], n, rim)
+            for k in run:
+                c0, c1 = corners(k)
+                faces.append(skin.face([c0(at), c1(at), c1(back), c0(back)], "edge"))
+
+        axis_of = lambda n: "b" if n[1] else "a"
+        for i, line in enumerate(A):
+            for sign in (-1, 1):
+                # Looking the way of sign: the cell behind it is filled and the one ahead isn't.
+                run = []
+                for j in range(len(B)):
+                    behind, ahead = (i - 1, i) if sign > 0 else (i, i - 1)
+                    if j < len(B) - 1 and filled(behind, j) and not filled(ahead, j):
+                        run.append(j)
+                    else:
+                        strip(run, along(sign), lambda k: ((lambda t: point(line, B[k], t)), (lambda t: point(line, B[k + 1], t))))
+                        run = []
+        for j, line in enumerate(B):
+            for sign in (-1, 1):
+                run = []
+                for i in range(len(A)):
+                    behind, ahead = (j - 1, j) if sign > 0 else (j, j - 1)
+                    if i < len(A) - 1 and filled(i, behind) and not filled(i, ahead):
+                        run.append(i)
+                    else:
+                        strip(run, (0, sign, 0), lambda k: ((lambda t: point(A[k], line, t)), (lambda t: point(A[k + 1], line, t))))
+                        run = []
+        element(piece["name"], piece["group"], "mesh", faces, None)
+        for k, h in enumerate(hole for hole in holes if hole[4]):
+            pane = outer.face([point(h[0], h[2], at), point(h[1], h[2], at), point(h[1], h[3], at), point(h[0], h[3], at)], "glass")
+            element(f"{piece['name']}_glass_{k}", piece["group"], "mesh", [pane], None)
 
 
 # Plate joints given as model coordinates along an axis ({"z": [...]}) become texel positions across or down a face.
@@ -389,8 +483,12 @@ RESERVOIR_Y = 24.4              # an air reservoir's centre line: its underside 
 COUPLER_Y = 18.3                # the coupler's centre line, 34 1/2 in above the rail
 COUPLER_REACH = 13              # from an end plate's face to the coupler's pulling face
 
+SEAT = 62                       # the top of the engineer's seat, where they sit
+CHAIR = (23, 96)                # its post, across and along
+
 PIVOTS = {}
 LIGHTS = []
+DOORS = {}
 
 
 # A Blomberg B, measured off three side-on photographs of the truck (9 ft between the axles gives their scale).
@@ -690,29 +788,86 @@ def build():
     box("headlight_front", hood, "steel", -5.5, 5.5, HOUSING + 0.4, HOUSING + 6.4, z2 - 2, z2, decals=[("north", "lens", (-5.5, HOUSING + 0.4, 0), (5.5, HOUSING + 6.4, 0))])
     LIGHTS.append(dict(name="headlight_front", at=[0, HOUSING + 3.4, z2 - 2], facing="-z", size=[8, 4]))
 
-    # The cab, on its raised floor (the battery box doors under it on each side). Front: a door on the left of the hood
-    # with a tall window, two wide windows over the hood. Sides: a fixed window, a framed pair of sliding ones under a
-    # sunshade, another fixed one. Back: the centre door with its window and a small one below, two windows one over
-    # the other each side; steps up to the door between two sloped aprons as wide as the cab, a grab rail each side.
-    # Paint first: black from the foot of the side windows up, all round, and wide white stripes slanting across the
-    # back wall below that (the windows and doors go on over both).
-    glass = [(wall, "coat:steel", (-HALF, BAND, 0), (HALF, CAB_EAVE, 0)) for wall in ("north", "south")]
-    glass += [(wall, "coat:steel", (0, BAND, CAB[0]), (0, CAB_EAVE, CAB[1])) for wall in ("east", "west")]
-    glass += [("south", "stripes", (-HALF, CAB_FLOOR, 0), (HALF, BAND, 0))]
-    glass += [("north", "panel", (-32, CAB_FLOOR, 0), (-20, 87.5, 0))]                     # the front door: left side only
-    glass += [("north", "window", (x0, 73.5, 0), (x1, 86.5, 0)) for x0, x1 in ((-30, -22), (22, 30))]
-    glass += [("north", "window", (x0, 75.5, 0), (x1, 86.5, 0)) for x0, x1 in ((-18.5, -1.5), (1.5, 18.5))]
-    for wall in ("east", "west"):
-        glass += [(wall, "panel", (0, 70, 84.5), (0, 87, 104.5))]
-        glass += [(wall, "window", (0, 71.5, z0), (0, 85.5, z1)) for z0, z1 in ((76, 81.5), (85.5, 94), (95, 103.5), (107, 112.5))]
-        glass += [(wall, "panel", (0, 36.5, z0), (0, 49.5, z1)) for z0, z1 in ((75, 93.5), (94.5, 113))]
-        glass += [(wall, "latch", (0, 46.5, z0), (0, 48.5, z0 + 1)) for z0 in (78, 84, 90, 97.5, 103.5, 109.5)]
+    # The cab, on its raised floor (the battery box doors under it on each side): a room, its walls a pixel through with
+    # its windows and doorways cut in them, glass in the windows, and its two doors hung on their own (each a group that
+    # swings on its hinge). Front: a door from the hood to the cab's corner on the left with a tall window, two wide
+    # windows over the hood, and one to match the door's on the right. Sides: a fixed window, a framed pair of sliding
+    # ones under a sunshade, another fixed one. Back: the centre door with its window and a small one below, two windows
+    # one over the other each side; steps up to the door between two sloped aprons as wide as the cab, a grab rail each
+    # side. Outside paint: black from the foot of the side windows up, all round, and wide white stripes slanting
+    # across the back wall below that (the windows and doors go on over both). Inside: the walls and ceiling a light
+    # grey green, the floor dark.
+    base = []
+    for side_wall in ("east", "west"):
+        base += [(side_wall, "panel", (0, 36.5, z0), (0, 49.5, z1)) for z0, z1 in ((75, 93.5), (94.5, 113))]
+        base += [(side_wall, "latch", (0, 46.5, z0), (0, 48.5, z0 + 1)) for z0 in (78, 84, 90, 97.5, 103.5, 109.5)]
         # Where the railroad's name goes, in two lines on the battery box doors: a white stroke for each letter for now.
-        glass += [(wall, "streaks:1211211211", (0, 42, 83.5), (0, 45, 105.5)), (wall, "streaks:21121121", (0, 38, 83.5), (0, 41, 105.5))]
-    glass += [("south", "panel", (-5.5, CAB_FLOOR, 0), (5.5, 87, 0)), ("south", "window", (-3.5, 69, 0), (3.5, 83.5, 0)), ("south", "window", (-3, 61, 0), (3, 65, 0))]
-    glass += [("south", "window", (x0, y0, 0), (x1, y0 + 13, 0)) for x0, x1 in ((-29.5, -11), (11, 29.5)) for y0 in (57.5, 73)]
-    floor = {"y": [CAB_FLOOR]}
-    box("cab", cab, "body", -HALF, HALF, DECK, CAB_EAVE, *CAB, decals=glass, splits={"north": floor, "south": floor, "east": floor, "west": floor})
+        base += [(side_wall, "streaks:1211211211", (0, 42, 83.5), (0, 45, 105.5)), (side_wall, "streaks:21121121", (0, 38, 83.5), (0, 41, 105.5))]
+    box("cab_base", cab, "body", -HALF, HALF, DECK, CAB_FLOOR, *CAB, decals=base, mats={"up": "floor"})
+    c0, c1, y0, y1 = CAB[0], CAB[1], CAB_FLOOR, CAB_EAVE
+    # The openings, each (from, to, foot, head): across the cab on the end walls, along it on the side walls.
+    front_door, rear_door = (-HALF, -18.5, y0, y1), (-7.5, 7.5, y0, 87)
+    front_door_window, front_windows = (-29.5, -21.5, 74, 86), [(-17.5, -1.5, 76, 86), (1.5, 17.5, 76, 86), (21.5, 29.5, 74, 86)]
+    rear_door_windows = [(-3.5, 3.5, 69, 84), (-3.5, 3.5, 61, 65)]
+    rear_windows = [(side * 11.5, side * 29.5, foot, foot + 13) for side in (-1, 1) for foot in (57, 73)]
+    side_windows = [(75, 83, 72, 86), (86, 94, 72, 86), (95, 103, 72, 86), (106, 114, 72, 86)]
+    glazed = lambda holes: [tuple(sorted(h[:2])) + tuple(h[2:]) + (True,) for h in holes]
+    across = lambda h, z: ((h[0], h[2], z), (h[1], h[3], z))        # an opening's corners on an end wall
+    lengthways = lambda h, x: ((x, h[2], h[0]), (x, h[3], h[1]))    # and on a side wall
+
+    def end_corners(z):
+        return [V(-HALF, y0, z), V(HALF, y0, z), V(HALF, y1, z), V(-HALF, y1, z)]
+
+    def side_corners(x, z0, z1):
+        return [V(x, y0, z0), V(x, y0, z1), V(x, y1, z1), V(x, y1, z0)]
+
+    # The side walls stand between the end walls, whose own ends carry the sides' paint on round the corners.
+    side_skins = {}
+    for side, facing in ((-1, "west"), (1, "east")):
+        x = side * HALF
+        paint_out = [("coat:steel", (x, BAND, c0), (x, y1, c1)), ("panel", (x, 70, 85), (x, 87, 104))]
+        paint_out += [("window",) + lengthways(h, x) for h in side_windows]
+        side_skins[x] = Skin(side_corners(x, c0, c1), (side, 0, 0), "body", decals=paint_out)
+        inside = Skin(side_corners(x - side, c0 + 1, c1 - 1), (-side, 0, 0), "lining")
+        shell_wall("x", x, -side, side_skins[x], inside, [dict(name=f"cab_wall_{facing}", group=cab, rect=(c0 + 1, c1 - 1, y0, y1), holes=glazed(side_windows))])
+    # The front wall: the door, hung at the cab's corner, and the wall from the door to the other corner.
+    paint_out = [("coat:steel", (-HALF, BAND, c0), (HALF, y1, c0)), ("panel",) + across(front_door, c0)]
+    paint_out += [("window",) + across(h, c0) for h in [front_door_window] + front_windows]
+    shell_wall("z", c0, 1, Skin(end_corners(c0), (0, 0, -1), "body", decals=paint_out),
+         Skin(end_corners(c0 + 1), (0, 0, 1), "lining", decals=[("panel",) + across(front_door, c0 + 1)]),
+         [dict(name="leaf", group="door_front", rect=front_door, holes=glazed([front_door_window])),
+          dict(name="cab_wall_front", group=cab, rect=(front_door[1], HALF, y0, y1), holes=glazed(front_windows))], ends=side_skins)
+    # The back wall: the door in the middle, hung on its left as it's seen from inside, the wall each side of it and
+    # the strip over it.
+    paint_out = [("coat:steel", (-HALF, BAND, c1), (HALF, y1, c1)), ("stripes", (-HALF, y0, c1), (HALF, BAND, c1)), ("panel",) + across(rear_door, c1)]
+    paint_out += [("window",) + across(tuple(sorted(h[:2])) + tuple(h[2:]), c1) for h in rear_door_windows + rear_windows]
+    shell_wall("z", c1, -1, Skin(end_corners(c1), (0, 0, 1), "body", decals=paint_out),
+         Skin(end_corners(c1 - 1), (0, 0, -1), "lining", decals=[("panel",) + across(rear_door, c1 - 1)]),
+         [dict(name="leaf", group="door_rear", rect=rear_door, holes=glazed(rear_door_windows)),
+          dict(name="cab_wall_rear_l", group=cab, rect=(-HALF, rear_door[0], y0, y1), holes=glazed(h for h in rear_windows if h[0] < 0)),
+          dict(name="cab_wall_rear_r", group=cab, rect=(rear_door[1], HALF, y0, y1), holes=glazed(h for h in rear_windows if h[0] > 0)),
+          dict(name="cab_wall_rear_top", group=cab, rect=(rear_door[0], rear_door[1], rear_door[3], y1))], ends=side_skins)
+    # Where each door hangs: the corner of its leaf that stays put, inside the wall.
+    PIVOTS["door_front"], PIVOTS["door_rear"] = (front_door[0] + 1, y0, c0 + 1), (rear_door[0], y0, c1 - 1)
+    DOORS.update(front_cab_door=dict(group="door_front", hinge=[front_door[0] + 1, c0 + 1], swing=-90),
+                 rear_cab_door=dict(group="door_rear", hinge=[rear_door[0], c1 - 1], swing=90))
+
+    # The engineer's chair, on the right, half way along the cab and facing the front: a plate on the floor, a post, the
+    # seat on it with a low back and a headrest, and an arm each side, fixed to the back's side and carried on a
+    # bracket off the seat's. All of it turns on the post.
+    cx, cz = CHAIR
+    chair = "chair_engineer"
+    PIVOTS[chair] = (cx, y0, cz)
+    box("base", chair, "gen", cx - 3, cx + 3, y0, y0 + 0.8, cz - 3, cz + 3)
+    cylinder("post", chair, "gen", "y", (cx, y0 + 0.8, cz), SEAT - 4 - (y0 + 0.8), 1.2, 8, caps=(None, None))
+    box("seat", chair, "seat", cx - 4.5, cx + 4.5, SEAT - 4, SEAT, cz - 5, cz + 4)
+    box("back", chair, "seat", cx - 4, cx + 4, SEAT, SEAT + 9, cz + 3.5, cz + 5.5)
+    box("headrest_post", chair, "gen", cx - 0.5, cx + 0.5, SEAT + 9, SEAT + 9.8, cz + 4.1, cz + 4.9)
+    box("headrest", chair, "seat", cx - 2.5, cx + 2.5, SEAT + 9.8, SEAT + 12.8, cz + 3.8, cz + 5.4)
+    for side, s in ((-1, "l"), (1, "r")):
+        box(f"arm_{s}", chair, "seat", *sorted((cx + side * 4, cx + side * 5.5)), SEAT + 3.6, SEAT + 5, cz - 3, cz + 5.5)
+        box(f"arm_bracket_{s}", chair, "gen", *sorted((cx + side * 4.5, cx + side * 5.3)), SEAT - 1.5, SEAT + 3.6, cz + 1.5, cz + 3.5)
+
     # The roof: arched across from eave to eave over the cab, whose end walls run up under it as gables (the back
     # one carries the twin lights and a number board each side of them). Past each end wall the roof carries on as a
     # thin sheet, 1.2 px thick: seen from above its edge is one curve from corner to corner, nothing past the wall at
@@ -726,7 +881,7 @@ def build():
                 return y0 + (y1 - y0) * (a - x0) / (x1 - x0)
         return CAB_EAVE
 
-    prism("cab_roof", cab, "steel", arch + [(-a, b) for a, b in arch[-2::-1]], *CAB)
+    prism("cab_roof", cab, "steel", arch + [(-a, b) for a, b in arch[-2::-1]], *CAB, mats={"down": "lining"})
     # The rear light housing, taken from the second reference model: a black box on the back gable, tucked up under the
     # roof's overhang, 5 px out in the middle with its ends cut back to the wall. On its face the twin headlight and a
     # number board each side of it. Its top follows the underside of the roof sheet.
@@ -794,7 +949,7 @@ def build():
         # The rear door's handrail each side (second reference model): off the wall high beside the door, slanting
         # down to the box's back, down past the bevel and in to the box's back face under it.
         grab = [(z0, 71.5), (z0 + 3, 71.5), (z1 - 0.5, 59.5), (z1 + 1, 48), (z1 - 0.2, 45.6)]
-        pipe(f"door_grab_{s}", cab, "white", grab, "zy", *sorted((side * 6.8, side * 7.8)))
+        pipe(f"door_grab_{s}", cab, "white", grab, "zy", *sorted((side * 7.8, side * 8.8)))
     # Up to the door between the boxes: three open treads on the slant (second reference model), the lowest standing
     # out past the boxes' backs over the platform.
     for i, (top, near, far) in enumerate(((39, 10, 17), (45, 6, 13), (CAB_FLOOR, 0, 9.5))):
@@ -1046,6 +1201,9 @@ def paint(sheet, grain, region):
                         i, j = x - a, y - c
                         glint = b - a >= 6 and d - c >= 8 and ((i + j == 4 and 1 <= i <= 3) or (i + j == 7 and 3 <= i <= 4))
                         put(x, y, None, GLASS[2] if glint else GLASS[g[y, x] // 2])
+                        # The glass itself is clear: only its glints show.
+                        if not glint:
+                            CLEAR.append((y0 + y, x0 + x))
                 elif kind in ("louvres", "leaves"):
                     if edge_tl or edge_br:
                         grained(x, y, seam if edge_tl and not edge_br else lit if edge_br and not edge_tl else m["field"][1], 1)
@@ -1130,7 +1288,12 @@ def pack(regions):
             return width, height
 
 
+# The sheet's texels that are painted but clear (window glass).
+CLEAR = []
+
+
 def make_sheet():
+    del CLEAR[:]
     regions = list({id(f.region): f.region for e in ELEMENTS for f in e["faces"]}.values())
     width, height = pack(regions)
     grain = brushed(width, height, 31)
@@ -1143,7 +1306,10 @@ def make_sheet():
         sheet[r.y - 1, r.x:r.x + r.tw], sheet[r.y + r.th, r.x:r.x + r.tw] = sheet[r.y, r.x:r.x + r.tw], sheet[r.y + r.th - 1, r.x:r.x + r.tw]
         sheet[r.y - 1:r.y + r.th + 1, r.x - 1], sheet[r.y - 1:r.y + r.th + 1, r.x + r.tw] = sheet[r.y - 1:r.y + r.th + 1, r.x], sheet[r.y - 1:r.y + r.th + 1, r.x + r.tw - 1]
         used[r.y - 1:r.y + r.th + 1, r.x - 1:r.x + r.tw + 1] = True
-    rgba = np.dstack([sheet, np.where(used, 255, 0).astype(np.uint8)])
+    alpha = np.where(used, 255, 0).astype(np.uint8)
+    for y, x in CLEAR:
+        alpha[y, x] = 0
+    rgba = np.dstack([sheet, alpha])
     return Image.fromarray(rgba, "RGBA"), grain, regions
 
 
@@ -1223,7 +1389,7 @@ def write_spec(size):
                 mm_per_px=round(MM_PER_PX, 3), bounds=dict(min=[float(c) for c in lo], max=[float(c) for c in hi]),
                 size_blocks=[round(float(c) / 16, 3) for c in hi - lo], texture=list(size),
                 wheel=dict(tread_x=list(RAIL_HEAD), flange_x=[14, 15], radius=WHEEL_R, flange_radius=WHEEL_R + 1, back_to_back=28),
-                pivots={k: list(v) for k, v in PIVOTS.items()}, coupler=dict(pulling_faces_z=[-END[-1] - COUPLER_REACH, END[1] + COUPLER_REACH], centre_height=COUPLER_Y, pivots_z=[-END[-1], END[1]]), deck_height=DECK, lights=LIGHTS,
+                pivots={k: list(v) for k, v in PIVOTS.items()}, doors=DOORS, seat=[CHAIR[0], SEAT, CHAIR[1]], cab_floor=CAB_FLOOR, coupler=dict(pulling_faces_z=[-END[-1] - COUPLER_REACH, END[1] + COUPLER_REACH], centre_height=COUPLER_Y, pivots_z=[-END[-1], END[1]]), deck_height=DECK, lights=LIGHTS,
                 faces=sum(len(e["faces"]) for e in ELEMENTS), elements=len(ELEMENTS))
     json.dump(spec, open(f"{OUT}/mp15dc.json", "w"), indent=2)
     return spec
@@ -1259,7 +1425,7 @@ def scene():
 
 
 def render(name, sheet, yaw, pitch, scale=4, context=True):
-    tex = np.asarray(sheet.convert("RGB"))
+    tex = np.asarray(sheet.convert("RGBA"))
     cy, sy, cp, sp = math.cos(math.radians(yaw)), math.sin(math.radians(yaw)), math.cos(math.radians(pitch)), math.sin(math.radians(pitch))
     right, fwd = V(cy, 0, -sy), V(-sy * cp, -sp, -cy * cp)
     up = np.cross(right, fwd)
@@ -1303,7 +1469,8 @@ def render(name, sheet, yaw, pitch, scale=4, context=True):
         else:
             u = a * uvs[0][0] + b * uvs[1][0] + cc * uvs[2][0]
             v = a * uvs[0][1] + b * uvs[1][1] + cc * uvs[2][1]
-            col = tex[np.clip(v.astype(int), 0, tex.shape[0] - 1), np.clip(u.astype(int), 0, tex.shape[1] - 1)]
+            texel = tex[np.clip(v.astype(int), 0, tex.shape[0] - 1), np.clip(u.astype(int), 0, tex.shape[1] - 1)]
+            col, mask = texel[..., :3], mask & (texel[..., 3] > 0)
         sub[mask] = z[mask]
         img[y0:y1 + 1, x0:x1 + 1][mask] = (col[mask] * shade).astype(np.uint8)
     Image.fromarray(img).save(f"{OUT}/preview_{name}.png")

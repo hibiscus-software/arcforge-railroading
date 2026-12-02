@@ -10,6 +10,7 @@ import org.joml.Vector3fc;
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -18,12 +19,15 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.InterpolationHandler;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.LinearInterpolationHandler;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.VehicleEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -36,6 +40,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.entity.PartEntity;
 import net.zagdrath.arcforge.railroading.registry.ModItems;
+import net.zagdrath.arcforge.railroading.registry.ModSounds;
 import net.zagdrath.arcforge.railroading.registry.ModRegistries;
 import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
@@ -76,6 +81,13 @@ public abstract class StockEntity extends VehicleEntity {
     private static final EntityDataAccessor<Vector3fc> DATA_REAR_AIM = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.VECTOR3);
     // Which of its couplers are coupled: 1 the front one, 2 the rear.
     private static final EntityDataAccessor<Byte> DATA_COUPLED = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.BYTE);
+    // Which of its doors stand open, a bit each.
+    private static final EntityDataAccessor<Integer> DATA_DOORS = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.INT);
+    // How many ticks a door takes to swing open or shut; how far a player may be from a door's hinge to work it, across
+    // the ground, in blocks; and how fast an empty chair turns back to face the front, in degrees a tick.
+    private static final int DOOR_TICKS = 8;
+    private static final double DOOR_REACH = 7;
+    private static final float CHAIR_RETURN = 15;
     // How many ticks a knuckle takes to swing shut or open.
     private static final int KNUCKLE_TICKS = 8;
     // When a coupler closes the stock rocks back and forth along the track: for this many ticks, at first this far, in
@@ -106,6 +118,10 @@ public abstract class StockEntity extends VehicleEntity {
     // And the jolt of a coupler closing: which couplers were coupled last tick, how many ticks ago one last closed, and
     // which way it sent the stock first (-1 back, from its front coupler; 1 forward, from its rear).
     private int coupledBefore, jolted = JOLT_TICKS, joltWay;
+    // And how far open each door is drawn, 0 shut to 1 open, and how far round the driver's chair is turned from facing
+    // the front, in degrees clockwise seen from above, this tick and last.
+    private final float[] doors = new float[StockDefinition.MAX_DOORS], doorsBefore = new float[StockDefinition.MAX_DOORS];
+    private float chair, chairBefore;
 
     protected StockEntity(EntityType<? extends StockEntity> type, Level level) {
         super(type, level);
@@ -125,6 +141,7 @@ public abstract class StockEntity extends VehicleEntity {
         entityData.define(DATA_COUPLED, (byte) 0);
         entityData.define(DATA_FRONT_AIM, new Vector3f());
         entityData.define(DATA_REAR_AIM, new Vector3f());
+        entityData.define(DATA_DOORS, 0);
     }
 
     // What it shows.
@@ -141,6 +158,7 @@ public abstract class StockEntity extends VehicleEntity {
     // Shows a vehicle as it is now: where it stands, which of its couplers are coupled, and the way each of those
     // points.
     public void show(Vehicle vehicle, Vec3d frontAim, Vec3d rearAim) {
+        entityData.set(DATA_DOORS, vehicle.doors());
         entityData.set(DATA_COUPLED, (byte) ((vehicle.train().coupled(vehicle, true) ? 1 : 0) | (vehicle.train().coupled(vehicle, false) ? 2 : 0)));
         entityData.set(DATA_FRONT_AIM, vector(frontAim));
         entityData.set(DATA_REAR_AIM, vector(rearAim));
@@ -228,6 +246,51 @@ public abstract class StockEntity extends VehicleEntity {
         return 1 - Mth.lerp(partialTicks, knucklesBefore[which], knuckles[which]);
     }
 
+    // Whether one of its doors stands open (or is on its way there).
+    public boolean doorOpen(int door) {
+        return (entityData.get(DATA_DOORS) >> door & 1) != 0;
+    }
+
+    // How far open a client draws a door part way through a tick: 0 shut, 1 open.
+    public float drawnDoor(int door, float partialTicks) {
+        return Mth.lerp(partialTicks, doorsBefore[door], doors[door]);
+    }
+
+    // How far a client draws the driver's chair turned from facing the front, part way through a tick: in radians about
+    // the upright as the model's axes have it, which is anticlockwise seen from above.
+    public float drawnChair(float partialTicks) {
+        return (float) -Math.toRadians(Mth.rotLerp(partialTicks, chairBefore, chair));
+    }
+
+    // What a named part of this stock (a door, the chair) is called: "stock.<namespace>.<stock>.<part>" in the language
+    // file.
+    public Component partName(String part) {
+        ResourceKey<StockDefinition> key = stockKey();
+        return key == null ? Component.literal(part) : Component.translatable("stock." + key.identifier().getNamespace() + "." + key.identifier().getPath() + "." + part);
+    }
+
+    // A player opens or shuts one of its doors, by its place in the definition: it swings, with its sound. Says whether
+    // it did: the player has to be near it.
+    public boolean useDoor(Player player, int door) {
+        StockDefinition definition = definition();
+        Vehicle vehicle = vehicle();
+        if (definition == null || vehicle == null || door < 0 || door >= definition.doors().size() || !(level() instanceof ServerLevel level)) {
+            return false;
+        }
+        Vec3 hinge = bodyPoint(new Vec3d(definition.doors().get(door).hingeX(), 0, definition.doors().get(door).hingeZ()));
+        Vec3 eye = player.getEyePosition();
+        AABB box = getBoundingBox();
+        if (Math.hypot(eye.x - hinge.x, eye.z - hinge.z) > DOOR_REACH || eye.y < box.minY - 2 || eye.y > box.maxY + 2) {
+            return false;
+        }
+        boolean open = !vehicle.doorOpen(door);
+        vehicle.setDoorOpen(door, open);
+        Trains.get(level).setDirty();
+        entityData.set(DATA_DOORS, vehicle.doors());
+        level.playSound(null, hinge.x, eye.y, hinge.z, (open ? ModSounds.DOOR_OPEN : ModSounds.DOOR_CLOSE).get(), SoundSource.NEUTRAL, 1.0F, 1.0F);
+        return true;
+    }
+
     // The frame its body stands in: on a client as drawn now, on the server as it is.
     protected StockFrame frame() {
         return StockFrame.of(level().isClientSide() && easing >= 0 ? drawn[0] : forward());
@@ -253,7 +316,7 @@ public abstract class StockEntity extends VehicleEntity {
     }
 
     // A direction as Minecraft's yaw (0 faces south, 90 west) and pitch (down is positive), in degrees.
-    private static float yaw(Vec3d forward) {
+    protected static float yaw(Vec3d forward) {
         return (float) (Mth.atan2(-forward.x(), forward.z()) * Mth.RAD_TO_DEG);
     }
 
@@ -401,11 +464,21 @@ public abstract class StockEntity extends VehicleEntity {
                 drawnBefore[i] = drawnBefore[i].length() < 1e-6 || drawn[i].length() < 1e-6 ? drawn[i] : drawnBefore[i];
             }
         }
+        System.arraycopy(doors, 0, doorsBefore, 0, doors.length);
         for (int which = 0; which < 2; which++) {
             float shut = coupled(which == 0) ? 1 : 0;
             knucklesBefore[which] = knuckles[which];
             knuckles[which] = easing < 0 ? shut : Mth.clamp(shut, knuckles[which] - 1F / KNUCKLE_TICKS, knuckles[which] + 1F / KNUCKLE_TICKS);
         }
+        for (int door = 0; door < doors.length; door++) {
+            float open = doorOpen(door) ? 1 : 0;
+            doors[door] = easing < 0 ? open : Mth.clamp(open, doors[door] - 1F / DOOR_TICKS, doors[door] + 1F / DOOR_TICKS);
+            doorsBefore[door] = easing < 0 ? doors[door] : doorsBefore[door];
+        }
+        // The chair turns as whoever sits in it does, and back to the front once they've got up.
+        chairBefore = chair;
+        chair = getFirstPassenger() instanceof LivingEntity rider ? Mth.wrapDegrees(rider.yBodyRot - yaw(drawn[0]))
+                : chair + Mth.clamp(Mth.wrapDegrees(-chair), -CHAIR_RETURN, CHAIR_RETURN);
         int coupled = entityData.get(DATA_COUPLED);
         int closed = coupled & ~coupledBefore;
         coupledBefore = coupled;

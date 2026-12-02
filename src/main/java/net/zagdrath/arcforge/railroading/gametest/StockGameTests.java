@@ -495,7 +495,7 @@ final class StockGameTests {
                 Component.literal("the rungs up the hood are a ladder, climbed from the walkway"));
         helper.assertTrue(boxes.stream().noneMatch(box -> Math.abs(box.minY() - 47.5 * px) < 1e-4 && Math.abs(box.maxY() - 48.5 * px) < 1e-4),
                 Component.literal("and aren't solid"));
-        helper.assertTrue(boxes.stream().anyMatch(box -> Math.abs(box.minX() - 6.8 * px) < 1e-4 && Math.abs(box.maxX() - 7.8 * px) < 1e-4
+        helper.assertTrue(boxes.stream().anyMatch(box -> Math.abs(box.minX() - 7.8 * px) < 1e-4 && Math.abs(box.maxX() - 8.8 * px) < 1e-4
                 && box.minY() > 59 * px && box.maxY() < 72.5 * px && box.minZ() > 118.5 * px && box.maxZ() < 131.5 * px && box.maxZ() - box.minZ() < 2.5 * px),
                 Component.literal("the slanted handrail by the rear door is solid, a short length at a time"));
 
@@ -567,7 +567,8 @@ final class StockGameTests {
         helper.succeed();
     }
 
-    // A player gets into the cab by using the locomotive, and sits at its seat. Their keys work the controls: forward
+    // A player drives from the chair in the cab: using the locomotive's body does nothing, sitting down in its chair
+    // (which the client asks for when the chair is used) puts them at its seat. Their keys work the controls: forward
     // lets the brake off and then, with the reverser set, opens the throttle; back closes it and puts the brake on; left
     // and right move the reverser, with the throttle closed.
     static void drives(GameTestHelper helper) {
@@ -577,10 +578,14 @@ final class StockGameTests {
         LocomotiveEntity locomotive = (LocomotiveEntity) entity(helper, vehicle);
         // The test's own mock player: NeoForge's fake player never rides anything.
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
-        helper.assertTrue(locomotive.getParts()[6].interact(player, InteractionHand.MAIN_HAND, Vec3.ZERO).consumesAction() && player.getVehicle() == locomotive,
-                Component.literal("using it gets the player in"));
-        // The seat is 24 px right of the middle, 62 up and 96 back: facing east, that's south, up and west.
-        Vec3d seat = vehicle.pose().origin().add(new Vec3d(-96 / 16.0, 62 / 16.0, 24 / 16.0));
+        helper.assertFalse(locomotive.getParts()[6].interact(player, InteractionHand.MAIN_HAND, Vec3.ZERO).consumesAction() || player.isPassenger(),
+                Component.literal("using its body doesn't get the player in"));
+        player.setPos(locomotive.getX(), locomotive.getY() + 30, locomotive.getZ());
+        helper.assertFalse(locomotive.sit(player), Component.literal("nor does the chair from too far off"));
+        player.setPos(locomotive.getPassengerRidingPosition(player));
+        helper.assertTrue(locomotive.sit(player) && player.getVehicle() == locomotive, Component.literal("sitting in its chair gets the player in"));
+        // The seat is 23 px right of the middle, 62 up and 96 back: facing east, that's south, up and west.
+        Vec3d seat = vehicle.pose().origin().add(new Vec3d(-96 / 16.0, 62 / 16.0, 23 / 16.0));
         helper.assertTrue(TrackNodes.toVec3d(locomotive.getPassengerRidingPosition(player)).distanceTo(seat) < 1e-6,
                 Component.literal("the seat is in the cab, at " + locomotive.getPassengerRidingPosition(player) + " for " + seat));
 
@@ -613,6 +618,87 @@ final class StockGameTests {
         helper.assertValueEqual(vehicle.reverser(), -1, Component.literal("left twice puts the reverser in reverse"));
         player.stopRiding();
         done(helper, vehicle);
+    }
+
+    // The MP15DC's cab is a room: a floor, walls a pixel through with their windows and doorways, a door in its front
+    // wall and one in its back, each a piece of the model on its own hinge, and the driver's chair. Shut, a door is in
+    // the way; open, a player walks in through its doorway, stands on the floor with room over their head, and is
+    // stopped by the walls and the chair. A door is opened and shut by a player near it, and stays as it's left.
+    static void cab(GameTestHelper helper) {
+        double px = StockDefinition.PX, halfWidth = StockCollision.HALF_WIDTH, height = 1.8;
+        StockDefinition definition = mp15dc(helper);
+        helper.assertTrue(definition.doors().size() == 2 && definition.doors().get(0).name().equals("front_cab_door")
+                && definition.doors().get(1).name().equals("rear_cab_door"), Component.literal("its two doors, got " + definition.doors()));
+        StockDefinition.Cab cab = definition.cab().get();
+        helper.assertTrue(cab.chair().isPresent() && cab.chair().get().name().equals("engineer_chair") && cab.exit().isPresent(),
+                Component.literal("its chair, and where its driver stands up, got " + cab));
+        StockModel model = model(helper, definition);
+        helper.assertValueEqual(model.doors().size(), 2, Component.literal("the doors in the model"));
+        StockCollision.Box front = model.doors().get(0).bounds(), rear = model.doors().get(1).bounds(), chair = model.chair().bounds();
+        helper.assertTrue(front != null && near(front.minX(), -32.5 * px) && near(front.maxX(), -18.5 * px) && near(front.minY(), 51 * px)
+                && near(front.maxY(), 88 * px) && near(front.minZ(), 73 * px) && near(front.maxZ(), 74 * px), Component.literal("the front door fills its doorway, got " + front));
+        helper.assertTrue(rear != null && near(rear.minX(), -7.5 * px) && near(rear.maxX(), 7.5 * px) && near(rear.minY(), 51 * px)
+                && near(rear.maxY(), 87 * px) && near(rear.minZ(), 115 * px) && near(rear.maxZ(), 116 * px), Component.literal("and the rear door its own, got " + rear));
+        helper.assertTrue(chair != null && near(chair.minY(), 51 * px) && chair.minX() < 23 * px && chair.maxX() > 23 * px && chair.minZ() < 96 * px
+                && chair.maxZ() > 96 * px && chair.maxX() < 31.5 * px, Component.literal("the chair stands on the floor about its post, got " + chair));
+        helper.assertTrue(model.body().open().quads() > 0 && model.doors().get(1).open().quads() == 2, Component.literal("the windows have their glass, the rear door two panes"));
+
+        // Up the steps behind the cab and at the rear door: shut, it stops them at the wall's face; open, they walk in
+        // onto the floor, 51 px above the rails.
+        List<StockCollision.Box> open = new ArrayList<>(model.body().boxes());
+        open.addAll(model.chair().boxes());
+        List<StockCollision.Box> shut = new ArrayList<>(open);
+        model.doors().forEach(door -> shut.addAll(door.boxes()));
+        Vec3d step = new Vec3d(0, 51 * px, 121 * px);
+        StockCollision.Move stopped = StockCollision.move(shut, step, halfWidth, height, new Vec3d(0, -0.08, -1), true);
+        helper.assertTrue(stopped.blockedZ() && near(stopped.moved().z(), -(5 * px - halfWidth)), Component.literal("the shut rear door is in the way, got " + stopped));
+        StockCollision.Move in = StockCollision.move(open, step, halfWidth, height, new Vec3d(0, -0.08, -1), true);
+        helper.assertTrue(!in.blockedZ() && in.landed() && near(in.moved().z(), -1) && near(in.moved().y(), 0), Component.literal("open, they walk in, got " + in));
+
+        // Inside: the floor under them, the ceiling 37 px over it, the side wall and the chair in the way.
+        Vec3d inside = new Vec3d(0, 51 * px, 82 * px);
+        StockCollision.Move up = StockCollision.move(shut, inside, halfWidth, height, new Vec3d(0, 2, 0), false);
+        helper.assertTrue(up.blockedUp() && near(up.moved().y(), 37 * px - height), Component.literal("the ceiling is 37 px over the floor, got " + up));
+        StockCollision.Move across = StockCollision.move(shut, inside, halfWidth, height, new Vec3d(4, -0.08, 0), true);
+        helper.assertTrue(across.blockedX() && across.landed() && near(across.moved().x(), 31.5 * px - halfWidth), Component.literal("the side wall stops them, got " + across));
+        StockCollision.Move seat = StockCollision.move(shut, new Vec3d(23 * px, 51 * px, 82 * px), halfWidth, height, new Vec3d(0, -0.08, 1), false);
+        helper.assertTrue(seat.blockedZ() && seat.moved().z() < 10 * px, Component.literal("and so does the chair, got " + seat));
+        // And out at the front: the door beside the hood, shut and open.
+        Vec3d byFront = new Vec3d(-25 * px, 51 * px, 80 * px);
+        StockCollision.Move frontShut = StockCollision.move(shut, byFront, halfWidth, height, new Vec3d(0, -0.08, -1), true);
+        helper.assertTrue(frontShut.blockedZ() && near(frontShut.moved().z(), -(6 * px - halfWidth)), Component.literal("the shut front door is in the way, got " + frontShut));
+        StockCollision.Move frontOpen = StockCollision.move(open, byFront, halfWidth, height, new Vec3d(0, -0.08, -1), true);
+        helper.assertTrue(!frontOpen.blockedZ() && near(frontOpen.moved().z(), -1), Component.literal("open, they walk out onto its steps, got " + frontOpen));
+
+        // On the track: a player by the rear door opens it, and it stays open in what's saved; one far off can't.
+        line(helper, 0, 19, 1);
+        Vehicle vehicle = place(helper, MIDDLE, EAST);
+        StockEntity stock = entity(helper, vehicle);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        Vec3d far = vehicle.pose().point(new Vec3d(0, 51, 400)), by = vehicle.pose().point(new Vec3d(0, 51, 121));
+        player.setPos(far.x(), far.y(), far.z());
+        helper.assertFalse(stock.useDoor(player, 1) || vehicle.doorOpen(1), Component.literal("a door isn't worked from far off"));
+        player.setPos(by.x(), by.y(), by.z());
+        helper.assertTrue(stock.useDoor(player, 1) && vehicle.doorOpen(1) && stock.doorOpen(1) && !vehicle.doorOpen(0) && !stock.doorOpen(0),
+                Component.literal("the rear door opens, and only it"));
+        helper.assertFalse(stock.useDoor(player, 2), Component.literal("there's no third door"));
+        Vehicle saved = Vehicle.CODEC.parse(NbtOps.INSTANCE, Vehicle.CODEC.encodeStart(NbtOps.INSTANCE, vehicle).getOrThrow()).getOrThrow();
+        helper.assertTrue(saved.doorOpen(1) && !saved.doorOpen(0), Component.literal("and is saved open"));
+        helper.assertTrue(stock.useDoor(player, 1) && !vehicle.doorOpen(1) && !stock.doorOpen(1), Component.literal("used again, it shuts"));
+
+        // Getting up from the chair, the driver stands on the cab's floor beside it.
+        LocomotiveEntity locomotive = (LocomotiveEntity) stock;
+        player.setPos(locomotive.getPassengerRidingPosition(player));
+        helper.assertTrue(locomotive.sit(player), Component.literal("sitting down"));
+        Vec3d exit = vehicle.pose().point(cab.exit().get());
+        helper.assertTrue(TrackNodes.toVec3d(locomotive.getDismountLocationForPassenger(player)).distanceTo(exit) < 1e-6,
+                Component.literal("they get up onto the floor, at " + locomotive.getDismountLocationForPassenger(player) + " for " + exit));
+        player.stopRiding();
+        done(helper, vehicle);
+    }
+
+    private static boolean near(double value, double wanted) {
+        return Math.abs(value - wanted) < 1e-4;
     }
 
     // The switch key: from the cab of a locomotive standing on a line short of a turnout, it throws that turnout, the
@@ -659,8 +745,8 @@ final class StockGameTests {
 
         LocomotiveEntity locomotive = (LocomotiveEntity) entity(helper, vehicle);
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
-        helper.assertTrue(locomotive.getParts()[6].interact(player, InteractionHand.MAIN_HAND, Vec3.ZERO).consumesAction() && player.getVehicle() == locomotive,
-                Component.literal("using it gets the player in"));
+        player.setPos(locomotive.getPassengerRidingPosition(player));
+        helper.assertTrue(locomotive.sit(player) && player.getVehicle() == locomotive, Component.literal("sitting in its chair gets the player in"));
         helper.assertTrue(TrackTurnouts.at(level, helper.absolutePos(node), Dir8.SOUTH).set().straight(), Component.literal("set straight to start with"));
         // In neutral it's the way the driver looks, which is south, as the locomotive faces.
         player.setYRot(0);

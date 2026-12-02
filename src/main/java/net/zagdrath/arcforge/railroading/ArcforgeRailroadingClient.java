@@ -22,6 +22,7 @@ import net.zagdrath.arcforge.railroading.stock.client.StockControls;
 import net.zagdrath.arcforge.railroading.stock.client.StockHud;
 import net.zagdrath.arcforge.railroading.stock.client.StockModels;
 import net.zagdrath.arcforge.railroading.stock.client.StockRenderer;
+import net.zagdrath.arcforge.railroading.stock.client.StockTargets;
 import net.zagdrath.arcforge.railroading.track.client.CurveBreaking;
 import net.zagdrath.arcforge.railroading.track.client.CurveTargeting;
 import net.zagdrath.arcforge.railroading.track.client.RailroadingKeys;
@@ -47,6 +48,8 @@ public class ArcforgeRailroadingClient {
         NeoForge.EVENT_BUS.addListener(CurveBreaking::onClientTick);
         NeoForge.EVENT_BUS.addListener(StockControls::onClientTick);
         NeoForge.EVENT_BUS.addListener(StockCollider::onClientTick);
+        NeoForge.EVENT_BUS.addListener(StockTargets::onClientTick);
+        NeoForge.EVENT_BUS.addListener(StockTargets::onInteraction);
         NeoForge.EVENT_BUS.addListener(CurveTargeting::onSubmitGeometry);
         NeoForge.EVENT_BUS.addListener(CurveTargeting::onExtractBlockOutline);
         NeoForge.EVENT_BUS.addListener(CurveTargeting::onInteraction);

@@ -20,5 +20,27 @@
         "pitch": 0.6
       }
     ]
+  },
+  "stock.door_open": {
+    "subtitle": "subtitles.arcforge_railroading.stock.door_open",
+    "sounds": [
+      {
+        "name": "minecraft:block.iron_door.open",
+        "type": "event",
+        "volume": 1.0,
+        "pitch": 0.8
+      }
+    ]
+  },
+  "stock.door_close": {
+    "subtitle": "subtitles.arcforge_railroading.stock.door_close",
+    "sounds": [
+      {
+        "name": "minecraft:block.iron_door.close",
+        "type": "event",
+        "volume": 1.0,
+        "pitch": 0.8
+      }
+    ]
   }
 }
