@@ -258,6 +258,21 @@ public final class TrackGraph extends SavedData {
         return null;
     }
 
+    // The same place as a position, facing the other way: measured from the block (or the curve's node) that was ahead
+    // of it. Null when the position isn't on track the graph has.
+    public @Nullable TrackPosition turned(TrackPosition position) {
+        Route route = locate(position);
+        if (route == null) {
+            return null;
+        }
+        if (position.curve().isPresent()) {
+            return TrackPosition.curve(route.far(), route.farDir(), position.pos(), position.dir(), Math.max(0, route.path().length() - position.s()));
+        }
+        Dir8 dir = position.dir();
+        return position.s() <= POSITION_SLACK ? TrackPosition.straight(position.pos(), dir.opposite(), 0)
+                : TrackPosition.straight(TrackNodes.step(position.pos(), dir, 1), dir.opposite(), Math.max(0, dir.stepLength() - position.s()));
+    }
+
     // Sets the switch at the node end at pos facing dir to the route reaching far by its end farDir. Says whether there
     // is such a route.
     public boolean setSwitch(BlockPos pos, Dir8 dir, BlockPos far, Dir8 farDir) {

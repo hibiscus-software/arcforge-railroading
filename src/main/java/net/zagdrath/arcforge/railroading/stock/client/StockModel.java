@@ -15,9 +15,9 @@ import java.util.Map;
 import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 
 // A stock's model, read from its OBJ and split into the pieces that move on their own: the body, each truck's frame,
-// and each axle's wheelset. An object belongs to a group when its name is the group's or starts with it and a dot
-// (truck_front.wheelset_front.axle is in truck_front.wheelset_front); axles are looked for first, then trucks, and
-// whatever is left is the body.
+// each axle's wheelset, and each coupler's knuckle. An object belongs to a group when its name is the group's or starts
+// with it and a dot (truck_front.wheelset_front.axle is in truck_front.wheelset_front); axles are looked for first,
+// then knuckles and trucks, and whatever is left is the body.
 //
 // Every piece stays where the model has it, in blocks from the model's origin (the OBJ is in px, 16 to a block): the
 // renderer turns the trucks about their pivots. Faces are quads, as Minecraft draws entities: a triangle is a quad with
@@ -29,7 +29,7 @@ import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 // another, is a solid: its faces are only ever seen from outside, so they're drawn one-sided, and a driver sitting
 // inside the cab's box sees out through it. An object that isn't (a pipe without ends, a sheet) is drawn two-sided.
 // Pure Java, so the game tests can read a model on a server.
-public record StockModel(Piece body, Truck front, Truck rear) {
+public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle, Piece rearKnuckle) {
     // Floats per vertex: position, UV (0..1, v down as Minecraft has it), normal.
     public static final int STRIDE = 8;
 
@@ -56,14 +56,32 @@ public record StockModel(Piece body, Truck front, Truck rear) {
 
     public static StockModel read(BufferedReader obj, StockDefinition definition) throws IOException {
         StockDefinition.Truck front = definition.trucks().front(), rear = definition.trucks().rear();
-        // The pieces, most particular first: the front truck's axles, the rear's, the two frames, then the body.
+        // The groups, most particular first, and the piece each one's objects go in: the front truck's wheelsets, the
+        // rear's, the two knuckles, the two truck frames. The last piece, the body, takes the rest.
         List<String> groups = new ArrayList<>();
-        front.axles().forEach(axle -> groups.add(axle.group()));
-        rear.axles().forEach(axle -> groups.add(axle.group()));
+        List<Integer> owners = new ArrayList<>();
+        int count = 0;
+        for (StockDefinition.Truck truck : List.of(front, rear)) {
+            for (StockDefinition.Axle axle : truck.axles()) {
+                groups.add(axle.group());
+                owners.add(count++);
+            }
+        }
+        int frontKnuckle = count++, rearKnuckle = count++, frontFrame = count++, rearFrame = count++, body = count++;
+        definition.couplers().front().knuckle().ifPresent(knuckle -> knuckle.groups().forEach(group -> {
+            groups.add(group);
+            owners.add(frontKnuckle);
+        }));
+        definition.couplers().rear().knuckle().ifPresent(knuckle -> knuckle.groups().forEach(group -> {
+            groups.add(group);
+            owners.add(rearKnuckle);
+        }));
         groups.add(front.group());
+        owners.add(frontFrame);
         groups.add(rear.group());
+        owners.add(rearFrame);
         List<FloatList> solid = new ArrayList<>(), open = new ArrayList<>();
-        for (int i = 0; i <= groups.size(); i++) {
+        for (int i = 0; i < count; i++) {
             solid.add(new FloatList());
             open.add(new FloatList());
         }
@@ -72,7 +90,7 @@ public record StockModel(Piece body, Truck front, Truck rear) {
         // The object being read: its faces, the edges they run along, and the piece it goes in.
         FloatList object = new FloatList();
         Map<Edge, Integer> edges = new HashMap<>();
-        int piece = groups.size();
+        int piece = body;
         int lineNumber = 0;
         for (String line = obj.readLine(); line != null; line = obj.readLine()) {
             lineNumber++;
@@ -83,7 +101,7 @@ public record StockModel(Piece body, Truck front, Truck rear) {
                     case "vt" -> uvs.add(new float[] {Float.parseFloat(words[1]), 1 - Float.parseFloat(words[2])});
                     case "o", "g" -> {
                         finish(object, edges, solid.get(piece), open.get(piece));
-                        piece = pieceOf(groups, words.length > 1 ? words[1] : "");
+                        piece = pieceOf(groups, owners, body, words.length > 1 ? words[1] : "");
                     }
                     case "f" -> face(object, edges, words, positions, uvs);
                     default -> {}
@@ -97,12 +115,13 @@ public record StockModel(Piece body, Truck front, Truck rear) {
 
         int frontAxles = front.axles().size(), rearAxles = rear.axles().size();
         List<Piece> pieces = new ArrayList<>();
-        for (int i = 0; i <= groups.size(); i++) {
+        for (int i = 0; i < count; i++) {
             pieces.add(new Piece(solid.get(i).mesh(), open.get(i).mesh()));
         }
-        return new StockModel(pieces.getLast(),
-                new Truck(pieces.get(frontAxles + rearAxles), List.copyOf(pieces.subList(0, frontAxles))),
-                new Truck(pieces.get(frontAxles + rearAxles + 1), List.copyOf(pieces.subList(frontAxles, frontAxles + rearAxles))));
+        return new StockModel(pieces.get(body),
+                new Truck(pieces.get(frontFrame), List.copyOf(pieces.subList(0, frontAxles))),
+                new Truck(pieces.get(rearFrame), List.copyOf(pieces.subList(frontAxles, frontAxles + rearAxles))),
+                pieces.get(frontKnuckle), pieces.get(rearKnuckle));
     }
 
     // A face's edge, from one corner to the next, the corners rounded off so that those that meet are equal.
@@ -135,14 +154,14 @@ public record StockModel(Piece body, Truck front, Truck rear) {
         return (float) (Double.parseDouble(word) * StockDefinition.PX);
     }
 
-    // Which piece an object goes in: the first group it's in, or the last piece, the body.
-    private static int pieceOf(List<String> groups, String object) {
+    // Which piece an object goes in: that of the first group it's in, or the body.
+    private static int pieceOf(List<String> groups, List<Integer> owners, int body, String object) {
         for (int i = 0; i < groups.size(); i++) {
             if (object.equals(groups.get(i)) || object.startsWith(groups.get(i) + ".")) {
-                return i;
+                return owners.get(i);
             }
         }
-        return groups.size();
+        return body;
     }
 
     // Adds a face's quads. Each corner is "v", "v/vt", "v/vt/vn" or "v//vn", counted from 1, or back from the end when

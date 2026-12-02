@@ -32,6 +32,9 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // The whole model is sent each frame, lit by the light above the stock's middle: its solid objects one-sided, the rest
 // two-sided.
 public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.State> {
+    // How far a knuckle swings between shut and wide open, in radians.
+    private static final float KNUCKLE_SWING = (float) Math.toRadians(40);
+
     public static class State extends EntityRenderState {
         // Null when there's nothing to draw: the stock doesn't know what it is yet, or its model is missing.
         @Nullable StockModel model;
@@ -39,6 +42,8 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         Vec3d forward = new Vec3d(0, 0, -1), frontForward = forward, rearForward = forward;
         // How far the wheels have turned, in radians about the model's x: rolling forward is negative.
         float wheelTurn;
+        // How far open the front and rear couplers' knuckles are, 0 shut to 1 wide open.
+        float frontKnuckle, rearKnuckle;
     }
 
     public StockRenderer(EntityRendererProvider.Context context) {
@@ -60,6 +65,8 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         state.rearForward = stock.drawnForward(2, partialTicks);
         double radius = state.definition == null ? 1 : state.definition.wheelRadius() * StockDefinition.PX;
         state.wheelTurn = (float) -(stock.drawnRoll(partialTicks) / radius % (2 * Math.PI));
+        state.frontKnuckle = stock.drawnKnuckle(true, partialTicks);
+        state.rearKnuckle = stock.drawnKnuckle(false, partialTicks);
     }
 
     @Override
@@ -73,6 +80,8 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
             poseStack.pushPose();
             poseStack.mulPose(matrix(body));
             submit(collector, poseStack, types, model.body(), light);
+            submit(collector, poseStack, types, model.frontKnuckle(), definition.couplers().front(), state.frontKnuckle, light);
+            submit(collector, poseStack, types, model.rearKnuckle(), definition.couplers().rear(), state.rearKnuckle, light);
             poseStack.popPose();
             submit(collector, poseStack, types, model.front(), body, definition, definition.trucks().front(), state.frontForward, state.wheelTurn, light);
             submit(collector, poseStack, types, model.rear(), body, definition, definition.trucks().rear(), state.rearForward, state.wheelTurn, light);
@@ -99,6 +108,22 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
             submit(collector, poseStack, types, truck.axles().get(i), light);
             poseStack.popPose();
         }
+        poseStack.popPose();
+    }
+
+    // A coupler's knuckle, with the body: swung open about its pin, which stands upright. Open, its nose points out along
+    // the stock; shut, across it, hooked behind the other coupler's. The same turn opens both ends' knuckles, as the rear
+    // coupler is the front one turned half round.
+    private static void submit(SubmitNodeCollector collector, PoseStack poseStack, RenderType[] types, StockModel.Piece knuckle,
+            StockDefinition.Coupler coupler, float open, int light) {
+        if (coupler.knuckle().isEmpty()) {
+            return;
+        }
+        StockDefinition.Knuckle definition = coupler.knuckle().get();
+        poseStack.pushPose();
+        poseStack.rotateAround(new Quaternionf().rotationY(-open * KNUCKLE_SWING), (float) (definition.pinX() * StockDefinition.PX), 0,
+                (float) (definition.pinZ() * StockDefinition.PX));
+        submit(collector, poseStack, types, knuckle, light);
         poseStack.popPose();
     }
 

@@ -1,0 +1,33 @@
+/*
+ * Copyright (c) 2026 Zagdrath
+ * SPDX-License-Identifier: MIT
+ */
+
+package net.zagdrath.arcforge.railroading.registry;
+
+import net.minecraft.core.registries.Registries;
+import net.minecraft.sounds.SoundEvent;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.DeferredRegister;
+import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
+
+// The mod's sounds. What each plays is in assets/arcforge_railroading/sounds.json: for now they're made of the game's
+// own sounds, so a resource pack can give them recordings of the real thing.
+public final class ModSounds {
+    public static final DeferredRegister<SoundEvent> SOUND_EVENTS = DeferredRegister.create(Registries.SOUND_EVENT, ArcforgeRailroading.MODID);
+
+    // Two couplers' knuckles closing on each other, and one being let go.
+    public static final DeferredHolder<SoundEvent, SoundEvent> COUPLE = register("stock.couple");
+    public static final DeferredHolder<SoundEvent, SoundEvent> UNCOUPLE = register("stock.uncouple");
+
+    private ModSounds() {}
+
+    private static DeferredHolder<SoundEvent, SoundEvent> register(String name) {
+        return SOUND_EVENTS.register(name, () -> SoundEvent.createVariableRangeEvent(ArcforgeRailroading.id(name)));
+    }
+
+    public static void register(IEventBus modEventBus) {
+        SOUND_EVENTS.register(modEventBus);
+    }
+}

@@ -51,7 +51,7 @@ import net.zagdrath.arcforge.railroading.train.Vehicle;
 // stands is synced as three directions, the way its body and each truck face. The entity's own yaw and pitch follow the
 // body but aren't what it's drawn from: they reach clients in steps of 1.4 degrees, which is a quarter of a block at the
 // end of a locomotive. A client eases its position and those directions towards the server's over the same few ticks,
-// and turns the wheels by how far it has seen the stock roll.
+// turns the wheels by how far it has seen the stock roll, and swings a coupler's knuckle shut when it couples.
 //
 // A long thing on a diagonal doesn't fit in one upright box, so it's clicked, hit and bumped into by its parts
 // (StockPart), a row of boxes along the body. Its own box is the one around all of it, for drawing and for finding it.
@@ -68,6 +68,10 @@ public abstract class StockEntity extends VehicleEntity {
             EntityDataSerializers.VECTOR3);
     private static final EntityDataAccessor<Vector3fc> DATA_REAR_FORWARD = SynchedEntityData.defineId(StockEntity.class,
             EntityDataSerializers.VECTOR3);
+    // Which of its couplers are coupled: 1 the front one, 2 the rear.
+    private static final EntityDataAccessor<Byte> DATA_COUPLED = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.BYTE);
+    // How many ticks a knuckle takes to swing shut or open.
+    private static final int KNUCKLE_TICKS = 8;
     // Until it's told how it stands it faces north, as its model does.
     private static final Vector3fc NORTH = new Vector3f(0, 0, -1);
 
@@ -84,6 +88,9 @@ public abstract class StockEntity extends VehicleEntity {
     private final Vec3d[] drawn = {vector(NORTH), vector(NORTH), vector(NORTH)}, drawnBefore = drawn.clone();
     private int easing = -1;
     private double rolled, rolledBefore;
+    // And how far shut each coupler's knuckle is drawn, the front one's and the rear's, this tick and last: 0 open, 1
+    // shut.
+    private final float[] knuckles = new float[2], knucklesBefore = new float[2];
 
     protected StockEntity(EntityType<? extends StockEntity> type, Level level) {
         super(type, level);
@@ -100,6 +107,7 @@ public abstract class StockEntity extends VehicleEntity {
         entityData.define(DATA_FORWARD, NORTH);
         entityData.define(DATA_FRONT_FORWARD, NORTH);
         entityData.define(DATA_REAR_FORWARD, NORTH);
+        entityData.define(DATA_COUPLED, (byte) 0);
     }
 
     // What it shows.
@@ -109,12 +117,14 @@ public abstract class StockEntity extends VehicleEntity {
         this.vehicle = vehicle;
         entityData.set(DATA_STOCK, vehicle.stock().identifier().toString());
         forgetDefinition();
-        show(vehicle.pose());
+        show(vehicle);
         setOldPosAndRot();
     }
 
-    // Stands it as pose says.
-    public void show(StockPose pose) {
+    // Shows a vehicle as it is now: where it stands, and which of its couplers are coupled.
+    public void show(Vehicle vehicle) {
+        entityData.set(DATA_COUPLED, (byte) ((vehicle.train().coupled(vehicle, true) ? 1 : 0) | (vehicle.train().coupled(vehicle, false) ? 2 : 0)));
+        StockPose pose = vehicle.pose();
         if (pose == shown) {
             return;
         }
@@ -173,6 +183,17 @@ public abstract class StockEntity extends VehicleEntity {
 
     public double drawnRoll(float partialTicks) {
         return Mth.lerp(partialTicks, rolledBefore, rolled);
+    }
+
+    // Whether its front or rear coupler is coupled to the next vehicle of its train.
+    public boolean coupled(boolean front) {
+        return (entityData.get(DATA_COUPLED) & (front ? 1 : 2)) != 0;
+    }
+
+    // How far open a client draws that coupler's knuckle part way through a tick: 0 shut, 1 wide open.
+    public float drawnKnuckle(boolean front, float partialTicks) {
+        int which = front ? 0 : 1;
+        return 1 - Mth.lerp(partialTicks, knucklesBefore[which], knuckles[which]);
     }
 
     // The frame its body stands in: on a client as drawn now, on the server as it is.
@@ -329,9 +350,15 @@ public abstract class StockEntity extends VehicleEntity {
             drawnBefore[i] = drawn[i];
             drawn[i] = easing <= 1 ? synced[i] : drawn[i].lerp(synced[i], 1.0 / easing).normalize();
         }
+        for (int which = 0; which < 2; which++) {
+            float shut = coupled(which == 0) ? 1 : 0;
+            knucklesBefore[which] = knuckles[which];
+            knuckles[which] = easing < 0 ? shut : Mth.clamp(shut, knuckles[which] - 1F / KNUCKLE_TICKS, knuckles[which] + 1F / KNUCKLE_TICKS);
+        }
         if (easing < 0) {
             // Its first tick: it starts as it stands.
             System.arraycopy(drawn, 0, drawnBefore, 0, drawn.length);
+            System.arraycopy(knuckles, 0, knucklesBefore, 0, knuckles.length);
         }
         easing = Math.max(0, easing - 1);
         rolledBefore = rolled;
@@ -347,7 +374,7 @@ public abstract class StockEntity extends VehicleEntity {
         Vehicle bound = vehicle();
         super.remove(reason);
         if (bound != null && reason.shouldDestroy() && level() instanceof ServerLevel level) {
-            Trains.get(level).remove(bound);
+            Trains.get(level).remove(level.registryAccess(), bound);
         }
     }
 

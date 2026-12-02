@@ -2,9 +2,9 @@
 
 An addon to [Arcforge](https://github.com/zagdrath/arcforge) for Minecraft 26.3 on NeoForge. It adds railway track that
 you lay in straight runs or as smooth curves, picked out with a live preview before you build, and the first of the
-stock to run on it: a locomotive you can drive, and a tank car.
+stock to run on it: a locomotive you can drive, and a tank car to couple to it.
 
-Stock doesn't couple yet, and there are no signals.
+There are no signals yet.
 
 **Requires:** Arcforge 2.6.0 or later, on NeoForge 26.3.
 
@@ -99,8 +99,8 @@ the blocks. A copy that leaves out one end of a curve drops that curve when it's
 
 ## Stock
 
-There are two kinds of stock: **locomotives**, which move themselves, and **rolling stock**, which will be pulled or
-pushed once stock couples. Both are carried as **Stock** items, one for each locomotive or wagon there is, found in the
+There are two kinds of stock: **locomotives**, which move themselves, and **rolling stock**, which they pull and push.
+Both are carried as **Stock** items, one for each locomotive or wagon there is, found in the
 **Arcforge: Railroading** creative tab. There's no crafting recipe yet. There are two so far: the **EMD MP15DC**, a
 diesel switcher in Burlington Northern green, and the **DOT-111 Tank Car (23,000 gal)**.
 
@@ -124,7 +124,7 @@ brake on.
 ### Driving
 
 Use a locomotive to get into its cab, and sneak to get out. From the seat your movement keys work its controls, shown
-above the hotbar with its speed:
+above the hotbar with its speed (`Throttle 3 - Forward - Brake 0 - 38 km/h`):
 
 | Key | |
 |---|---|
@@ -135,18 +135,36 @@ above the hotbar with its speed:
 The throttle does nothing with the reverser in neutral, which is where it starts. The controls stay as you leave them:
 get out with the throttle open and the locomotive carries on without you.
 
-It pulls as hard as its engine allows, so hardest from a stand and less as it gathers speed, up to its top speed; a
-climb holds it back and a descent runs it on. It follows the track wherever that leads: round curves, and through each
-turnout the way its switch is set as its front wheels (or, backing, its rear ones) reach it. A switch thrown under it
-doesn't part its trucks. At the end of the track, or against other stock, it stops dead. Its wheels turn as it rolls.
+Each notch of the throttle is a share of the engine's pull and power, small in the low notches, and a speed it won't
+pull beyond, an eighth of the locomotive's top speed a notch. So an MP15DC on its own settles at about 12 km/h in notch
+1, 25 in notch 2, and so on up to about 100 in notch 8, just under its top speed of 105 km/h (65 mph); a train behind
+it, or a climb, settles it lower, and a descent runs it on. For these speeds a block counts as a metre.
+
+It follows the track wherever that leads: round curves, and through each turnout the way its switch is set as its
+front wheels (or, backing, its rear ones) reach it. A switch thrown under it doesn't part its trucks, or its train. At
+the end of the track, or against other stock, it stops dead, coupler to coupler. Its wheels turn as it rolls.
 
 Trains are part of the world, not of its chunks: one left running carries on where nobody is, on track that isn't
 loaded, and is there when you catch up with it.
 
+### Coupling
+
+Run a locomotive up to other stock until it stops against it, look towards that end of the locomotive, and press the
+**Couple / Uncouple** key (G unless you change it in Controls). The two couplers' knuckles swing shut, and the stock is
+part of your train: it goes where the locomotive goes, pulled or pushed, either way round, and the locomotive's brake
+works the whole train's.
+
+The same key lets go again: look towards the end that's coupled and press it. The train parts there. Stock left
+without a locomotive stands with its brakes on.
+
+For now couplers are only worked from a locomotive's cab, at its own two ends: a train is put together, and taken
+apart, one piece at a time.
+
 ### Taking it off
 
 Hit it a few times, as you would a minecart, and it drops as its item. In creative mode one hit removes it. Middle-click
-picks its item. It also comes off, as its item, when the track under any of its wheels is broken.
+picks its item. It also comes off, as its item, when the track under any of its wheels is broken. Taken out of the
+middle of a train, it leaves the stock either side of it as two trains.
 
 You can't walk through stock or build inside it.
 
@@ -182,7 +200,10 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
       ]
     }
   },
-  "couplers": {"front": -153, "rear": 155},
+  "couplers": {
+    "front": {"face": -153, "knuckle": {"groups": ["coupler_front.knuckle", "coupler_front.knuckle_nose"], "pin": [2.8, -151.5]}},
+    "rear": {"face": 155, "knuckle": {"groups": ["coupler_rear.knuckle", "coupler_rear.knuckle_nose"], "pin": [-2.8, 153.5]}}
+  },
   "mass": 112000,
   "engine": {"power": 1119000, "tractive_effort": 276000, "max_speed": 29},
   "cab": {"seat": [24, 62, 96]}
@@ -197,9 +218,9 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
 | `body_width` | How wide the body is, for the boxes you click and bump into |
 | `wheel_radius` | The wheels' radius at the tread |
 | `trucks` | The `front` and `rear` trucks: the model `group` that turns, where its `pivot` is along the stock, and its `axles` from the front, each with the `group` that rolls and its place along the stock |
-| `couplers` | Where the `front` and `rear` couplers' pulling faces are along the stock: the length of track it takes up |
+| `couplers` | The `front` and `rear` couplers: where each one's pulling `face` is along the stock (from one to the other is the length of track it takes up), and optionally its `knuckle`, the model `groups` that swing shut when it couples and where the `pin` they swing about is, across and along the stock |
 | `mass` | Its mass in kg |
-| `engine` | A locomotive's engine, and only a locomotive's: its `power` in W, its `tractive_effort` in N (the most it pulls with, from a stand), and its `max_speed` in m/s |
+| `engine` | A locomotive's engine, and only a locomotive's: its `power` in W, its `tractive_effort` in N (the most it pulls with, from a stand), and its `max_speed` in m/s, which it reaches in notch 8 |
 | `cab` | A locomotive's cab: the point in the model its driver's `seat` is at. The driver's eyes are about a block above it |
 
 The model's numbers are in its own units and axes, as Blockbench shows them: px, 16 to a block; x across the track, 0 on
@@ -213,6 +234,9 @@ The model is an OBJ with one texture. Its objects are named in dotted groups: ev
 wound anticlockwise seen from outside; any normals in the file are ignored. An object that's a closed solid is drawn
 from outside only, so a driver sitting inside the cab's box sees out of it; one that isn't (a pipe without ends, a
 sheet) is drawn from both sides.
+
+The couplers' sounds are `arcforge_railroading:stock.couple` and `stock.uncouple`, made for now of the game's own
+sounds; a resource pack can give them recordings.
 
 The stock's name is `stock.<namespace>.<name>` in the language file. Its item's icon is a case for it in
 `assets/arcforge_railroading/items/stock.json`; without one it shows the MP15DC's. `java tools/StockIconGen.java <name>`
@@ -260,8 +284,10 @@ track either side of it as one line, through every vertex by the route a train w
 train's other wheels are. `StockPose.solve(stretch, definition)` stands a stock on a stretch, and `StockPlacement.plan`
 and `place` put one in the world.
 
-`Trains.get(serverLevel)` is the dimension's trains, saved with it. A `Train` is its `vehicles()` and its `speed()`; a
-`Vehicle` is one locomotive or wagon: its `stock()`, its `pose()` on the track, and its controls. The trains tick
+`Trains.get(serverLevel)` is the dimension's trains, saved with it. A `Train` is its `vehicles()`, from the front, and
+its `speed()`; a `Vehicle` is one locomotive or wagon: its `stock()`, its `pose()` on the track, which way round it is
+in its train, and its controls. `trains.couple` joins two trains by an end of each, `trains.uncouple` parts one, and
+`trains.work(level, vehicle, front)` does whichever a vehicle's coupler can, as the key does. The trains tick
 themselves at the end of each level tick. The stock entities are only how vehicles are shown while their chunks are
 loaded (`vehicle.entity()`, `entity.vehicle()`), and aren't saved.
 

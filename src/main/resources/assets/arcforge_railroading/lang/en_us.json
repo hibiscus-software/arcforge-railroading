@@ -57,8 +57,14 @@
   "message.arcforge_railroading.stock.not_track": "Stock goes on track",
   "message.arcforge_railroading.stock.no_room": "Not enough track here for all its wheels",
   "message.arcforge_railroading.stock.occupied": "Other stock is in the way",
-  "message.arcforge_railroading.stock.controls": "Throttle %s  ·  %s  ·  Brake %s  ·  %s km/h",
+  "message.arcforge_railroading.stock.controls": "Throttle %s - %s - Brake %s - %s km/h",
   "message.arcforge_railroading.stock.forward": "Forward",
   "message.arcforge_railroading.stock.neutral": "Neutral",
-  "message.arcforge_railroading.stock.reverse": "Reverse"
+  "message.arcforge_railroading.stock.reverse": "Reverse",
+  "message.arcforge_railroading.stock.coupled": "Coupled",
+  "message.arcforge_railroading.stock.uncoupled": "Uncoupled",
+  "message.arcforge_railroading.stock.nothing_to_couple": "Nothing to couple to at that end",
+  "key.arcforge_railroading.couple": "Couple / Uncouple",
+  "subtitles.arcforge_railroading.stock.couple": "Couplers close",
+  "subtitles.arcforge_railroading.stock.uncouple": "Coupler lets go"
 }

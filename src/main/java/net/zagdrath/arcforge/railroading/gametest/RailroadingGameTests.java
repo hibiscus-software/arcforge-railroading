@@ -30,8 +30,9 @@ public final class RailroadingGameTests {
             ArcforgeRailroading.MODID);
 
     // Every test, by name. All run in the same batch on an empty structure, with PADDING blocks between neighbours:
-    // the curve tests build up to 16 blocks out from their origin.
-    private static final int PADDING = 24;
+    // the curve tests build up to 16 blocks out from their origin, and the coupling tests lay a line 45 blocks long, for
+    // a locomotive and a tank car with room to move.
+    private static final int PADDING = 56;
     private static final Map<String, Consumer<GameTestHelper>> TESTS = new LinkedHashMap<>();
 
     static {
@@ -127,7 +128,10 @@ public final class RailroadingGameTests {
         TESTS.put("stock_saves", StockGameTests::saves);
         TESTS.put("stock_rolls", StockGameTests::rolls);
         TESTS.put("stock_drives", StockGameTests::drives);
+        TESTS.put("stock_notches", StockGameTests::notches);
         TESTS.put("stock_tank_car", StockGameTests::tankCar);
+        TESTS.put("stock_couples", StockGameTests::couples);
+        TESTS.put("stock_couples_nose_to_nose", StockGameTests::couplesNoseToNose);
         TESTS.forEach((name, test) -> FUNCTIONS.register(name, () -> test));
     }
 

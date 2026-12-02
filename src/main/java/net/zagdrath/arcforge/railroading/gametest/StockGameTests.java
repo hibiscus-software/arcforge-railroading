@@ -438,6 +438,26 @@ final class StockGameTests {
         done(helper, vehicle);
     }
 
+    // Each throttle notch pulls its own share of the engine's hardest, and stops pulling at its own speed: an eighth of
+    // the MP15DC's 29 m/s a notch, so the first is a crawl and only the last reaches its top speed.
+    static void notches(GameTestHelper helper) {
+        StockDefinition.Engine engine = mp15dc(helper).engine().get();
+        helper.assertTrue(Train.pull(engine, 0, 0) == 0, Component.literal("closed, it doesn't pull"));
+        helper.assertTrue(Math.abs(Train.pull(engine, 1, 0) - 276000 / 8.0) < 1e-6, Component.literal("notch 1 from a stand, got " + Train.pull(engine, 1, 0)));
+        helper.assertTrue(Train.pull(engine, 1, 3) > 0 && Train.pull(engine, 1, 29 / 8.0) == 0,
+                Component.literal("notch 1 pulls up to 13 km/h and no faster"));
+        helper.assertTrue(Math.abs(Train.pull(engine, 8, 0) - 276000) < 1e-6 && Train.pull(engine, 8, 29) == 0,
+                Component.literal("notch 8 pulls its hardest from a stand, up to its top speed"));
+        helper.assertTrue(Math.abs(Train.pull(engine, 8, 20) - 1119000 / 20.0) < 1e-6, Component.literal("at speed its power is the limit, got " + Train.pull(engine, 8, 20)));
+        for (int notch = 1; notch < Vehicle.NOTCHES; notch++) {
+            for (double speed : new double[] {0, 2, 10, 25}) {
+                helper.assertTrue(Train.pull(engine, notch + 1, speed) >= Train.pull(engine, notch, speed),
+                        Component.literal("notch " + (notch + 1) + " pulls at least as hard as notch " + notch + " at " + speed + " m/s"));
+            }
+        }
+        helper.succeed();
+    }
+
     // A player gets into the cab by using the locomotive, and sits at its seat. Their keys work the controls: forward
     // lets the brake off and then, with the reverser set, opens the throttle; back closes it and puts the brake on; left
     // and right move the reverser, with the throttle closed.
@@ -516,6 +536,138 @@ final class StockGameTests {
         done(helper, vehicle);
     }
 
+    // A locomotive runs up to a tank car and stops against it, coupler to coupler. Its coupler there couples them into
+    // one train, which it pulls and pushes as one, the car's brake working with the locomotive's; worked again the
+    // coupler lets go, and the car is left standing with its brake on.
+    static void couples(GameTestHelper helper) {
+        line(helper, 0, 44, 1);
+        ServerLevel level = helper.getLevel();
+        TrackGraph graph = TrackGraph.get(level);
+        Trains trains = Trains.get(level);
+        StockDefinition locomotiveDefinition = mp15dc(helper), carDefinition = ModRegistries.stock(level.registryAccess(), TANK_CAR);
+        Vehicle locomotive = place(helper, new BlockPos(8, 2, 1), EAST);
+        Vehicle car = place(helper, TANK_CAR, new BlockPos(32, 2, 1), EAST);
+        helper.assertValueEqual(trains.work(level, locomotive, true), Trains.Coupling.NOTHING, Component.literal("with the car 3.6 blocks off"));
+
+        // Up to the car: it stops with its front coupler's face on the car's rear one's.
+        locomotive.setControls(2, 1, 0);
+        run(helper, locomotive.train(), 400);
+        locomotive.setControls(0, 1, 0);
+        double gap = car.face(carDefinition, false).x() - locomotive.face(locomotiveDefinition, true).x();
+        helper.assertTrue(gap > -1e-9 && gap < 1e-3, Component.literal("it stops against the car, the couplers " + gap + " apart"));
+        helper.assertValueEqual(trains.work(level, locomotive, false), Trains.Coupling.NOTHING, Component.literal("with nothing behind it"));
+
+        helper.assertValueEqual(trains.work(level, locomotive, true), Trains.Coupling.COUPLED, Component.literal("against the car"));
+        Train train = locomotive.train();
+        helper.assertTrue(car.train() == train && train.vehicles().equals(List.of(car, locomotive)) && !car.flipped() && !locomotive.flipped(),
+                Component.literal("one train, the car ahead of the locomotive, got " + train.vehicles()));
+        helper.assertTrue(train.coupled(locomotive, true) && !train.coupled(locomotive, false) && train.coupled(car, false) && !train.coupled(car, true),
+                Component.literal("coupled where they meet, and nowhere else"));
+        helper.assertValueEqual(trains.trains().stream().filter(each -> each == train).count(), 1L, Component.literal("the train is on the track"));
+        trains.tick(level);
+        helper.assertTrue(entity(helper, locomotive).coupled(true) && !entity(helper, locomotive).coupled(false) && entity(helper, car).coupled(false),
+                Component.literal("their entities show the couplers shut"));
+
+        // Backing away, it takes the car with it: the car's own brake is on, but in a train the locomotive's works both.
+        double locomotiveFrom = locomotive.pose().origin().x(), carFrom = car.pose().origin().x();
+        locomotive.setControls(4, -1, 0);
+        for (int tick = 0; tick < 40; tick++) {
+            train.tick(level.registryAccess(), graph, trains);
+        }
+        double pulled = locomotiveFrom - locomotive.pose().origin().x();
+        helper.assertTrue(pulled > 0.5 && Math.abs(carFrom - car.pose().origin().x() - pulled) < 1e-6,
+                Component.literal("it pulls the car west with it, " + pulled + " blocks and " + (carFrom - car.pose().origin().x())));
+        helper.assertTrue(train.speed() < 0, Component.literal("the train is running backwards, as the car faces"));
+        locomotive.setControls(0, -1, Vehicle.NOTCHES);
+        run(helper, train, 200);
+
+        // Pushing, the car reaches the end of the track first, and the whole train stops there.
+        locomotive.setControls(4, 1, 0);
+        train.tick(level.registryAccess(), graph, trains);
+        run(helper, train, 600);
+        double end = helper.absolutePos(BlockPos.ZERO).getX() + 44.5;
+        helper.assertTrue(Math.abs(axlePoints(helper, car).getFirst().x() - end) < 1e-3,
+                Component.literal("it pushes the car to the end of the track, to " + axlePoints(helper, car).getFirst().x() + " for " + end));
+        gap = car.face(carDefinition, false).x() - locomotive.face(locomotiveDefinition, true).x();
+        helper.assertTrue(Math.abs(gap) < 2e-3, Component.literal("still coupler to coupler, " + gap + " apart"));
+        axlePoints(helper, locomotive);
+
+        // Let go, the car stands with its brake on and the locomotive leaves it.
+        locomotive.setControls(0, 1, 0);
+        car.setControls(0, 0, 0);
+        helper.assertValueEqual(trains.work(level, locomotive, true), Trains.Coupling.UNCOUPLED, Component.literal("coupled to the car"));
+        helper.assertTrue(car.train() != locomotive.train() && car.train().vehicles().equals(List.of(car)) && locomotive.train().vehicles().equals(List.of(locomotive)),
+                Component.literal("two trains again"));
+        helper.assertValueEqual(car.brake(), Vehicle.NOTCHES, Component.literal("the car's brake, left without a locomotive"));
+        carFrom = car.pose().origin().x();
+        locomotiveFrom = locomotive.pose().origin().x();
+        locomotive.setControls(4, -1, 0);
+        for (int tick = 0; tick < 20; tick++) {
+            locomotive.train().tick(level.registryAccess(), graph, trains);
+            car.train().tick(level.registryAccess(), graph, trains);
+        }
+        helper.assertTrue(locomotive.pose().origin().x() < locomotiveFrom - 0.2 && car.pose().origin().x() == carFrom,
+                Component.literal("the locomotive leaves, the car stays"));
+        done(helper, locomotive, car);
+    }
+
+    // Nose to nose, the locomotive stands the other way round in the train from the car, and the train still moves as
+    // one both ways, each on its own wheels. Taken off the track, the locomotive leaves the car a train of its own.
+    static void couplesNoseToNose(GameTestHelper helper) {
+        line(helper, 0, 44, 1);
+        ServerLevel level = helper.getLevel();
+        TrackGraph graph = TrackGraph.get(level);
+        Trains trains = Trains.get(level);
+        StockDefinition locomotiveDefinition = mp15dc(helper), carDefinition = ModRegistries.stock(level.registryAccess(), TANK_CAR);
+        Vec3d west = EAST.scale(-1);
+        Vehicle car = place(helper, TANK_CAR, new BlockPos(12, 2, 1), EAST);
+        Vehicle locomotive = place(helper, new BlockPos(36, 2, 1), west);
+        locomotive.setControls(2, 1, 0);
+        run(helper, locomotive.train(), 400);
+        locomotive.setControls(0, 1, 0);
+        double gap = locomotive.face(locomotiveDefinition, true).x() - car.face(carDefinition, true).x();
+        helper.assertTrue(gap > -1e-9 && gap < 1e-3, Component.literal("it runs west up to the car's front, the couplers " + gap + " apart"));
+        helper.assertValueEqual(trains.work(level, locomotive, true), Trains.Coupling.COUPLED, Component.literal("front to front"));
+        Train train = locomotive.train();
+        helper.assertTrue(car.train() == train && locomotive.flipped() != car.flipped(), Component.literal("one train, its two vehicles facing each other"));
+        helper.assertTrue(train.coupled(locomotive, true) && train.coupled(car, true) && !train.coupled(locomotive, false) && !train.coupled(car, false),
+                Component.literal("coupled by their fronts"));
+
+        // Saved and loaded, each is still the way round it was.
+        Tag tag = Trains.CODEC.encodeStart(NbtOps.INSTANCE, trains).getOrThrow();
+        Train loaded = Trains.CODEC.parse(NbtOps.INSTANCE, tag).getOrThrow().trains().stream().filter(each -> each.id().equals(train.id())).findFirst().orElse(null);
+        helper.assertTrue(loaded != null && loaded.vehicles().size() == 2 && loaded.vehicles().getFirst().flipped() == train.vehicles().getFirst().flipped()
+                && loaded.vehicles().getLast().flipped() == train.vehicles().getLast().flipped(), Component.literal("the train saves as it's coupled"));
+
+        // The locomotive in reverse backs east, pulling the car by its nose, to the end of the track.
+        locomotive.setControls(4, -1, 0);
+        train.tick(level.registryAccess(), graph, trains);
+        run(helper, train, 600);
+        double origin = helper.absolutePos(BlockPos.ZERO).getX();
+        helper.assertTrue(Math.abs(axlePoints(helper, locomotive).getLast().x() - (origin + 44.5)) < 1e-3,
+                Component.literal("backing, the locomotive's rear axle reaches the east end, at " + axlePoints(helper, locomotive).getLast().x()));
+        gap = locomotive.face(locomotiveDefinition, true).x() - car.face(carDefinition, true).x();
+        helper.assertTrue(Math.abs(gap) < 2e-3, Component.literal("the car came with it, " + gap + " apart"));
+        helper.assertTrue(locomotive.pose().forward().distanceTo(west) < 1e-6 && car.pose().forward().distanceTo(EAST) < 1e-6,
+                Component.literal("each still facing its own way"));
+
+        // Forward, it pushes the car west to the other end.
+        locomotive.setControls(0, 1, 0);
+        locomotive.setControls(4, 1, 0);
+        train.tick(level.registryAccess(), graph, trains);
+        run(helper, train, 600);
+        helper.assertTrue(Math.abs(axlePoints(helper, car).getLast().x() - (origin + 0.5)) < 1e-3,
+                Component.literal("pushed, the car's rear axle reaches the west end, at " + axlePoints(helper, car).getLast().x()));
+        gap = locomotive.face(locomotiveDefinition, true).x() - car.face(carDefinition, true).x();
+        helper.assertTrue(Math.abs(gap) < 2e-3, Component.literal("still coupler to coupler, " + gap + " apart"));
+
+        trains.remove(level.registryAccess(), locomotive);
+        helper.assertTrue(trains.trains().contains(car.train()) && car.train().vehicles().equals(List.of(car)) && car.brake() == Vehicle.NOTCHES,
+                Component.literal("with the locomotive taken off, the car is a train of its own, braked"));
+        helper.assertFalse(trains.trains().contains(train), Component.literal("and the old train is gone"));
+        done(helper, car);
+    }
+
     // Ticks a train until it stands, which it has to within the ticks given.
     private static void run(GameTestHelper helper, Train train, int ticks) {
         ServerLevel level = helper.getLevel();
@@ -533,7 +685,7 @@ final class StockGameTests {
     // Takes a test's vehicles off the track again, and passes it.
     private static void done(GameTestHelper helper, Vehicle... vehicles) {
         for (Vehicle vehicle : vehicles) {
-            Trains.get(helper.getLevel()).remove(vehicle);
+            Trains.get(helper.getLevel()).remove(helper.getLevel().registryAccess(), vehicle);
         }
         helper.succeed();
     }

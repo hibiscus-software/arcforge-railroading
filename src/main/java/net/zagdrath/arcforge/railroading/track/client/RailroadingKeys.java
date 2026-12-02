@@ -20,10 +20,15 @@ public final class RailroadingKeys {
     public static final KeyMapping WIDE_CURVE = new KeyMapping("key." + ArcforgeRailroading.MODID + ".wide_curve", KeyConflictContext.IN_GAME,
             InputConstants.Type.KEYBOARD, InputConstants.KEY_LALT, CATEGORY);
 
+    // In a locomotive's cab: couples to, or lets go of, the stock at the end of the locomotive the driver looks towards.
+    public static final KeyMapping COUPLE = new KeyMapping("key." + ArcforgeRailroading.MODID + ".couple", KeyConflictContext.IN_GAME,
+            InputConstants.Type.KEYBOARD, InputConstants.KEY_G, CATEGORY);
+
     private RailroadingKeys() {}
 
     public static void register(RegisterKeyMappingsEvent event) {
         event.registerCategory(CATEGORY);
         event.register(WIDE_CURVE);
+        event.register(COUPLE);
     }
 }

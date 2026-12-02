@@ -1,0 +1,24 @@
+{
+  "stock.couple": {
+    "subtitle": "subtitles.arcforge_railroading.stock.couple",
+    "sounds": [
+      {
+        "name": "minecraft:block.anvil.land",
+        "type": "event",
+        "volume": 0.7,
+        "pitch": 0.55
+      }
+    ]
+  },
+  "stock.uncouple": {
+    "subtitle": "subtitles.arcforge_railroading.stock.uncouple",
+    "sounds": [
+      {
+        "name": "minecraft:block.iron_trapdoor.open",
+        "type": "event",
+        "volume": 1.0,
+        "pitch": 0.6
+      }
+    ]
+  }
+}

@@ -25,6 +25,7 @@ import net.zagdrath.arcforge.railroading.registry.ModDataComponents;
 import net.zagdrath.arcforge.railroading.registry.ModEntityTypes;
 import net.zagdrath.arcforge.railroading.registry.ModItems;
 import net.zagdrath.arcforge.railroading.registry.ModRegistries;
+import net.zagdrath.arcforge.railroading.registry.ModSounds;
 import net.zagdrath.arcforge.railroading.track.graph.TrackGraphs;
 import net.zagdrath.arcforge.railroading.train.Trains;
 
@@ -40,6 +41,7 @@ public class ArcforgeRailroading {
         ModBlockEntityTypes.register(modEventBus);
         ModEntityTypes.register(modEventBus);
         ModRegistries.register(modEventBus);
+        ModSounds.register(modEventBus);
         ModDataComponents.register(modEventBus);
         ModCreativeTabs.register(modEventBus);
         RailroadingNetwork.register(modEventBus);

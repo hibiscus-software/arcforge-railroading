@@ -102,11 +102,28 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         ).apply(i, Trucks::new));
     }
 
-    // Where the couplers' pulling faces are along the stock: the length of track it takes up.
-    public record Couplers(double front, double rear) {
+    // A coupler's knuckle, which swings shut on the other coupler's: the model groups it's made of (each a group of its
+    // own, not what's under it), and where its pin is, across and along the stock, which it swings about.
+    public record Knuckle(List<String> groups, double pinX, double pinZ) {
+        static final Codec<Knuckle> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.listOf(1, 16).fieldOf("groups").forGetter(Knuckle::groups),
+                Codec.DOUBLE.listOf(2, 2).fieldOf("pin").forGetter(knuckle -> List.of(knuckle.pinX, knuckle.pinZ))
+        ).apply(i, (groups, pin) -> new Knuckle(groups, pin.get(0), pin.get(1))));
+    }
+
+    // A coupler: where its pulling face is along the stock, and its knuckle if the model has one to move.
+    public record Coupler(double face, Optional<Knuckle> knuckle) {
+        static final Codec<Coupler> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.DOUBLE.fieldOf("face").forGetter(Coupler::face),
+                Knuckle.CODEC.optionalFieldOf("knuckle").forGetter(Coupler::knuckle)
+        ).apply(i, Coupler::new));
+    }
+
+    // The couplers at its two ends. From one's pulling face to the other's is the length of track it takes up.
+    public record Couplers(Coupler front, Coupler rear) {
         static final Codec<Couplers> CODEC = RecordCodecBuilder.create(i -> i.group(
-                Codec.DOUBLE.fieldOf("front").forGetter(Couplers::front),
-                Codec.DOUBLE.fieldOf("rear").forGetter(Couplers::rear)
+                Coupler.CODEC.fieldOf("front").forGetter(Couplers::front),
+                Coupler.CODEC.fieldOf("rear").forGetter(Couplers::rear)
         ).apply(i, Couplers::new));
     }
 
@@ -160,7 +177,7 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         if (front.axles.getLast().z() >= rear.axles.getFirst().z() || front.pivot >= rear.pivot) {
             return DataResult.error(() -> "The front truck must be wholly ahead of the rear truck (at lesser z)");
         }
-        if (definition.couplers.front >= definition.couplers.rear) {
+        if (definition.couplers.front.face >= definition.couplers.rear.face) {
             return DataResult.error(() -> "The front coupler must be ahead of the rear coupler (at lesser z)");
         }
         Vec3d min = definition.bounds.min, max = definition.bounds.max;
@@ -178,10 +195,10 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
 
     // How far its couplers' pulling faces are ahead of its middle and behind it (negative), in blocks.
     public double frontAhead() {
-        return ahead(couplers.front);
+        return ahead(couplers.front.face);
     }
 
     public double rearAhead() {
-        return ahead(couplers.rear);
+        return ahead(couplers.rear.face);
     }
 }

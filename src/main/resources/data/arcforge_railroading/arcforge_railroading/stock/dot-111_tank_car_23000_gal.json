@@ -27,8 +27,20 @@
     }
   },
   "couplers": {
-    "front": -173,
-    "rear": 173
+    "front": {
+      "face": -173,
+      "knuckle": {
+        "groups": ["coupler_front.knuckle", "coupler_front.knuckle_nose"],
+        "pin": [2.8, -171.5]
+      }
+    },
+    "rear": {
+      "face": 173,
+      "knuckle": {
+        "groups": ["coupler_rear.knuckle", "coupler_rear.knuckle_nose"],
+        "pin": [-2.8, 171.5]
+      }
+    }
   },
   "mass": 29500
 }
