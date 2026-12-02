@@ -166,7 +166,14 @@ Hit it a few times, as you would a minecart, and it drops as its item. In creati
 picks its item. It also comes off, as its item, when the track under any of its wheels is broken. Taken out of the
 middle of a train, it leaves the stock either side of it as two trains.
 
-You can't walk through stock or build inside it.
+### Walking on it
+
+Stock is solid where its model is. You can walk its decks and platforms, climb its steps by walking at them (the first
+step up from the ground too), and stand on its hood and roofs; its hood and cab stop you, and you can't build inside
+it. This works whichever way it stands on the track. Handrails and ladders are only for show: you walk through the one
+and can't climb the other.
+
+When it moves it takes you with it, turning you as it turns, a jump included, until you're back on the ground.
 
 ### Adding stock
 
@@ -234,6 +241,11 @@ The model is an OBJ with one texture. Its objects are named in dotted groups: ev
 wound anticlockwise seen from outside; any normals in the file are ignored. An object that's a closed solid is drawn
 from outside only, so a driver sitting inside the cab's box sees out of it; one that isn't (a pipe without ends, a
 sheet) is drawn from both sides.
+
+What players stand on and bump into is taken from the model too: the box round each closed object that fills at least
+half of its box, unless it's under 1.1 px across or along (a rail, a post). So a deck, a step's tread, a hood or a tank
+is solid, and a handrail or a sloping sheet isn't. A step up to 0.85 of a block (13.6 px) is walked up, and a player
+fits where there's 0.4 of a block (6.4 px) across.
 
 The couplers' sounds are `arcforge_railroading:stock.couple` and `stock.uncouple`, made for now of the game's own
 sounds; a resource pack can give them recordings.

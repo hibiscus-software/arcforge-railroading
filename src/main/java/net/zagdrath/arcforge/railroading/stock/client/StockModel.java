@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import net.zagdrath.arcforge.railroading.stock.StockCollision;
 import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 
 // A stock's model, read from its OBJ and split into the pieces that move on their own: the body, each truck's frame,
@@ -28,6 +29,10 @@ import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 // Each piece's faces are in two lots. An object that's closed, every edge of every face shared the other way round by
 // another, is a solid: its faces are only ever seen from outside, so they're drawn one-sided, and a driver sitting
 // inside the cab's box sees out through it. An object that isn't (a pipe without ends, a sheet) is drawn two-sided.
+//
+// Each piece also has its solid parts as boxes, for players to stand on and bump into (StockCollision): the box round
+// each closed object that mostly fills its box (a slab, a block, a drum; not a bent rail or a sloping sheet), unless
+// it's too thin across or along to be more than a rail or a post.
 // Pure Java, so the game tests can read a model on a server.
 public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle, Piece rearKnuckle) {
     // Floats per vertex: position, UV (0..1, v down as Minecraft has it), normal.
@@ -40,8 +45,14 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
         }
     }
 
-    // One piece of the model: the faces of its solid objects, and of its open ones.
-    public record Piece(Mesh solid, Mesh open) {
+    // An object narrower than this across or along the stock, in blocks, isn't a part to stand on or bump into: handrails
+    // and their posts are a pixel thick, a step's tread a little more.
+    private static final double THIN = 1.1 * StockDefinition.PX;
+    // An object is a solid part when it fills at least this much of the box round it.
+    private static final double FILL = 0.5;
+
+    // One piece of the model: the faces of its solid objects, and of its open ones, and its solid parts as boxes.
+    public record Piece(Mesh solid, Mesh open, List<StockCollision.Box> boxes) {
         public int quads() {
             return solid.quads() + open.quads();
         }
@@ -52,7 +63,14 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
     }
 
     // A truck's frame and its wheelsets, in the order of its axles.
-    public record Truck(Piece frame, List<Piece> axles) {}
+    public record Truck(Piece frame, List<Piece> axles) {
+        // The solid parts of all of it: they turn together.
+        public List<StockCollision.Box> boxes() {
+            List<StockCollision.Box> boxes = new ArrayList<>(frame.boxes());
+            axles.forEach(axle -> boxes.addAll(axle.boxes()));
+            return boxes;
+        }
+    }
 
     public static StockModel read(BufferedReader obj, StockDefinition definition) throws IOException {
         StockDefinition.Truck front = definition.trucks().front(), rear = definition.trucks().rear();
@@ -81,9 +99,11 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
         groups.add(rear.group());
         owners.add(rearFrame);
         List<FloatList> solid = new ArrayList<>(), open = new ArrayList<>();
+        List<List<StockCollision.Box>> boxes = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             solid.add(new FloatList());
             open.add(new FloatList());
+            boxes.add(new ArrayList<>());
         }
 
         List<float[]> positions = new ArrayList<>(), uvs = new ArrayList<>();
@@ -100,7 +120,7 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
                     case "v" -> positions.add(new float[] {px(words[1]), px(words[2]), px(words[3])});
                     case "vt" -> uvs.add(new float[] {Float.parseFloat(words[1]), 1 - Float.parseFloat(words[2])});
                     case "o", "g" -> {
-                        finish(object, edges, solid.get(piece), open.get(piece));
+                        finish(object, edges, solid.get(piece), open.get(piece), boxes.get(piece));
                         piece = pieceOf(groups, owners, body, words.length > 1 ? words[1] : "");
                     }
                     case "f" -> face(object, edges, words, positions, uvs);
@@ -111,12 +131,12 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
             }
         }
 
-        finish(object, edges, solid.get(piece), open.get(piece));
+        finish(object, edges, solid.get(piece), open.get(piece), boxes.get(piece));
 
         int frontAxles = front.axles().size(), rearAxles = rear.axles().size();
         List<Piece> pieces = new ArrayList<>();
         for (int i = 0; i < count; i++) {
-            pieces.add(new Piece(solid.get(i).mesh(), open.get(i).mesh()));
+            pieces.add(new Piece(solid.get(i).mesh(), open.get(i).mesh(), List.copyOf(boxes.get(i))));
         }
         return new StockModel(pieces.get(body),
                 new Truck(pieces.get(frontFrame), List.copyOf(pieces.subList(0, frontAxles))),
@@ -136,13 +156,19 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
     }
 
     // The end of an object: its faces go with its piece's solid ones when it's closed, with the open ones when not, and
-    // the next object starts.
-    private static void finish(FloatList object, Map<Edge, Integer> edges, FloatList solid, FloatList open) {
+    // the next object starts. A closed one that's a solid part adds its box.
+    private static void finish(FloatList object, Map<Edge, Integer> edges, FloatList solid, FloatList open, List<StockCollision.Box> boxes) {
         boolean closed = !edges.isEmpty();
         for (Map.Entry<Edge, Integer> edge : edges.entrySet()) {
             if (!edge.getValue().equals(edges.get(edge.getKey().back()))) {
                 closed = false;
                 break;
+            }
+        }
+        if (closed) {
+            StockCollision.Box box = object.box();
+            if (box != null) {
+                boxes.add(box);
             }
         }
         (closed ? solid : open).add(object);
@@ -225,6 +251,37 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontKnuckle
 
         void clear() {
             size = 0;
+        }
+
+        // The box round these quads, when they're a solid part (see THIN and FILL), or null. Their volume is the sum
+        // of the pyramids from the origin to each face, which their winding makes come out right for a closed object.
+        StockCollision.@org.jspecify.annotations.Nullable Box box() {
+            double[] min = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
+            double[] max = {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
+            double volume = 0;
+            for (int quad = 0; quad + 4 * STRIDE <= size; quad += 4 * STRIDE) {
+                for (int corner = 0; corner < 4; corner++) {
+                    for (int axis = 0; axis < 3; axis++) {
+                        double at = values[quad + corner * STRIDE + axis];
+                        min[axis] = Math.min(min[axis], at);
+                        max[axis] = Math.max(max[axis], at);
+                    }
+                }
+                volume += pyramid(quad, quad + STRIDE, quad + 2 * STRIDE) + pyramid(quad, quad + 2 * STRIDE, quad + 3 * STRIDE);
+            }
+            double x = max[0] - min[0], y = max[1] - min[1], z = max[2] - min[2];
+            if (size == 0 || x < THIN || z < THIN || y <= 0 || Math.abs(volume) < FILL * x * y * z) {
+                return null;
+            }
+            return new StockCollision.Box(min[0], min[1], min[2], max[0], max[1], max[2]);
+        }
+
+        // The signed volume of the pyramid from the origin to the triangle of the vertices starting at a, b and c.
+        private double pyramid(int a, int b, int c) {
+            double ax = values[a], ay = values[a + 1], az = values[a + 2];
+            double bx = values[b], by = values[b + 1], bz = values[b + 2];
+            double cx = values[c], cy = values[c + 1], cz = values[c + 2];
+            return (ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)) / 6;
         }
 
         Mesh mesh() {

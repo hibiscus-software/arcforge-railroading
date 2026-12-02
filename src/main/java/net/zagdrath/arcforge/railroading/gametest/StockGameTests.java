@@ -44,6 +44,7 @@ import net.zagdrath.arcforge.railroading.registry.ModBlocks;
 import net.zagdrath.arcforge.railroading.registry.ModRegistries;
 import net.zagdrath.arcforge.railroading.stock.LocomotiveEntity;
 import net.zagdrath.arcforge.railroading.stock.RollingStockEntity;
+import net.zagdrath.arcforge.railroading.stock.StockCollision;
 import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 import net.zagdrath.arcforge.railroading.stock.StockEntity;
 import net.zagdrath.arcforge.railroading.stock.StockFrame;
@@ -436,6 +437,48 @@ final class StockGameTests {
         double braked = vehicle.pose().origin().x() - from;
         helper.assertTrue(braked > 3.2 && braked < 4.2, Component.literal("it brakes to a stand in about 3.7 blocks, got " + braked));
         done(helper, vehicle);
+    }
+
+    // The MP15DC's solid parts, taken from its model, are there to be walked on: its deck holds a player up and its hood
+    // stops them, its handrails are left out, and its end steps are climbed from the ground to the deck by walking at
+    // them. The tank car has its top walkways.
+    static void walks(GameTestHelper helper) {
+        double px = StockDefinition.PX, halfWidth = StockCollision.HALF_WIDTH, height = 1.8;
+        List<StockCollision.Box> boxes = model(helper, mp15dc(helper)).body().boxes();
+        helper.assertTrue(boxes.stream().anyMatch(box -> Math.abs(box.maxY() - 33 * px) < 1e-6 && box.minX() < -32 * px && box.maxX() > 32 * px),
+                Component.literal("the deck is a solid part, 33 px above the rails"));
+        helper.assertTrue(boxes.stream().noneMatch(box -> box.maxX() - box.minX() < 1.05 * px || box.maxZ() - box.minZ() < 1.05 * px),
+                Component.literal("handrails and posts aren't"));
+
+        // On the walkway beside the hood: the deck holds them up, and the hood's side stops them.
+        Vec3d onDeck = new Vec3d(-26 * px, 33 * px, 0);
+        StockCollision.Move stood = StockCollision.move(boxes, onDeck, halfWidth, height, new Vec3d(0, -0.08, 0), true);
+        helper.assertTrue(stood.landed() && stood.moved().y() == 0, Component.literal("the deck holds a player up, got " + stood));
+        StockCollision.Move walked = StockCollision.move(boxes, onDeck, halfWidth, height, new Vec3d(0.5, -0.08, 0), true);
+        helper.assertTrue(walked.blockedX() && walked.landed() && Math.abs(walked.moved().x() - (26 - 19) * px + halfWidth) < 1e-6,
+                Component.literal("the hood stops them at its side, got " + walked));
+        StockCollision.Move along = StockCollision.move(boxes, onDeck, halfWidth, height, new Vec3d(0, -0.08, 0.5), true);
+        helper.assertTrue(!along.blockedZ() && along.landed() && Math.abs(along.moved().z() - 0.5) < 1e-9, Component.literal("and the walkway is clear along it, got " + along));
+
+        // From the ground beside the front left steps, walking at them: up the three treads and onto the end platform.
+        // The ground is the track's floor, 5 px below the rail top.
+        Vec3d at = new Vec3d(-42 * px, -5 * px, -133.25 * px);
+        boolean standing = true;
+        for (int tick = 0; tick < 60 && !(Math.abs(at.y() - 33 * px) < 1e-6 && at.x() > -15 * px); tick++) {
+            StockCollision.Move move = StockCollision.move(boxes, at, halfWidth, height, new Vec3d(0.1, -0.08, 0), standing);
+            at = at.add(move.moved());
+            standing = move.landed();
+            if (at.y() <= -5 * px) {
+                at = new Vec3d(at.x(), -5 * px, at.z());
+                standing = true;
+            }
+        }
+        helper.assertTrue(Math.abs(at.y() - 33 * px) < 1e-6 && at.x() > -15 * px, Component.literal("up the end steps to the platform, at " + at));
+
+        List<StockCollision.Box> tankCar = model(helper, ModRegistries.stock(helper.getLevel().registryAccess(), TANK_CAR)).body().boxes();
+        helper.assertTrue(tankCar.stream().anyMatch(box -> Math.abs(box.maxY() - 79.1 * px) < 1e-4 && box.maxZ() - box.minZ() > 3),
+                Component.literal("the tank car's top walkways are solid parts"));
+        helper.succeed();
     }
 
     // Each throttle notch pulls its own share of the engine's hardest, and stops pulling at its own speed: an eighth of

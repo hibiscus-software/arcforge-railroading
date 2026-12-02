@@ -17,6 +17,7 @@ import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.common.NeoForge;
 import net.zagdrath.arcforge.railroading.registry.ModBlockEntityTypes;
 import net.zagdrath.arcforge.railroading.registry.ModEntityTypes;
+import net.zagdrath.arcforge.railroading.stock.client.StockCollider;
 import net.zagdrath.arcforge.railroading.stock.client.StockControls;
 import net.zagdrath.arcforge.railroading.stock.client.StockHud;
 import net.zagdrath.arcforge.railroading.stock.client.StockModels;
@@ -45,6 +46,7 @@ public class ArcforgeRailroadingClient {
         NeoForge.EVENT_BUS.addListener(CurveTargeting::onClientTick);
         NeoForge.EVENT_BUS.addListener(CurveBreaking::onClientTick);
         NeoForge.EVENT_BUS.addListener(StockControls::onClientTick);
+        NeoForge.EVENT_BUS.addListener(StockCollider::onClientTick);
         NeoForge.EVENT_BUS.addListener(CurveTargeting::onSubmitGeometry);
         NeoForge.EVENT_BUS.addListener(CurveTargeting::onExtractBlockOutline);
         NeoForge.EVENT_BUS.addListener(CurveTargeting::onInteraction);

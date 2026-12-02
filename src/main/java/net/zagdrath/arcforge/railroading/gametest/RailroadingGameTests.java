@@ -129,6 +129,7 @@ public final class RailroadingGameTests {
         TESTS.put("stock_rolls", StockGameTests::rolls);
         TESTS.put("stock_drives", StockGameTests::drives);
         TESTS.put("stock_notches", StockGameTests::notches);
+        TESTS.put("stock_walks", StockGameTests::walks);
         TESTS.put("stock_tank_car", StockGameTests::tankCar);
         TESTS.put("stock_couples", StockGameTests::couples);
         TESTS.put("stock_couples_nose_to_nose", StockGameTests::couplesNoseToNose);

@@ -22,8 +22,8 @@ import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.entity.PartEntity;
 
-// One of the boxes along a piece of stock (StockEntity lays them out): what a player's crosshair lands on, what they
-// bump into, and what keeps blocks from being placed inside the body. Everything done to it is done to the stock. It
+// One of the boxes along a piece of stock (StockEntity lays them out): what a player's crosshair lands on, what
+// creatures bump into, and what keeps blocks from being placed inside the body. Everything done to it is done to the stock. It
 // isn't saved or sent: each side makes its own.
 public class StockPart extends PartEntity<StockEntity> {
     private EntityDimensions size = EntityDimensions.fixed(0, 0);
@@ -58,9 +58,17 @@ public class StockPart extends PartEntity<StockEntity> {
         return inUse() && !getParent().isRemoved();
     }
 
+    // Creatures bump into it. Players don't: their own client stops them at the stock's real shape (StockCollider), which
+    // these boxes are a lot bigger than.
     @Override
     public boolean canBeCollidedWith(@Nullable Entity other) {
-        return inUse() && !getParent().isRemoved();
+        return inUse() && !getParent().isRemoved() && !(other instanceof Player);
+    }
+
+    // Standing on the stock is standing inside one of these: from there the crosshair goes on to what's beyond it.
+    @Override
+    public boolean canBePickedFromInside() {
+        return false;
     }
 
     @Override

@@ -17,6 +17,7 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -53,8 +54,9 @@ import net.zagdrath.arcforge.railroading.train.Vehicle;
 // end of a locomotive. A client eases its position and those directions towards the server's over the same few ticks,
 // turns the wheels by how far it has seen the stock roll, and swings a coupler's knuckle shut when it couples.
 //
-// A long thing on a diagonal doesn't fit in one upright box, so it's clicked, hit and bumped into by its parts
-// (StockPart), a row of boxes along the body. Its own box is the one around all of it, for drawing and for finding it.
+// A long thing on a diagonal doesn't fit in one upright box, so it's clicked and hit by its parts (StockPart), a row of
+// boxes along the body, which creatures bump into too. Players are stopped by its real shape, on their own clients
+// (StockCollider). Its own box is the one around all of it, for drawing and for finding it.
 public abstract class StockEntity extends VehicleEntity {
     // The boxes along the body. Their ids follow the entity's own, which is how the client knows them (as the ender
     // dragon's do), so every stock has the same number whatever its length.
@@ -339,6 +341,15 @@ public abstract class StockEntity extends VehicleEntity {
         } else if (vehicle() == null) {
             // Not a vehicle's entity (any more): one loaded from a world saved before there were trains, or a stray.
             discard();
+        } else if (level() instanceof ServerLevel level) {
+            // A player standing on it is standing on something, though the server has no block to show for it: it isn't
+            // to throw them out for flying.
+            AABB near = getBoundingBox().inflate(1);
+            for (ServerPlayer player : level.players()) {
+                if (near.contains(player.position())) {
+                    player.connection.resetFlyingTicks();
+                }
+            }
         }
     }
 
