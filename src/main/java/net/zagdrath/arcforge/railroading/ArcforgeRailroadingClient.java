@@ -22,6 +22,7 @@ import net.zagdrath.arcforge.railroading.registry.ModMenuTypes;
 import net.zagdrath.arcforge.railroading.stock.client.StockStoreScreen;
 import net.zagdrath.arcforge.railroading.stock.client.StockCollider;
 import net.zagdrath.arcforge.railroading.stock.client.StockControls;
+import net.zagdrath.arcforge.railroading.stock.client.StockCamera;
 import net.zagdrath.arcforge.railroading.stock.client.StockEffects;
 import net.zagdrath.arcforge.railroading.stock.client.StockHud;
 import net.zagdrath.arcforge.railroading.stock.client.StockModels;
@@ -58,6 +59,11 @@ public class ArcforgeRailroadingClient {
         NeoForge.EVENT_BUS.addListener(StockCollider::onClientTick);
         NeoForge.EVENT_BUS.addListener(StockTargets::onClientTick);
         NeoForge.EVENT_BUS.addListener(StockTargets::onInteraction);
+        if (StockCamera.ready()) {
+            ArcforgeRailroading.LOGGER.debug("The view from outside a driven locomotive is about its middle");
+        }
+        NeoForge.EVENT_BUS.addListener(StockCamera::onScroll);
+        NeoForge.EVENT_BUS.addListener(StockCamera::onDistance);
         NeoForge.EVENT_BUS.addListener(StockTargets::onScroll);
         NeoForge.EVENT_BUS.addListener(CurveTargeting::onSubmitGeometry);
         NeoForge.EVENT_BUS.addListener(CurveTargeting::onExtractBlockOutline);

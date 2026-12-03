@@ -97,7 +97,8 @@ public final class StockTargets {
     // The wheel, turned while a handle is looked at, moves the handle and not the hotbar.
     public static void onScroll(InputEvent.MouseScrollingEvent event) {
         Target target = aimed;
-        if (target == null || target.lever() == null || Minecraft.getInstance().gui.screen() != null) {
+        // (Seen from outside, a driver's wheel is the camera's: StockCamera.)
+        if (target == null || target.lever() == null || Minecraft.getInstance().gui.screen() != null || StockCamera.zooming()) {
             return;
         }
         int steps = (int) Math.signum(event.getScrollDeltaY());
