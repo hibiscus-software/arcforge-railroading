@@ -64,8 +64,9 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
     // as it is here from the middle of its box, fills half of it.
     private static final double FILL = 0.4;
     // A drum: an object at least DRUM across both ways of a pair, within ROUND of the same size on both, that fills less
-    // of its box than a block would. Its sides and its top and bottom are drawn in to an eight-sided shape.
-    private static final double DRUM = 16 * StockDefinition.PX, ROUND = 0.08, BLOCK = 0.9;
+    // of its box than a block would and is round that way: no corner of it further from the middle than CORNER, in
+    // half sizes. Its sides and its top and bottom are drawn in to an eight-sided shape.
+    private static final double DRUM = 16 * StockDefinition.PX, ROUND = 0.08, BLOCK = 0.9, CORNER = 1.15;
     // A ladder's rung: a bar no thicker than this up and down or one way across, and at least RAIL long.
     private static final double RUNG_HEIGHT = 1.5 * StockDefinition.PX, RUNG_DEPTH = 2.2 * StockDefinition.PX;
     // Rungs are a ladder when each is this far above the one before, and its ends within RUNG_SHIFT of that one's
@@ -257,7 +258,7 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
                 break;
             }
         }
-        object.parts(boxes, bars, slants);
+        object.parts(boxes, bars, slants, closed);
         (closed ? solid : open).add(object);
         object.clear();
         edges.clear();
@@ -383,11 +384,15 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
             size = 0;
         }
 
-        // Adds these quads' solid parts: nothing, unless they mostly fill the box round them and aren't a post or a stub
-        // (see THIN, RAIL and FILL); then that box, or for a drum three boxes; or, for a thin bar, the box goes with the
-        // bars. How much they fill is the sum of the pyramids from the box's middle to each face, which the faces'
-        // winding makes come out right, and nearly right for a shell that's open at its ends.
-        void parts(List<StockCollision.Box> boxes, List<StockCollision.Box> bars, List<StockCollision.Box> slants) {
+        // Adds these quads' solid parts: nothing for a post or a stub (see THIN and RAIL). For what mostly fills the box
+        // round it (FILL), that box, or for a drum three boxes; or, for a thin bar, the box goes with the bars. How much
+        // they fill is the sum of the pyramids from the box's middle to each face, which the faces' winding makes come
+        // out right, and nearly right for a shell that's open at its ends.
+        // A shape that's shut all round but isn't a box's (it fills less than BLOCK of the box round it: a hood that
+        // tapers to a point, a deck with its corners cut off, a door hung across a corner, a windshield that leans) is
+        // cut into slices along the stock or across it, each the box round its own part of the shape: so there's room
+        // to stand beside the point, and the door and the glass are in the way where they are and nowhere else.
+        void parts(List<StockCollision.Box> boxes, List<StockCollision.Box> bars, List<StockCollision.Box> slants, boolean closed) {
             if (size == 0) {
                 return;
             }
@@ -411,7 +416,10 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
                 return;
             }
             if (fill < FILL) {
-                slant(slants, min, max);
+                // A slanted rail, or a thin sheet standing some other way than square to the stock.
+                if (!slant(slants, min, max) && closed && Math.max(x, z) >= RAIL) {
+                    sections(boxes, min, max, true);
+                }
                 return;
             }
             StockCollision.Box box = new StockCollision.Box(min[0], min[1], min[2], max[0], max[1], max[2]);
@@ -423,7 +431,7 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
             double[] sizes = {x, y, z};
             for (int along = 0; along < 3 && fill < BLOCK; along++) {
                 int a = (along + 1) % 3, b = (along + 2) % 3;
-                if (sizes[a] >= DRUM && sizes[b] >= DRUM && Math.abs(sizes[a] - sizes[b]) <= ROUND * Math.max(sizes[a], sizes[b])) {
+                if (sizes[a] >= DRUM && sizes[b] >= DRUM && Math.abs(sizes[a] - sizes[b]) <= ROUND * Math.max(sizes[a], sizes[b]) && round(middle, sizes, a, b)) {
                     // Eight sides: the full width at 0.414 of the height, 0.707 of both, and 0.414 of the width at the
                     // full height.
                     for (double[] share : new double[][] {{1, 0.414}, {0.707, 0.707}, {0.414, 1}}) {
@@ -437,16 +445,89 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
                     return;
                 }
             }
+            if (closed && fill < BLOCK && Math.max(x, z) >= RAIL) {
+                sections(boxes, min, max, false);
+                return;
+            }
             boxes.add(box);
+        }
+
+        // Whether the shape is round seen along an axis, as a drum is: none of its corners is out in a corner of the
+        // box round it, the other two ways (a and b). On a circle each is 1 from the middle, measured in half sizes; on
+        // an eight-sided drum, 1.08; a box's own corner is 1.41. (So a hood that's as wide as it's high, and tapers
+        // enough to fill no more of its box than a drum would, isn't one.)
+        private boolean round(double[] middle, double[] sizes, int a, int b) {
+            for (int vertex = 0; vertex < size; vertex += STRIDE) {
+                double across = (values[vertex + a] - middle[a]) / (sizes[a] / 2), up = (values[vertex + b] - middle[b]) / (sizes[b] / 2);
+                if (across * across + up * up > CORNER * CORNER) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // Adds a shape cut into slices, SLICE thick or a little more, along whichever of across and along the stock it's
+        // longer: each slice the box round what of the shape is in it. A thin one (a sheet) is cut into layers that
+        // thick too, so a sheet that leans is boxes no thicker than it leans in a layer.
+        private void sections(List<StockCollision.Box> boxes, double[] min, double[] max, boolean thin) {
+            int along = max[0] - min[0] >= max[2] - min[2] ? 0 : 2;
+            int slices = Math.max(1, (int) Math.floor((max[along] - min[along]) / SLICE + 1e-9));
+            int layers = thin ? Math.max(1, (int) Math.floor((max[1] - min[1]) / SLICE + 1e-9)) : 1;
+            for (int slice = 0; slice < slices; slice++) {
+                double from = min[along] + (max[along] - min[along]) * slice / slices, to = min[along] + (max[along] - min[along]) * (slice + 1) / slices;
+                for (int layer = 0; layer < layers; layer++) {
+                    double foot = min[1] + (max[1] - min[1]) * layer / layers, head = min[1] + (max[1] - min[1]) * (layer + 1) / layers;
+                    double[] low = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
+                    double[] high = {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
+                    for (int quad = 0; quad + 4 * STRIDE <= size; quad += 4 * STRIDE) {
+                        List<double[]> corners = new ArrayList<>(4);
+                        for (int corner = 0; corner < 4; corner++) {
+                            int at = quad + corner * STRIDE;
+                            corners.add(new double[] {values[at], values[at + 1], values[at + 2]});
+                        }
+                        corners = within(within(corners, along, from, 1), along, to, -1);
+                        if (thin) {
+                            corners = within(within(corners, 1, foot, 1), 1, head, -1);
+                        }
+                        for (double[] corner : corners) {
+                            for (int axis = 0; axis < 3; axis++) {
+                                low[axis] = Math.min(low[axis], corner[axis]);
+                                high[axis] = Math.max(high[axis], corner[axis]);
+                            }
+                        }
+                    }
+                    if (low[0] <= high[0]) {
+                        boxes.add(new StockCollision.Box(low[0], low[1], low[2], high[0], high[1], high[2]));
+                    }
+                }
+            }
+        }
+
+        // What of a flat face is to one side of a place along an axis: at or past it (way 1) or at or short of it
+        // (way -1). The face's corners in order, cut where its edges cross.
+        private static List<double[]> within(List<double[]> corners, int axis, double at, int way) {
+            List<double[]> kept = new ArrayList<>(corners.size() + 2);
+            for (int i = 0; i < corners.size(); i++) {
+                double[] a = corners.get(i), b = corners.get((i + 1) % corners.size());
+                double da = (a[axis] - at) * way, db = (b[axis] - at) * way;
+                if (da >= 0) {
+                    kept.add(a);
+                }
+                if (da > 0 && db < 0 || da < 0 && db > 0) {
+                    double share = da / (da - db);
+                    kept.add(new double[] {a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share, a[2] + (b[2] - a[2]) * share});
+                }
+            }
+            return kept;
         }
 
         // Adds these quads as a slanted rail, if that's what they are: a straight bar whose corners are all at its two
         // ends, each end no more than PIPE across, running at least RAIL across or along the stock (a post leans less
         // than that). It's cut into lengths of SLICE along the way it's longest, each a box round its part of the bar.
-        private void slant(List<StockCollision.Box> slants, double[] min, double[] max) {
+        private boolean slant(List<StockCollision.Box> slants, double[] min, double[] max) {
             double[] sizes = {max[0] - min[0], max[1] - min[1], max[2] - min[2]};
             if (Math.max(sizes[0], sizes[2]) < RAIL) {
-                return;
+                return false;
             }
             int along = sizes[0] >= sizes[1] && sizes[0] >= sizes[2] ? 0 : sizes[1] >= sizes[2] ? 1 : 2;
             double[][] low = new double[2][3], high = new double[2][3];
@@ -457,7 +538,7 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
             for (int vertex = 0; vertex < size; vertex += STRIDE) {
                 double share = (values[vertex + along] - min[along]) / sizes[along];
                 if (share > 0.25 && share < 0.75) {
-                    return;
+                    return false;
                 }
                 int end = share <= 0.25 ? 0 : 1;
                 for (int axis = 0; axis < 3; axis++) {
@@ -467,7 +548,7 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
             }
             for (int axis = 0; axis < 3; axis++) {
                 if (axis != along && (high[0][axis] - low[0][axis] > PIPE || high[1][axis] - low[1][axis] > PIPE)) {
-                    return;
+                    return false;
                 }
             }
             int slices = Math.max(1, (int) Math.ceil(sizes[along] / SLICE));
@@ -485,6 +566,7 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
                 }
                 slants.add(new StockCollision.Box(a[0], a[1], a[2], b[0], b[1], b[2]));
             }
+            return true;
         }
 
         // The signed volume of the pyramid from a point to the triangle of the vertices starting at a, b and c.

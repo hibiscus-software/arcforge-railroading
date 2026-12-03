@@ -131,7 +131,8 @@ brake on.
 ### Driving
 
 All the locomotives are driven the same way. What follows is the MP15DC; the GP38-2's and the SD9043MAC's cabs are
-rooms too, with the chair on the right of the floor and the same control stand beside it.
+rooms too, with the chair on the right of the floor and the same control stand beside it (in the SD9043MAC the stairs
+up from its nose come through the floor between the two).
 
 The MP15DC is driven from the **Engineer Chair** in its cab, on the raised platform along its right side. The cab is a room: open one of its doors
 (see below), walk in, look at the chair and use it to sit down, and sneak to get up again, onto the floor behind the control stand.
@@ -224,8 +225,13 @@ The GP38-2's **Front Cab Door** is on the left too, at the cab's corner beside t
 walkway onto the battery box, and in. Its **Rear Cab Door** is at the right of the back wall, beside the long hood, up
 two steps from the walkway.
 
-The SD9043MAC has one, its **Rear Cab Door**, at the right of the cab's back wall: along the right walkway, up the step
-onto the raised walk beside the tall hood, and in. (The door in its nose is only painted, for now.)
+The SD9043MAC has a **Rear Cab Door**, at the right of the cab's back wall: along the right walkway, up the step
+onto the raised walk beside the tall hood, and in. And a **Nose Door**, in the nose's right front face, off the platform
+at the front: it swings in against the wall of a passage through the nose, which goes up two steps, under the
+windshield, and a third out of a stairwell in the cab's floor, between the control stand and the chair.
+
+Each end of it has a platform, before the nose and behind the dynamic brake hood, railed across its end, with a step
+well at each corner climbed from the side: four treads up, and on in onto the platform, or along a walkway.
 
 ### Fuel
 
@@ -415,9 +421,12 @@ glazed, a pane across each opening in its walls.
 
 What players stand on and bump into is taken from the model too: the box round each object that fills at least 0.4 of
 its box, unless it's under 1.1 px both across and along (a post), or under 1.1 px one way and 4 px the other (a stub).
-So a deck, a step's tread, a hood or a straight handrail is solid, and a handrail's post, a bent grab iron or a sloping
-sheet isn't. A straight rail on a slant (beside a stair, or by a door) is solid too, a short length at a time, unless
-it's a ladder's stile. A drum a block or more across (a tank) is solid as an eight-sided shape, not a square one. Three or more
+So a deck, a step's tread, a hood or a straight handrail is solid, and a handrail's post or a bent grab iron isn't. A
+straight rail on a slant (beside a stair, or by a door) is solid too, a short length at a time, unless it's a ladder's
+stile. An object that's shut all round but isn't a box's shape (it fills under 0.9 of its box: a nose that tapers to a
+point, a windshield that leans, a door hung across a corner, a sheet cut to a stair) is solid as it stands: it's cut
+into slices 2 px thick along its longer way, each the box round what's in it, so there's room beside the point and
+under the lean. A drum a block or more across, round seen along it (a tank), is solid as an eight-sided shape. Three or more
 thin bars one above another, 3 to 12 px apart, are a ladder, to climb. A step up to 0.85 of a block (13.6 px) is walked up, and a player
 fits where there's 0.4 of a block (6.4 px) across.
 

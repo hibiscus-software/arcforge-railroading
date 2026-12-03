@@ -58,7 +58,7 @@
         "name": "diesel_tank",
         "box": {
           "min": [-31, 5, -92],
-          "max": [31, 28.5, 92]
+          "max": [31, 29.5, 92]
         },
         "capacity": 21955
       },
@@ -73,33 +73,33 @@
     ]
   },
   "cab": {
-    "seat": [24, 73.5, -187.5],
-    "exit": [5, 60, -177.5],
+    "seat": [20, 73.5, -187.5],
+    "exit": [9, 60, -176],
     "chair": {
       "name": "engineer_chair",
       "group": "chair_engineer",
-      "pivot": [24, -187.5]
+      "pivot": [20, -187.5]
     },
     "levers": [
       {
         "control": "throttle",
         "name": "throttle",
         "group": "lever_throttle",
-        "pivot": [9.945, -202.228],
+        "pivot": [0.945, -202.228],
         "swing": [38, -38]
       },
       {
         "control": "reverser",
         "name": "reverser",
         "group": "lever_reverser",
-        "pivot": [9.615, -201.074],
+        "pivot": [0.615, -201.074],
         "swing": [-30, 30]
       },
       {
         "control": "brake",
         "name": "brake",
         "group": "lever_brake",
-        "pivot": [9.286, -199.92],
+        "pivot": [0.286, -199.92],
         "swing": [-38, 38]
       }
     ]
@@ -110,6 +110,12 @@
       "group": "door_rear",
       "hinge": [31, -149.5],
       "swing": -90
+    },
+    {
+      "name": "nose_door",
+      "group": "door_nose",
+      "hinge": [15.75, -228.613],
+      "swing": 108.43
     }
   ]
 }

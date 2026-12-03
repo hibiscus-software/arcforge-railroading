@@ -917,49 +917,91 @@ final class StockGameTests {
         Fluid diesel = BuiltInRegistries.FLUID.getValue(Identifier.parse("arcforge:diesel"));
         helper.assertTrue(definition.holds(diesel) && near(Train.pull(engine, Vehicle.NOTCHES, 0), 823000), Component.literal("it burns diesel, and pulls 823 kN from a stand"));
         StockDefinition.Cab cab = definition.cab().get();
-        helper.assertTrue(definition.doors().size() == 1 && cab.chair().isPresent() && cab.levers().size() == 3 && cab.exit().isPresent(),
-                Component.literal("a door, a chair and three handles, got " + definition.doors() + " and " + cab));
+        helper.assertTrue(definition.doors().size() == 2 && definition.doors().get(0).name().equals("rear_cab_door") && definition.doors().get(1).name().equals("nose_door")
+                && cab.chair().isPresent() && cab.levers().size() == 3 && cab.exit().isPresent(),
+                Component.literal("the cab's back door and the nose's, a chair and three handles, got " + definition.doors() + " and " + cab));
 
         // Its model has them, each a piece on its own, and its six wheelsets; and glass in its windows and windshield.
         StockModel model = model(helper, definition);
         StockCollision.Box rear = model.doors().get(0).bounds(), chair = model.chair().bounds();
         helper.assertTrue(rear != null && near(rear.minX(), 20 * px) && near(rear.maxX(), 32 * px) && near(rear.minY(), 60 * px) && near(rear.maxY(), 91.5 * px)
                 && near(rear.minZ(), -149.5 * px) && near(rear.maxZ(), -148.5 * px), Component.literal("the rear door, got " + rear));
-        helper.assertTrue(chair != null && near(chair.minY(), 60 * px) && chair.minX() < 24 * px && chair.maxX() > 24 * px && chair.minZ() < -187.5 * px
+        // (The nose's door is in the nose's right front face, which stands at a slant: from the passage's one side to
+        // its other, and from the walkway to the doorway's head.)
+        StockCollision.Box nose = model.doors().get(1).bounds();
+        helper.assertTrue(nose != null && near(nose.minX(), 6 * px) && near(nose.maxX(), 16 * px) && near(nose.minY(), 38.5 * px) && near(nose.maxY(), 76 * px)
+                && near(nose.minZ(), -233 * px) && nose.maxZ() < -228 * px, Component.literal("the nose's door, got " + nose));
+        helper.assertTrue(chair != null && near(chair.minY(), 60 * px) && chair.minX() < 20 * px && chair.maxX() > 20 * px && chair.minZ() < -187.5 * px
                 && chair.maxZ() > -187.5 * px, Component.literal("the chair stands on the floor about its post, got " + chair));
-        helper.assertTrue(model.levers().size() == 3 && model.levers().stream().allMatch(lever -> lever.bounds() != null && lever.bounds().minX() > 8 * px
-                && lever.bounds().maxX() < 20 * px && lever.bounds().maxZ() < -194 * px), Component.literal("the three handles are on the stand's front half"));
+        helper.assertTrue(model.levers().size() == 3 && model.levers().stream().allMatch(lever -> lever.bounds() != null && lever.bounds().minX() > -2 * px
+                && lever.bounds().maxX() < 13 * px && lever.bounds().maxZ() < -194 * px), Component.literal("the three handles are on the stand's front half"));
         helper.assertTrue(model.front().axles().size() == 3 && model.rear().axles().size() == 3 && model.front().axles().stream().allMatch(axle -> axle.bounds() != null),
                 Component.literal("three wheelsets to a truck"));
         helper.assertTrue(model.body().open().quads() > 0 && model.doors().get(0).open().quads() > 0, Component.literal("the windows have their glass, the door's too"));
+        helper.assertTrue(!model.doors().get(1).boxes().isEmpty() && model.doors().get(1).boxes().stream().allMatch(box -> box.maxZ() - box.minZ() < 2.5 * px),
+                Component.literal("the nose's door is in the way where it stands and no further back, got " + model.doors().get(1).boxes()));
 
-        // Walking on it. From the ground beside the rear right steps: up the four treads; then forward along the right
-        // walkway, up onto the raised walk beside the equipment hood, to the cab's back door. Shut, it stops them at its
-        // face; open, they walk in onto the cab's floor, 60 px above the rails.
+        // Walking on it. From the ground beside any of its four step wells: up the four treads and on, onto the
+        // platform at that end, before the nose or behind the dynamic brake hood.
         List<StockCollision.Box> open = new ArrayList<>(model.body().boxes());
         open.addAll(model.chair().boxes());
         List<StockCollision.Box> shut = new ArrayList<>(open);
         model.doors().forEach(door -> shut.addAll(door.boxes()));
-        Vec3d steps = walk(shut, new Vec3d(44 * px, -5 * px, 235 * px), new Vec3d(-0.1, -0.08, 0), 40, halfWidth, height);
-        helper.assertTrue(near(steps.y(), 30.5 * px) && steps.x() < 26 * px, Component.literal("up the end steps to the top tread, at " + steps));
-        Vec3d atDoor = walk(shut, new Vec3d(26 * px, steps.y(), 235 * px), new Vec3d(0, -0.08, -0.25), 110, halfWidth, height);
+        for (int end : new int[] {-1, 1}) {
+            for (int side : new int[] {-1, 1}) {
+                Vec3d platform = walk(shut, new Vec3d(side * 44 * px, -5 * px, end * 237 * px), new Vec3d(-side * 0.1, -0.08, 0), 30, halfWidth, height);
+                helper.assertTrue(near(platform.y(), 38.5 * px) && Math.abs(platform.x()) < 14 * px,
+                        Component.literal("up the end steps and on from the top tread onto the platform, at " + platform + " (end " + end + ", side " + side + ")"));
+            }
+            // Across the platform, from one side's steps to the other's: before the nose, between the headlight on
+            // its point and the end rail; and behind the hood.
+            Vec3d across = walk(shut, new Vec3d(-14 * px, 38.5 * px, end * 240 * px), new Vec3d(0.1, -0.08, 0), 15, halfWidth, height);
+            helper.assertTrue(near(across.y(), 38.5 * px) && across.x() > 9 * px, Component.literal("across the platform at end " + end + ", at " + across));
+            // And the rail across its end keeps them on it.
+            Vec3d off = walk(shut, new Vec3d(0, 38.5 * px, end * 240 * px), new Vec3d(0, -0.08, end * 0.1), 15, halfWidth, height);
+            helper.assertTrue(near(off.y(), 38.5 * px) && Math.abs(off.z()) < 246 * px - halfWidth + 1e-6, Component.literal("the end rail at end " + end + ", at " + off));
+        }
+        // From the rear right steps' top tread forward along the right walkway, up onto the raised walk beside the
+        // equipment hood, to the cab's back door. Shut, it stops them at its face; open, they walk in onto the cab's
+        // floor, 60 px above the rails.
+        Vec3d atDoor = walk(shut, new Vec3d(26 * px, 30.5 * px, 235 * px), new Vec3d(0, -0.08, -0.25), 110, halfWidth, height);
         helper.assertTrue(near(atDoor.y(), 53.5 * px) && near(atDoor.z(), -148.5 * px + halfWidth), Component.literal("along the walkway to the shut door, at " + atDoor));
-        Vec3d inCab = walk(open, new Vec3d(26 * px, steps.y(), 235 * px), new Vec3d(0, -0.08, -0.25), 100, halfWidth, height);
+        Vec3d inCab = walk(open, new Vec3d(26 * px, 30.5 * px, 235 * px), new Vec3d(0, -0.08, -0.25), 100, halfWidth, height);
         helper.assertTrue(near(inCab.y(), 60 * px) && inCab.z() < -152 * px, Component.literal("open, they walk into the cab, at " + inCab));
-        // Across the platform before the nose, between the headlight on its point and the end rail.
-        Vec3d before = walk(shut, new Vec3d(-22 * px, 38.5 * px, -241 * px), new Vec3d(0.1, -0.08, 0), 27, halfWidth, height);
-        helper.assertTrue(near(before.y(), 38.5 * px) && before.x() > 15 * px, Component.literal("across the platform before the nose, at " + before));
+        // Along the left walkway and up its three steps onto the raised walk there.
+        Vec3d raised = walk(shut, new Vec3d(-26 * px, 38.5 * px, -30 * px), new Vec3d(0, -0.08, -0.1), 40, halfWidth, height);
+        helper.assertTrue(near(raised.y(), 60 * px) && raised.z() < -80 * px, Component.literal("up the left walkway's steps, at " + raised));
+        // The nose's door, from the platform before it. Shut, it stops them at its face; open, they walk in through
+        // the nose, up its two steps and the one out of the stairwell onto the cab's floor, and on between the
+        // control stand and the chair. And back the same way, down and out onto the platform.
+        Vec3d atNose = walk(shut, new Vec3d(11 * px, 38.5 * px, -240 * px), new Vec3d(0, -0.08, 0.1), 30, halfWidth, height);
+        helper.assertTrue(near(atNose.y(), 38.5 * px) && atNose.z() < -235 * px && atNose.z() > -238 * px, Component.literal("the nose's door shut, at " + atNose));
+        Vec3d inNose = walk(open, new Vec3d(11 * px, 38.5 * px, -240 * px), new Vec3d(0, -0.08, 0.1), 16, halfWidth, height);
+        helper.assertTrue(near(inNose.y(), 43.5 * px) && inNose.z() > -218 * px, Component.literal("open, in through the nose and up its first step, at " + inNose));
+        Vec3d throughNose = walk(open, new Vec3d(11 * px, 38.5 * px, -240 * px), new Vec3d(0, -0.08, 0.1), 40, halfWidth, height);
+        helper.assertTrue(near(throughNose.y(), 60 * px) && throughNose.z() > -185 * px, Component.literal("and up through the stairwell into the cab, at " + throughNose));
+        Vec3d outNose = walk(open, new Vec3d(11 * px, 60 * px, -190 * px), new Vec3d(0, -0.08, -0.1), 40, halfWidth, height);
+        helper.assertTrue(near(outNose.y(), 38.5 * px) && outNose.z() < -238 * px, Component.literal("and back down through the nose onto the platform, at " + outNose));
+        // Getting up from the chair they stand on the cab's floor, where the cab says; and walking at the front wall
+        // from there they stay in the cab: the nose's back and the windshield over it stop them.
+        Vec3d exit = cab.exit().get().scale(px);
+        Vec3d stood = walk(shut, exit, new Vec3d(0, -0.08, 0), 5, halfWidth, height);
+        helper.assertTrue(near(stood.y(), 60 * px) && near(stood.x(), exit.x()) && near(stood.z(), exit.z()), Component.literal("stood up on the cab's floor, at " + stood));
+        for (double across : new double[] {-24, -14, 24}) {
+            Vec3d kept = walk(shut, new Vec3d(across * px, 60 * px, -176 * px), new Vec3d(0, -0.08, -0.1), 40, halfWidth, height);
+            helper.assertTrue(near(kept.y(), 60 * px) && kept.z() > -206.5 * px + halfWidth - 1e-6, Component.literal("kept in the cab by its front, at " + kept));
+        }
         // Inside: the ceiling 31.5 px over the floor, and the control stand in the way.
         StockCollision.Move up = StockCollision.move(shut, new Vec3d(-10 * px, 60 * px, -170 * px), halfWidth, height, new Vec3d(0, 2, 0), false);
         helper.assertTrue(up.blockedUp() && near(up.moved().y(), 31.5 * px - height), Component.literal("the ceiling is 31.5 px over the floor, got " + up));
-        StockCollision.Move stand = StockCollision.move(shut, new Vec3d(-8 * px, 60 * px, -195 * px), halfWidth, height, new Vec3d(1, -0.08, 0), true);
+        StockCollision.Move stand = StockCollision.move(shut, new Vec3d(-17 * px, 60 * px, -195 * px), halfWidth, height, new Vec3d(1, -0.08, 0), true);
         helper.assertTrue(stand.blockedX() && near(stand.moved().x(), 8 * px - halfWidth) && near(stand.moved().y(), 0), Component.literal("the control stand is in the way, got " + stand));
         // The throttle is looked at from the chair with nothing in the way, and not through the side wall's window.
         List<StockCollision.Box> walls = new ArrayList<>(model.body().boxes());
         model.doors().forEach(door -> walls.addAll(door.boxes()));
         StockCollision.Box throttle = model.levers().get(cab.levers().indexOf(cab.lever(StockDefinition.Control.THROTTLE).orElseThrow())).bounds();
         Vec3d grip = new Vec3d(throttle.maxX() - px, (throttle.minY() + throttle.maxY()) / 2, (throttle.minZ() + throttle.maxZ()) / 2);
-        Vec3d seated = new Vec3d(24 * px, 89.5 * px, -187.5 * px), outside = new Vec3d(45 * px, 86 * px, -186 * px);
+        Vec3d seated = new Vec3d(20 * px, 89.5 * px, -187.5 * px), outside = new Vec3d(45 * px, 86 * px, -186 * px);
         helper.assertTrue(StockCollision.meets(walls, seated, grip.subtract(seated).normalize(), null) > grip.distanceTo(seated) - px,
                 Component.literal("nothing between the chair and the throttle"));
         helper.assertTrue(StockCollision.meets(walls, outside, grip.subtract(outside).normalize(), null) < grip.distanceTo(outside) - 4 * px,
