@@ -5,6 +5,8 @@
 
 package net.zagdrath.arcforge.railroading.stock.client;
 
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.sounds.SoundSource;
@@ -55,7 +57,18 @@ public class EngineSound extends AbstractTickableSoundInstance {
         return locomotive;
     }
 
+    // Where it's heard from: the locomotive. But to its driver it's all about them, in the cab: it's heard from where
+    // they're listening from, which seen from outside is the camera, however far that's drawn back (StockCamera), and
+    // so it's as loud to them from there as from the seat.
     private void follow() {
+        Minecraft minecraft = Minecraft.getInstance();
+        Camera camera = minecraft.gameRenderer.mainCamera();
+        if (minecraft.player != null && minecraft.player.getVehicle() == locomotive && camera.isInitialized()) {
+            x = camera.position().x;
+            y = camera.position().y;
+            z = camera.position().z;
+            return;
+        }
         x = locomotive.getX();
         y = locomotive.getY() + 2;
         z = locomotive.getZ();

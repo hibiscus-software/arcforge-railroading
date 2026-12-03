@@ -149,7 +149,7 @@ get out with the throttle open and the locomotive carries on without you.
 
 Seen from outside (F5) while you drive, the view is of the locomotive, not of you: it turns about the locomotive's
 middle as you look round, and the **scroll wheel** brings it in and takes it out, from 6 blocks off to 64. It starts 16
-off, and stays where you leave it.
+off, and stays where you leave it. The engine is as loud to its driver from out there as from the seat.
 
 The same three controls have handles on the **control stand**, which stands right of the cab's middle with its face to
 the engineer. They're on its front half, whose face is turned a little towards the chair: the **Brake** at the top,

@@ -38,15 +38,17 @@ public class ExhaustParticle extends SingleQuadParticle {
     // How hard its heat lifts it when it's new, in blocks a tick each tick.
     private final double lift;
 
-    // born: how far through a tick it's put in, 0 to 1. It's at its place at that moment and moving: so it's drawn, for
-    // what's left of the tick, between where it would have been at the tick's start and where it will be at its end,
-    // and doesn't stand still while what let it out moves on.
+    // born: how far through a tick it's put in, 0 to 1. The game doesn't draw a new particle until its next tick, so
+    // what's put where it is now is first seen a tick's travel behind what let it out: at a locomotive's speed, a block
+    // behind the stack. So it's put where it will be at that tick, having gone on with its own speed for the rest of
+    // this one, and it's drawn through the tick after as moving on from there.
     private ExhaustParticle(ClientLevel level, Vec3 at, Vec3 speed, float born, float red, float green, float blue, float thickness, TextureAtlasSprite sprite) {
         super(level, at.x, at.y, at.z, sprite);
-        setPos(at.x + speed.x * (1 - born), at.y + speed.y * (1 - born), at.z + speed.z * (1 - born));
-        xo = at.x - speed.x * born;
-        yo = at.y - speed.y * born;
-        zo = at.z - speed.z * born;
+        Vec3 first = at.add(speed.scale(1 - born));
+        setPos(first.x + speed.x, first.y + speed.y, first.z + speed.z);
+        xo = first.x;
+        yo = first.y;
+        zo = first.z;
         xd = speed.x;
         yd = speed.y;
         zd = speed.z;
