@@ -834,11 +834,14 @@ final class StockGameTests {
         open.addAll(model.chair().boxes());
         List<StockCollision.Box> shut = new ArrayList<>(open);
         model.doors().forEach(door -> shut.addAll(door.boxes()));
-        Vec3d platform = walk(shut, new Vec3d(-42 * px, -5 * px, -170 * px), new Vec3d(0.1, -0.08, 0), 60, halfWidth, height);
-        helper.assertTrue(near(platform.y(), 34.5 * px) && platform.x() > -23 * px, Component.literal("up the end steps to the platform, at " + platform));
-        // The short hood's point is in the way across the platform; round its corner is the left walkway.
-        Vec3d round = walk(shut, new Vec3d(platform.x() - 0.5 * px, platform.y(), platform.z()), new Vec3d(0, -0.08, 0.125), 5, halfWidth, height);
-        helper.assertTrue(near(round.y(), 34.5 * px) && near(round.z(), -160 * px), Component.literal("and round the short hood onto the walkway, at " + round));
+        Vec3d platform = walk(shut, new Vec3d(-42 * px, -5 * px, -172 * px), new Vec3d(0.1, -0.08, 0), 33, halfWidth, height);
+        helper.assertTrue(near(platform.y(), 34.5 * px) && platform.x() > 0, Component.literal("up the end steps and across the platform before the short hood, at " + platform));
+        // Round the short hood's corner from the platform is the left walkway; and behind the long hood's end the rear
+        // platform is walked across too.
+        Vec3d round = walk(shut, new Vec3d(-22.5 * px, 34.5 * px, -172 * px), new Vec3d(0, -0.08, 0.125), 6, halfWidth, height);
+        helper.assertTrue(near(round.y(), 34.5 * px) && near(round.z(), -160 * px), Component.literal("round the short hood onto the walkway, at " + round));
+        Vec3d behindHood = walk(shut, new Vec3d(-22.5 * px, 34.5 * px, 172 * px), new Vec3d(0.1, -0.08, 0), 28, halfWidth, height);
+        helper.assertTrue(near(behindHood.y(), 34.5 * px) && behindHood.x() > 15 * px, Component.literal("across the platform behind the long hood, at " + behindHood));
         // Along the left walkway beside the short hood: up the step and onto the battery box, to the front door. Shut,
         // it stops them at its face; open, they walk in onto the cab's floor.
         Vec3d walkway = new Vec3d(-25.5 * px, 34.5 * px, -160 * px);

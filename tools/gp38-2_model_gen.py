@@ -96,7 +96,8 @@ MATS = {
 GLASS = (0x16212B, 0x1D2B36, 0x6F93A6)
 # The railroad's name and its emblem, painted by hand on the sheet this generator first made and kept from it: each
 # patch's place in tools/gp38-2_lettering.png (left, top, width, height; its clear texels are left as the generator
-# paints them), the face of its part it's on, and two opposite corners of where it goes on the model.
+# paints them, which is all the ground round the letters and the emblem), the face of its part it's on, and two
+# opposite corners of where it goes on the model.
 ART_SHEET = np.array(Image.open(Path(__file__).with_name("gp38-2_lettering.png")).convert("RGBA"))
 ART = {
     "hood_east_0": dict(at=(1, 1, 90, 19), face="east", corners=((19.0, 63.5, 105.0), (19.0, 44.5, 15.0))),
@@ -476,7 +477,8 @@ def cylinder(name, group, mat, axis, start, length, radius, sides=8, caps=("plai
 # ---------------------------------------------------------------------------------------------------------------------
 # The locomotive: an EMD GP38-2. Sizes in px. Laid out from a reference model (a GP38-2 as an .obj in metres: 20.906
 # px per metre), with a second model (a .glb) to check it against, and set to the builder's figures where they are
-# published: 59 ft 2 in over the couplers' pulling faces, 34 ft between bolster centres, 9 ft truck wheelbase, 40 in
+# published (but for its length: each end platform is 2 px longer than the real one's, 59 ft 10 in over the couplers'
+# pulling faces for EMD's 59 ft 2 in, so that a player can walk across it past the hood's end): 34 ft between bolster centres, 9 ft truck wheelbase, 40 in
 # wheels, 10 ft over the cab's sheeting, 15 ft 4 in to the top of the fans.
 # The front is the short hood, at -z. From the front: the pilot and end platform; the short hood, peaked in plan, a
 # battery box each side of it on the walkway; the cab, its roof flat on top and slanted down to the eaves, the
@@ -507,11 +509,12 @@ HOOD_W = 19                     # half the hoods' width
 DECK = 34.5                     # the walkway, 1.65 m above the rail
 SLAB = 31.5                     # the walkway slab's underside (its edge is the sill)
 SILL = 25.5                     # the centre sill's underside
-END = {-1: 175.5, 1: 175.5}     # the pilot plates' faces, where the couplers' shanks come out: 59 ft 2 in over the pulling faces
+END = {-1: 177.5, 1: 177.5}     # the pilot plates' faces, where the couplers' shanks come out: 2 px further out each than the real one's, for room on the end platforms
 CUT = 160                       # out from the middle, where the sill's corner starts to slant in
-WELL = 165                      # and where the slant ends, at the end platform's edge: the step wells are 9.5 px from there to the pilot plate, room for a player to climb them
+WELL = 167                      # and where the slant ends, at the end platform's edge: the step wells are 9.5 px from there to the pilot plate, room for a player to climb them
 CUT_X = 21                      # half the end platform's width
-NOSE = (-161, -127)             # the short hood's sides, front corner to cab; its peak is 9 px further out
+PEAK = 6                        # how far each hood's end comes to a peak, out past its corners: 9.5 px short of the front end rail and 10.5 of the rear, room to walk across
+NOSE = (-161, -127)             # the short hood's sides, front corner to cab; its peak is PEAK further out
 NOSE_TOP = 70.5
 CAB = (-127, -85)
 CAB_FLOOR = 49.5
@@ -519,7 +522,7 @@ CAB_EAVE = 82.5
 ROOF = 94                       # the hoods' and the cab's roof, 14 ft 9 in
 ROUND = 3.5                     # the long hood's top edges are rounded to this radius, in three flats
 ROOF_W = 18.5                   # half the flat of the cab's roof
-HOOD = (-85, 160)               # the long hood, cab to its end's corners; its peak is 9 px further out
+HOOD = (-85, 160)               # the long hood, cab to its end's corners; its peak is PEAK further out
 LINE = 65.5                     # the orange comes up to here all round (the foot of the cab's side windows): black above
 TANK = (-15, 40)                # the fuel tank, 1,700 gal: behind the middle
 DUCT = 41                       # the top of the duct along the left walkway
@@ -694,6 +697,10 @@ def peaked(name, group, mat, foot, flat, y0, top, radius, **kw):
     for under, over in zip(rings, rings[1:]):
         polys += [[under[i], under[(i + 1) % k], over[(i + 1) % k], over[i]] for i in range(k)]
     solid(name, group, mat, polys + [rings[-1], low], **kw)
+    # The rounding and the top are one surface: no plate's edge is drawn along the flats that make the curve.
+    for face in ELEMENTS[-1]["faces"]:
+        if face.tag == "up" or face.tag.startswith("side") and int(face.tag[4:]) >= k:
+            face.region.spec["edges"] = False
 
 
 # A class light on a slanted face of a peaked end: a small housing standing off the face between x0 and x1 (the
@@ -719,7 +726,7 @@ def build():
     # sheet is hollow-faced, in three folds from the toe (the prow 10.8 px ahead of the plate) up to a waist under the
     # coupler, each fold steeper than the one below; the lower outer corners are cut off, with a short ledge above the
     # cut. Over the waist an upper sheet each side of the coupler, leaning forward, its top edge rising from 16 px
-    # beside the coupler to 19.4 at the outer end. Each side an opening through it for the hoses, across the waist.
+    # beside the coupler to 19.4 at the outer end.
     box("deck", frame, "steel", -HALF, HALF, SLAB, DECK, -CUT, CUT, mats={"east": "orange", "west": "orange"})
     box("centre_sill", frame, "steel", -17.5, 17.5, SILL, SLAB, -w1, w1)
     for end, e in ((-1, "front"), (1, "rear")):
@@ -762,16 +769,12 @@ def build():
             add([low(side * 28, 4.8), low(side * 30.1, 4.8), low(side * 30.1, 4.8, True), low(side * 28, 4.8, True)], 0, -1, 0)
         add([low(-24.3, 2), low(0, 2), low(24.3, 2), low(24.3, 2, True), low(-24.3, 2, True)], 0, -1, 0)
         add([low(-31.4, 12.5), low(0, 12.5), low(31.4, 12.5), low(31.4, 12.5, True), low(-31.4, 12.5, True)], 0, 1, 0)
-        # The hose openings, painted: x 12.1 to 20.4, from 10.6 on the top fold to 15.7 on the upper sheet (given there
-        # as running on down past the waist, so the texels the waist cuts through are in it).
-        solid(f"plow_{e}", frame, "steel", polys, hints=hints,
-              decals=[(faces[12.5, side], "hole", low(side * 12.1, 10.6), low(side * 20.4, 12.5)) for side in (-1, 1)])
+        solid(f"plow_{e}", frame, "steel", polys, hints=hints)
         for side in (-1, 1):
             s = "l" if side < 0 else "r"
             front = [high(side * 6.9, 12.5), high(side * 31.4, 12.5), high(side * 31.4, 19.4), high(side * 6.9, 16.0)]
             rear = [V(q[0], q[1], end * E) for q in front]
-            solid(f"plow_upper_{e}_{s}", frame, "steel", [front, rear] + [[front[k], front[(k + 1) % 4], rear[(k + 1) % 4], rear[k]] for k in range(4)],
-                  decals=[("side0", "hole", high(side * 12.1, 15.7), high(side * 20.4, 11.5))])
+            solid(f"plow_upper_{e}_{s}", frame, "steel", [front, rear] + [[front[k], front[(k + 1) % 4], rear[(k + 1) % 4], rear[k]] for k in range(4)])
         # The striker casting the coupler's shank comes out of, and the carrier under it.
         box(f"striker_{e}", frame, "steel", -5.5, 5.5, 13.5, 23.5, *z(E, E + 2.5), decals=[(face, "dot", (-3, 16, 0), (3, 20.6, 0))])
         box(f"coupler_carrier_{e}", frame, "steel", -4, 4, 12.5, 13.5, *z(E, E + 4))
@@ -814,29 +817,33 @@ def build():
         walls += [(wall, "latch", (0, y, z1 - 3), (0, y + 2, z1 - 2)) for z0, z1 in tall for y in (77.5, 38.5)]
         walls += [(wall, "latch", (0, y, z1 - 3), (0, y + 2, z1 - 2)) for z0, z1 in short for y in (69.5, 38.5)]
         walls += [(wall, "mesh", (0, 74.5, 97), (0, 89.5, 158)), (wall, "num:white:" + ROAD_NUMBER, (0, 82.5, 54), (0, 89.5, 71))]
-        walls += [(wall, "white", (0, 52.5, 15), (0, 63.5, 105)), (wall, "white", (0, 44.5, 49), (0, 49.5, 72))]       # where the name's two lines go
-        walls += [lettering(f"hood_{wall}_0")]
+        walls += [lettering(f"hood_{wall}_0")]       # the name, in two lines across the doors
     arc = [(HOOD_W - ROUND + ROUND * math.cos(math.radians(a)), ROOF - ROUND + ROUND * math.sin(math.radians(a))) for a in (0, 30, 60, 90)]
     prism("hood", hood, "black", [(-HOOD_W, DECK), (HOOD_W, DECK)] + arc + [(-a, b) for a, b in reversed(arc)], *HOOD, decals=walls)
     for face in ELEMENTS[-1]["faces"]:
         face.region.spec["whole"] = face.tag in ("east", "west")       # the sides are not cut into plates: the doors do that
+        if face.tag == "up" or face.tag.startswith("side"):             # and the roof and its rounded edges are one curve: no plate's edge along its flats
+            face.region.spec["edges"] = False
     # Its end, peaked in plan and rounded over the top like the hood: the twin headlight in a pod on the peak, a number board on each slanted face under
     # it, and a class light on each at the line between the orange and the black.
-    zr = lambda a: HOOD[1] + (HOOD_W - abs(a)) * 9 / 16
+    zr = lambda a: HOOD[1] + (HOOD_W - abs(a)) * PEAK / 16
     ends = [("south", "coat:orange", (-3, DECK, 0), (3, LINE, 0))]
     for side in (-1, 1):
-        tag = "side0" if side < 0 else "side2"
+        tag = "side1" if side < 0 else "side3"
         ends += [(tag, "coat:orange", (side * HOOD_W, DECK, zr(HOOD_W)), (side * 3, LINE, zr(3)))]
         ends += [(tag, "board_num:" + ROAD_NUMBER, (side * 16.5, 79.5, zr(16.5)), (side * 5.5, 72.5, zr(5.5)))]
-    peaked("hood_end", hood, "black", [(-HOOD_W, HOOD[1]), (-3, HOOD[1] + 9), (3, HOOD[1] + 9), (HOOD_W, HOOD[1])], [False, False, False, True], DECK, ROOF, ROUND,
-           decals=ends)
-    box("headlight_rear", hood, "steel", -5, 5, 80.5, 85.5, HOOD[1] + 7.5, HOOD[1] + 10.5, decals=[("south", "lens", (-5, 80.5, 0), (5, 85.5, 0))])
-    LIGHTS.append(dict(name="headlight_rear", at=[0, 83, HOOD[1] + 10.5], facing="+z", size=[8, 4]))
+    # (It starts a hair inside the hood, with that much of the hood's own sides: so its rounding turns the corner from
+    # the hood's rounded edge into each slanted face's on a mitre, and the two curves meet.)
+    lap = 0.05
+    peaked("hood_end", hood, "black", [(-HOOD_W, HOOD[1] - lap), (-HOOD_W, HOOD[1]), (-3, HOOD[1] + PEAK), (3, HOOD[1] + PEAK), (HOOD_W, HOOD[1]), (HOOD_W, HOOD[1] - lap)],
+           [False] * 5 + [True], DECK, ROOF, ROUND, decals=ends)
+    box("headlight_rear", hood, "steel", -5, 5, 80.5, 85.5, HOOD[1] + PEAK - 1.5, HOOD[1] + PEAK + 1.5, decals=[("south", "lens", (-5, 80.5, 0), (5, 85.5, 0))])
+    LIGHTS.append(dict(name="headlight_rear", at=[0, 83, HOOD[1] + PEAK + 1.5], facing="+z", size=[8, 4]))
     for side in (-1, 1):
-        class_light(f"class_light_rear_{'l' if side < 0 else 'r'}", hood, "black", side * 13.6, side * 17.6, zr, V(side * 9, 16) / math.hypot(9, 16), 63.25, 67.75)
+        class_light(f"class_light_rear_{'l' if side < 0 else 'r'}", hood, "black", side * 13.6, side * 17.6, zr, V(side * PEAK, 16) / math.hypot(PEAK, 16), 63.25, 67.75)
     # The ladder up the left slanted face: six rungs, each a bar standing off the face on a leg at either end, in the
     # paint of the face behind it. One just under the number board and one just over it.
-    off, along = V(-9, 16) / math.hypot(9, 16), V(16, 9) / math.hypot(9, 16)
+    off, along = V(-PEAK, 16) / math.hypot(PEAK, 16), V(16, PEAK) / math.hypot(PEAK, 16)
     a, b = V(-15, zr(15)), V(-8, zr(8))
     plan = lambda p, q, d0, d1: [tuple(p + off * d0), tuple(q + off * d0), tuple(q + off * d1), tuple(p + off * d1)]
     for i, y in enumerate((41.5, 50, 58.5, 70, 81, 88.5)):
@@ -881,7 +888,8 @@ def build():
     # the eaves to a flat top; inside, the ceiling is flat across at the eaves. Front: two windshields over the short
     # hood, a tall window each side of them, the left one in the front door, which is the wall from the short hood to
     # the cab's corner: out of it is the top of the battery box, and the step down from that. Sides: a pair of tall
-    # sliding windows, their foot on the line between the orange and the black, and the emblem under them. Back: beside
+    # sliding windows under a sunshade, their foot on the line between the orange and the black, and the emblem under
+    # them. Back: beside
     # the long hood the door on the right, at the head of its steps, and a window on the left. Every window's corners
     # are rounded. Outside, orange up to the line and black above it; inside, the walls and ceiling a light grey green,
     # the floor dark.
@@ -905,12 +913,12 @@ def build():
         return [V(x, y0, z0), V(x, y0, z1), V(x, y1, z1), V(x, y1, z0)]
 
     # The side walls stand between the end walls, whose own ends carry the sides' paint on round the corners. Under
-    # the windows the blank plate for the emblem, and the emblem as it was painted over it.
+    # the windows, the emblem.
     side_skins = {}
     for side, facing in ((-1, "west"), (1, "east")):
         x = side * CAB_W
         paint_out = [("coat:orange", (x, y0, c0), (x, LINE, c1))] + [("window",) + lengthways(h, x) for h in side_windows]
-        paint_out += [("tilt:4:3", (x, 62.5, -114), (x, 49.5, -99)), lettering(f"cab_{facing}_0")[1:]]
+        paint_out += [lettering(f"cab_{facing}_0")[1:]]
         side_skins[x] = Skin(side_corners(x, c0, c1), (side, 0, 0), "black", decals=paint_out)
         inside = Skin(side_corners(x - side, c0 + 1, c1 - 1), (-side, 0, 0), "lining")
         shell_wall("x", x, -side, side_skins[x], inside, [dict(name=f"cab_wall_{facing}", group=cab, rect=(c0 + 1, c1 - 1, y0, y1), holes=glazed(side_windows))])
@@ -933,6 +941,12 @@ def build():
     DOORS.update(front_cab_door=dict(group="door_front", hinge=[front_door[0] + 1, c0 + 1], swing=-90),
                  rear_cab_door=dict(group="door_rear", hinge=[rear_door[1] - 1, c1 - 1], swing=-90))
     prism("cab_roof", cab, "black", [(-CAB_W, y1), (CAB_W, y1), (ROOF_W, ROOF), (-ROOF_W, ROOF)], c0, c1, mats={"down": "lining"})
+    # The sunshade over each side's windows: a sheet sloping out and down from the eave, narrower at its outer edge so
+    # both its ends slant.
+    for side, s in ((-1, "l"), (1, "r")):
+        shade = [V(side * CAB_W, y1, -119), V(side * CAB_W, y1, -93), V(side * (CAB_W + 7), y1 - 2.2, -96), V(side * (CAB_W + 7), y1 - 2.2, -116)]
+        under = [q - V(0, 0.8, 0) for q in shade]
+        solid(f"sunshade_{s}", cab, "black", [shade, under] + [[shade[n], shade[(n + 1) % 4], under[(n + 1) % 4], under[n]] for n in range(4)])
 
     # The engineer's chair, on the floor by the right side windows and facing the front: a plate on the floor, a post,
     # the seat on it with a low back and a headrest, and an arm each side, fixed to the back's side and carried on a
@@ -1047,17 +1061,20 @@ def build():
     # The short hood: its sides, the two slanted faces and the narrow peak between them, its top edges rounded all
     # round; orange up to the line, black over it. High on each slanted face, under the black, a class light; under
     # those, across the front, the two blank boxes for the name.
-    nz = lambda a: NOSE[0] - (HOOD_W - abs(a)) * 9 / 16
-    front = [("north", "coat:orange", (-3, DECK, 0), (3, LINE, 0)), ("north", "white", (-3, 55.5, 0), (3, 60.5, 0)), ("north", "white", (-3, 47.5, 0), (3, 50.5, 0))]
+    nz = lambda a: NOSE[0] - (HOOD_W - abs(a)) * PEAK / 16
+    front = [("north", "coat:orange", (-3, DECK, 0), (3, LINE, 0))]
     for side in (-1, 1):
         wall, tag = ("west", "side1") if side < 0 else ("east", "side3")
-        front += [(wall, "coat:orange", (0, DECK, NOSE[0]), (0, LINE, NOSE[1])), (tag, "coat:orange", (side * HOOD_W, DECK, NOSE[0]), (side * 3, LINE, NOSE[0] - 9))]
-        front += [(tag, "white", (side * 16.5, 55.5, nz(16.5)), (side * 3, 60.5, nz(3))), (tag, "white", (side * 6.5, 47.5, nz(6.5)), (side * 3, 50.5, nz(3)))]
-    front += [lettering(key) for key in ("short_hood_side1_0", "short_hood_north_0", "short_hood_side3_0")]
-    peaked("short_hood", nose, "black", [(-HOOD_W, NOSE[1]), (-HOOD_W, NOSE[0]), (-3, NOSE[0] - 9), (3, NOSE[0] - 9), (HOOD_W, NOSE[0]), (HOOD_W, NOSE[1])],
+        front += [(wall, "coat:orange", (0, DECK, NOSE[0]), (0, LINE, NOSE[1])), (tag, "coat:orange", (side * HOOD_W, DECK, NOSE[0]), (side * 3, LINE, NOSE[0] - PEAK))]
+        # Its part of the name, as wide as it was painted, from the edge it shares with the peak's face outwards.
+        key = "short_hood_%s_0" % tag
+        heights, reach = [corner[1] for corner in ART[key]["corners"]], V(side * 16, 0, PEAK) / math.hypot(16, PEAK) * ART[key]["at"][2]
+        front += [(tag, "art:" + key, (side * 3, heights[0], NOSE[0] - PEAK), (side * 3 + reach[0], heights[1], NOSE[0] - PEAK + reach[2]))]
+    front += [("north", "art:short_hood_north_0", (3, ART["short_hood_north_0"]["corners"][0][1], 0), (-3, ART["short_hood_north_0"]["corners"][1][1], 0))]
+    peaked("short_hood", nose, "black", [(-HOOD_W, NOSE[1]), (-HOOD_W, NOSE[0]), (-3, NOSE[0] - PEAK), (3, NOSE[0] - PEAK), (HOOD_W, NOSE[0]), (HOOD_W, NOSE[1])],
            [False] * 5 + [True], DECK, NOSE_TOP, 3, decals=front)
     for side in (-1, 1):
-        class_light(f"class_light_front_{'l' if side < 0 else 'r'}", nose, "orange", side * 11.5, side * 15.5, nz, V(side * 9, -16) / math.hypot(9, 16), 60.75, 65.25)
+        class_light(f"class_light_front_{'l' if side < 0 else 'r'}", nose, "orange", side * 11.5, side * 15.5, nz, V(side * PEAK, -16) / math.hypot(PEAK, 16), 60.75, 65.25)
     # A battery box each side of it on the walkway, a slot along its side to step in: the right one from the cab
     # forward; the left one set further back, its side running on 7 px along the cab's (a plate on the cab's wall),
     # and ahead of it a step up behind a plate on the sill: the way to the front door.

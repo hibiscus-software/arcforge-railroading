@@ -3,8 +3,8 @@
   "model": "arcforge_railroading:models/stock/gp38-2.obj",
   "texture": "arcforge_railroading:textures/entity/stock/gp38-2.png",
   "bounds": {
-    "min": [-33.5, -1, -190.3],
-    "max": [33.5, 98, 190.3]
+    "min": [-39, -1, -192.3],
+    "max": [39, 98, 192.3]
   },
   "body_width": 65,
   "wheel_radius": 10.625,
@@ -29,20 +29,20 @@
   "couplers": {
     "front": {
       "group": "coupler_front",
-      "pivot": [0, 18.3, -175.5],
-      "face": -188.5,
+      "pivot": [0, 18.3, -177.5],
+      "face": -190.5,
       "knuckle": {
         "groups": ["coupler_front.knuckle", "coupler_front.knuckle_nose"],
-        "pin": [2.8, -187]
+        "pin": [2.8, -189]
       }
     },
     "rear": {
       "group": "coupler_rear",
-      "pivot": [0, 18.3, 175.5],
-      "face": 188.5,
+      "pivot": [0, 18.3, 177.5],
+      "face": 190.5,
       "knuckle": {
         "groups": ["coupler_rear.knuckle", "coupler_rear.knuckle_nose"],
-        "pin": [-2.8, 187]
+        "pin": [-2.8, 189]
       }
     }
   },
