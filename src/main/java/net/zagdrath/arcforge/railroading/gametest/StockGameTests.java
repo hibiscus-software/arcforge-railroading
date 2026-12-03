@@ -1567,6 +1567,25 @@ final class StockGameTests {
         locomotive.setControls(0, -1, Vehicle.NOTCHES);
         run(helper, train, 200);
 
+        // A vehicle is drawn up behind the one ahead of it, never through it. Stood with its coupler as far past the
+        // car's as it should be short of it (where a reverse curve could leave it, and where the two couplers' pivots
+        // are just as far apart), the locomotive is drawn back to its place as soon as the train rolls.
+        double drawbar = carDefinition.coupler(false).reach() + locomotiveDefinition.coupler(true).reach();
+        TrackStretch under = TrackStretch.around(graph, locomotive.pose().axles().getFirst(), 40, 40);
+        StockPose through = under == null ? null : StockPose.at(under, locomotiveDefinition, 2 * drawbar);
+        helper.assertTrue(through != null, Component.literal("the locomotive can be stood two couplers' lengths on"));
+        locomotive.setPose(through);
+        helper.assertTrue(Math.abs(car.pivot(carDefinition, false).distanceTo(locomotive.pivot(locomotiveDefinition, true)) - drawbar) < 1e-6
+                && locomotive.face(locomotiveDefinition, true).x() > car.face(carDefinition, false).x() + 1, Component.literal("it stands through the car's end"));
+        locomotive.setControls(2, -1, 0);
+        for (int tick = 0; tick < 10; tick++) {
+            train.tick(level.registryAccess(), graph, trains);
+        }
+        gap = car.face(carDefinition, false).x() - locomotive.face(locomotiveDefinition, true).x();
+        helper.assertTrue(Math.abs(gap) < 2e-3, Component.literal("it's drawn back behind the car, coupler to coupler, " + gap + " apart"));
+        locomotive.setControls(0, -1, Vehicle.NOTCHES);
+        run(helper, train, 200);
+
         // Pushing, the car reaches the end of the track first, and the whole train stops there.
         locomotive.setControls(4, 1, 0);
         train.tick(level.registryAccess(), graph, trains);

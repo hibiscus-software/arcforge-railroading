@@ -62,6 +62,8 @@ public final class Train {
     // How closely a vehicle is drawn up to the one ahead of it, in blocks; how many steps that's given; and how far
     // along the track from where it was it may be moved to do it.
     private static final double DRAWN = 1e-7, DRAW_REACH = 2;
+    // How far a vehicle is moved to see which way its coupler goes, in blocks.
+    private static final double WAY = 1e-3;
     private static final int DRAW_STEPS = 12;
 
     private final UUID id;
@@ -378,7 +380,7 @@ public final class Train {
         return poses;
     }
 
-    // A vehicle drawn up behind the one ahead of it: stood where its coupler's pivot is drawbar from hook, the other
+    // A vehicle drawn up behind the one ahead of it: stood where its coupler's pivot is drawbar behind hook, the other
     // coupler's pivot, starting from where it stands at at. Being too far behind by some distance, it's moved up by as
     // much, which on anything but a tight curve is all it takes; a step that goes past is halved back. Where the
     // couplers can't reach at all (at the end of a curve too tight for the stock, whose ends swing wider than its
@@ -386,7 +388,7 @@ public final class Train {
     // out to meet. Null when the track ends before it's drawn up.
     private static @Nullable StockPose drawn(TrackStretch stretch, TrackStretch back, StockDefinition definition, boolean flipped, double at, StockPose pose,
             StockDefinition.Coupler own, Vec3d hook, double drawbar) {
-        double from = at, behind = pose.point(own.pivot()).distanceTo(hook) - drawbar;
+        double from = at, behind = behind(stretch, back, definition, flipped, at, pose, own, hook, drawbar);
         StockPose best = pose;
         double bestBehind = behind;
         // The last place it was too far behind, and the last it was too close: the right place is between them.
@@ -408,7 +410,7 @@ public final class Train {
                 // The track ends before it's drawn up: the train can't stand like this.
                 return null;
             }
-            double nextBehind = stood.point(own.pivot()).distanceTo(hook) - drawbar;
+            double nextBehind = behind(stretch, back, definition, flipped, next, stood, own, hook, drawbar);
             if (behind > 0 && nextBehind > behind && Double.isNaN(high)) {
                 // Moved up, and further off than before: it's past the nearest it can get.
                 break;
@@ -421,6 +423,22 @@ public final class Train {
             }
         }
         return best;
+    }
+
+    // How much too far behind the vehicle ahead a vehicle standing at at is: how far its coupler's pivot is from hook,
+    // less the two couplers' length. Less than nothing when it's too close, and all the more so when it has come past
+    // the place it's nearest the hook, where moving it on takes its coupler further from the hook and not nearer: there
+    // it's too close by the whole way back to the hook and the couplers' length again. (Told only by how far apart the
+    // two are, a vehicle as far past the hook as it should be short of it would count as drawn up, and stand through
+    // the one ahead: which is where one could be left by a reverse curve, where the couplers swing too wide of each
+    // other to meet and the vehicle is brought up beside the hook.)
+    private static double behind(TrackStretch stretch, TrackStretch back, StockDefinition definition, boolean flipped, double at, StockPose pose,
+            StockDefinition.Coupler own, Vec3d hook, double drawbar) {
+        Vec3d pivot = pose.point(own.pivot()), to = hook.subtract(pivot);
+        // The way its coupler goes as it's moved up: found by moving it a little. (Its own heading where the track ends.)
+        StockPose on = stand(stretch, back, definition, flipped, at + WAY);
+        Vec3d way = on != null ? on.point(own.pivot()).subtract(pivot) : pose.forward().scale(flipped ? -1 : 1);
+        return (to.dot(way) < 0 ? -to.length() : to.length()) - drawbar;
     }
 
     // A vehicle stood on the train's stretch with its own front axle at a place along it: on the stretch as it is, or

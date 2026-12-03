@@ -134,7 +134,8 @@ public final class Vehicle {
         return pose;
     }
 
-    void setPose(StockPose pose) {
+    // (Its train stands it; public for tests.)
+    public void setPose(StockPose pose) {
         this.pose = pose;
     }
 
