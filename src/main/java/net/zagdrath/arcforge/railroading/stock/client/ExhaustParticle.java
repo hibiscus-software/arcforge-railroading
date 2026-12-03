@@ -28,6 +28,8 @@ public class ExhaustParticle extends SingleQuadParticle {
     private static final double DRAG = 0.88, DRAG_UP = 0.93;
     // How hard the air stirs it, in blocks a tick each tick.
     private static final double STIR = 0.006;
+    // How much thicker it is just out of the stack than once it has spread, and how many ticks that takes to pass.
+    private static final float FRESH = 1.0F, FRESH_TICKS = 8;
 
     // The sprites it's drawn with, once the resource packs have loaded.
     private static @Nullable SpriteSet sprites;
@@ -35,18 +37,22 @@ public class ExhaustParticle extends SingleQuadParticle {
     private final float startSize, endSize, startAlpha, spin;
     // How hard its heat lifts it when it's new, in blocks a tick each tick.
     private final double lift;
-    // How much of its first tick it has: one let out part way through a tick goes only the rest of that tick's way.
-    private final double first;
 
-    private ExhaustParticle(ClientLevel level, Vec3 at, Vec3 speed, float first, float red, float green, float blue, float thickness, TextureAtlasSprite sprite) {
+    // born: how far through a tick it's put in, 0 to 1. It's at its place at that moment and moving: so it's drawn, for
+    // what's left of the tick, between where it would have been at the tick's start and where it will be at its end,
+    // and doesn't stand still while what let it out moves on.
+    private ExhaustParticle(ClientLevel level, Vec3 at, Vec3 speed, float born, float red, float green, float blue, float thickness, TextureAtlasSprite sprite) {
         super(level, at.x, at.y, at.z, sprite);
-        this.first = first;
+        setPos(at.x + speed.x * (1 - born), at.y + speed.y * (1 - born), at.z + speed.z * (1 - born));
+        xo = at.x - speed.x * born;
+        yo = at.y - speed.y * born;
+        zo = at.z - speed.z * born;
         xd = speed.x;
         yd = speed.y;
         zd = speed.z;
         setColor(red, green, blue);
         startAlpha = thickness;
-        alpha = thickness;
+        alpha = Math.min(1, thickness * (1 + FRESH));
         lifetime = 70 + random.nextInt(50);
         // (A quad's size is half its width.) Out of a stack 6 px across, to a cloud two or three blocks wide.
         startSize = 0.16F + random.nextFloat() * 0.06F;
@@ -63,12 +69,12 @@ public class ExhaustParticle extends SingleQuadParticle {
         sprites = set;
     }
 
-    // Puts a puff in the world: where, how fast it's going (in blocks a tick), how much of the tick it's put in is left
-    // (1 for one put in on the tick), its colour (each of red, green and blue from 0 to 1) and how thick (its opacity
-    // when new).
-    public static void spawn(ClientLevel level, Vec3 at, Vec3 speed, float first, float red, float green, float blue, float thickness) {
+    // Puts a puff in the world: where, how fast it's going (in blocks a tick), how far through the tick it's put in (0
+    // for one put in on the tick), its colour (each of red, green and blue from 0 to 1) and how thick (its opacity
+    // once it's out of the stack).
+    public static void spawn(ClientLevel level, Vec3 at, Vec3 speed, float born, float red, float green, float blue, float thickness) {
         if (sprites != null) {
-            Minecraft.getInstance().particleEngine.add(new ExhaustParticle(level, at, speed, first, red, green, blue, thickness, sprites.get(level.getRandom())));
+            Minecraft.getInstance().particleEngine.add(new ExhaustParticle(level, at, speed, born, red, green, blue, thickness, sprites.get(level.getRandom())));
         }
     }
 
@@ -78,7 +84,6 @@ public class ExhaustParticle extends SingleQuadParticle {
         yo = y;
         zo = z;
         oRoll = roll;
-        double share = age == 0 ? first : 1;
         if (age++ >= lifetime) {
             remove();
             return;
@@ -87,11 +92,12 @@ public class ExhaustParticle extends SingleQuadParticle {
         xd = xd * DRAG + (random.nextDouble() - 0.5) * STIR;
         zd = zd * DRAG + (random.nextDouble() - 0.5) * STIR;
         yd = yd * DRAG_UP + lift * (1 - life);
-        move(xd * share, yd * share, zd * share);
+        move(xd, yd, zd);
         roll += spin;
         // Spreading: most of it early. And thinning with the spreading, to nothing at the end.
         quadSize = Mth.lerp(1 - (1 - life) * (1 - life), startSize, endSize);
-        alpha = startAlpha * (1 - life) * (1 - life);
+        // And at the stack's mouth, before it's spread at all, it's as thick again.
+        alpha = Math.min(1, startAlpha * (1 - life) * (1 - life) * (1 + FRESH * Math.max(0, 1 - age / FRESH_TICKS)));
     }
 
     @Override

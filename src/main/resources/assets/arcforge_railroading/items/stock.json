@@ -12,6 +12,13 @@
         }
       },
       {
+        "when": "arcforge_railroading:gp38-2",
+        "model": {
+          "type": "minecraft:model",
+          "model": "arcforge_railroading:item/stock/gp38-2"
+        }
+      },
+      {
         "when": "arcforge_railroading:dot-111_tank_car_23000_gal",
         "model": {
           "type": "minecraft:model",

@@ -53,7 +53,7 @@ cross, guard rails across from each frog, and long timbers under all the routes.
 The straight blocks a turnout covers leave their drawing to it. The ghost shows the turnout a curve will make. Curves only
 join at track blocks: aiming the ghost at a curve says so.
 
-A turnout's switch is set for the straight route to start with (with none, the leftmost). Use the turnout with an empty
+A turnout's switch is set for the straight route to start with (with none, the rightmost). Use the turnout with an empty
 hand, on its node or any block it covers, to set it for the next route along: the blades swing across, and trains will
 take the route it's set for.
 
@@ -101,12 +101,13 @@ the blocks. A copy that leaves out one end of a curve drops that curve when it's
 
 There are two kinds of stock: **locomotives**, which move themselves, and **rolling stock**, which they pull and push.
 Both are carried as **Stock** items, one for each locomotive or wagon there is, found in the
-**Arcforge: Railroading** creative tab. There's no crafting recipe yet. There are two so far: the **EMD MP15DC**, a
-diesel-electric switcher in Burlington Northern green, and the **DOT-111 Tank Car (23,000 gal)**.
+**Arcforge: Railroading** creative tab. There's no crafting recipe yet. There are three so far: the **EMD MP15DC**, a
+diesel-electric switcher in Burlington Northern green; the **EMD GP38-2**, a 2,000 hp diesel-electric road engine as
+Milwaukee Road 363, in orange and black; and the **DOT-111 Tank Car (23,000 gal)**.
 
 A locomotive is one of three kinds by what moves it: **diesel-electric**, whose diesel engine turns a generator that
 feeds the motors on its axles; **steam**, which boils water over a coal fire; and **electric**, which runs on FE. The
-MP15DC is a diesel-electric. Steam and electric locomotives work (see [Adding stock](#adding-stock)), but none is in
+MP15DC and the GP38-2 are diesel-electrics. Steam and electric locomotives work (see [Adding stock](#adding-stock)), but none is in
 the mod yet.
 
 ### Putting stock on the track
@@ -120,13 +121,16 @@ It can't be placed when:
 
 | Reason | |
 |---|---|
-| The track ends before all its wheels are on it | An MP15DC needs about 7 blocks of track each side of its middle, the tank car about 9 |
+| The track ends before all its wheels are on it | An MP15DC needs about 7 blocks of track each side of its middle, the tank car and the GP38-2 about 9 |
 | Other stock is in the way | On the same track, or one that crosses it; the next line over is fine |
 
 It can only be put down on track blocks, not partway along a curve, though it can reach onto one. It stands with its
 brake on.
 
 ### Driving
+
+Both locomotives are driven the same way. What follows is the MP15DC; the GP38-2's cab is a room too, with the chair on
+the right of its floor and the same control stand beside it.
 
 The MP15DC is driven from the **Engineer Chair** in its cab, on the raised platform along its right side. The cab is a room: open one of its doors
 (see below), walk in, look at the chair and use it to sit down, and sneak to get up again, onto the floor behind the control stand.
@@ -211,6 +215,10 @@ Door**, in the middle of the back wall, up the steps between the aprons. Using o
 sound, and using it again shuts it; it stays as it's left, for everyone. Shut, a door is as solid as the wall; open,
 you walk through its doorway. The cab's windows are glass you see through, from outside and from in.
 
+The GP38-2's **Front Cab Door** is on the left too, at the cab's corner beside the short hood: up a step from the
+walkway onto the battery box, and in. Its **Rear Cab Door** is at the right of the back wall, beside the long hood, up
+two steps from the walkway.
+
 ### Fuel
 
 The MP15DC burns Arcforge's **Diesel**, from its tank under the frame between the trucks. Look at the tank and the
@@ -230,6 +238,9 @@ The numbers are the real locomotive's, a mB counting as a litre (a bucket is a c
   notch 8** (90 gallons). Standing at a stall, or running light at its notch's speed, it burns less: the motors draw
   only what the pull at that speed takes.
 - Out of fuel the engine stops and the locomotive coasts. Fill the tank and start it again.
+
+The GP38-2's are its own: a **6,435 mB** tank (1,700 US gallons), **20 mB an hour** idling, and **455 in notch 8** with
+its 1,491 kW (2,000 hp) loaded.
 
 That's real time, so a full tank is about twelve hours of play in notch 8 and far longer switching. `fuelUse` in the
 config multiplies what's burnt (72 makes it a day's fuel in a Minecraft day).
@@ -271,7 +282,9 @@ driving, as its stand would, to its next route, and the line above the hotbar sa
 set now. Ahead is the way the train is moving; standing, the way the reverser is set; and in neutral, the way you're
 looking. It's the next switch the train's leading wheel will come to as a choice of routes, within 128 blocks along the
 track, with any switches before it followed as they're set: not one the train is standing over, and not one it will
-run through from one of its branches. The switch needn't have a stand.
+run through from one of its branches. The switch needn't have a stand. Left and right are as you see them, looking the
+way you are: backing up to a switch with your eyes ahead, the route that leaves to its left is on your right, and is
+called the right. A switch stand says it the same way.
 
 ### Taking it off
 
@@ -442,7 +455,9 @@ draws an icon from one of the mod's own models.
 The MP15DC's Blockbench model is `blockbench/mp15dc.bbmodel`, with its coupler on its own, for other stock, in
 `blockbench/coupler.bbmodel`; `tools/mp15dc_model_gen.py` wrote both, and the OBJ and texture the mod loads. The tank
 car's is `blockbench/DOT-111 Tank Car (23,000 gal).bbmodel`, from `tools/dot-111_tank_car_23000_gal_model_gen.py`. In
-the game's own files it's `dot-111_tank_car_23000_gal`, as near its name as a resource can be called.
+the game's own files it's `dot-111_tank_car_23000_gal`, as near its name as a resource can be called. The GP38-2's is
+`blockbench/gp38-2.bbmodel`, from `tools/gp38-2_model_gen.py`; the railroad's name and emblem on it were painted by
+hand, and the generator lays them on again from `tools/gp38-2_lettering.png`.
 
 ## Config
 

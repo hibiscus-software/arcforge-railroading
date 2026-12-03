@@ -138,7 +138,7 @@ final class TurnoutGameTests {
         for (int k = 0; k < 3; k++) {
             order.add(TrackTurnouts.flip(level, node, TrackNodes.anchor(node).add(new Vec3d(0, 0, 0.3))));
         }
-        helper.assertValueEqual(order, List.of("right", "left", "straight"), Component.literal("flips in turn"));
+        helper.assertValueEqual(order, List.of("left", "right", "straight"), Component.literal("flips in turn"));
         TrackMesher.Mesh mesh = TurnoutMesher.mesh(TrackRenderGeometry.turnout(TrackTurnouts.at(level, node, Dir8.SOUTH)),
                 TrackRenderGeometry.origin(node));
         helper.assertTrue(mesh.quadCount() > 0, Component.literal("meshed"));

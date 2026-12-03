@@ -58,9 +58,9 @@ public final class TrackTurnouts {
         }
     }
 
-    // A turnout at the end of node facing dir: its toe, its routes from left to right (as seen leaving the toe), its
+    // A turnout at the end of node facing dir: its toe, its routes from right to left (as seen leaving the toe), its
     // length along them, how many straight blocks past the node it covers, and which route its switch is set for (by
-    // index). Unset, it's set for the straight route, or if there's none the leftmost.
+    // index). Unset, it's set for the straight route, or if there's none the rightmost.
     // Its stand, if it has one, is at stand.
     public record Turnout(BlockPos node, Dir8 dir, Vec3d toe, List<Route> routes, double length, int blocks, int setIndex, @Nullable BlockPos stand) {
         // How far its straight route runs in it: to the end of the last block it covers, which may be past where its
@@ -70,27 +70,34 @@ public final class TrackTurnouts {
         }
 
         public Route left() {
-            return routes.getFirst();
+            return routes.getLast();
         }
 
         public Route right() {
-            return routes.getLast();
+            return routes.getFirst();
         }
 
         public Route set() {
             return routes.get(setIndex);
         }
 
-        // The route the switch goes to next: each in turn, from left to right.
+        // The route the switch goes to next: each in turn, from right to left.
         public Route next() {
             return routes.get((setIndex + 1) % routes.size());
         }
 
-        // A route's name for its place: straight on, or left, middle or right.
+        // A route's name for its place, as it's seen leaving the toe: straight on, or left, middle or right.
         public String name(Route route) {
             int i = routes.indexOf(route);
-            return route.straight() ? "straight" : i == 0 ? "left" : i == routes.size() - 1 ? "right" : "middle";
+            return route.straight() ? "straight" : i == 0 ? "right" : i == routes.size() - 1 ? "left" : "middle";
         }
+    }
+
+    // A route's name as someone looking a way sees it: as it's named, leaving the toe, unless they're looking back along
+    // the turnout towards its toe, when what leaves to its left is on their right.
+    public static String seen(String name, Dir8 dir, double lookX, double lookZ) {
+        boolean back = lookX * dir.unit().x() + lookZ * dir.unit().z() < 0;
+        return !back ? name : name.equals("left") ? "right" : name.equals("right") ? "left" : name;
     }
 
     // The turnout at the end of the node at pos facing dir, or null when that end doesn't split.
@@ -126,9 +133,10 @@ public final class TrackTurnouts {
         if (routes.size() < 2) {
             return null;
         }
-        // Left to right as seen leaving the toe: by which side of the line along dir, and how far, each ends up.
-        Vec3d right = new Vec3d(dir.unit().z(), 0, -dir.unit().x());
-        routes.sort(Comparator.comparingDouble(route -> route.path().positionAt(route.path().length()).subtract(toe).dot(right)));
+        // Right to left as seen leaving the toe: by which side of the line along dir, and how far, each ends up. (Left
+        // of a way is its z and minus its x: south of someone looking east, east of someone looking south.)
+        Vec3d left = new Vec3d(dir.unit().z(), 0, -dir.unit().x());
+        routes.sort(Comparator.comparingDouble(route -> route.path().positionAt(route.path().length()).subtract(toe).dot(left)));
         // Turnouts that meet along a curve (a crossover between lines close together) are built as one piece
         // (TrackRenderGeometry.complex), so each may reach as far as its routes need.
         double limit = routes.stream().mapToDouble(route -> route.path().length()).min().orElse(0);

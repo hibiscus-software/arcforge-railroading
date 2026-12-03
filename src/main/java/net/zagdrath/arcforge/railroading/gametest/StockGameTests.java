@@ -100,6 +100,7 @@ import net.zagdrath.arcforge.railroading.train.Vehicle;
 final class StockGameTests {
     private static final ResourceKey<StockDefinition> MP15DC = ModRegistries.stock(ArcforgeRailroading.id("mp15dc"));
     private static final ResourceKey<StockDefinition> TANK_CAR = ModRegistries.stock(ArcforgeRailroading.id("dot-111_tank_car_23000_gal"));
+    private static final ResourceKey<StockDefinition> GP38_2 = ModRegistries.stock(ArcforgeRailroading.id("gp38-2"));
     private static final BlockPos MIDDLE = new BlockPos(10, 2, 1);
     private static final Vec3d EAST = new Vec3d(1, 0, 0);
     // The MP15DC's axles and truck pivots, in blocks ahead of its middle, and how far apart each truck's axles are.
@@ -792,6 +793,124 @@ final class StockGameTests {
         done(helper, vehicle);
     }
 
+    // The GP38-2 is a second diesel-electric, a road engine longer and stronger than the MP15DC, and fitted out as it
+    // is: a cab that's a room, with a door in its front wall on the left and one in its back wall on the right, the
+    // engineer's chair and the control stand with its three handles; a diesel tank under its frame; two exhaust stacks;
+    // and a deck, steps and walkways to walk on.
+    static void gp38(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        double px = StockDefinition.PX, halfWidth = StockCollision.HALF_WIDTH, height = 1.8;
+        StockDefinition definition = ModRegistries.stock(level.registryAccess(), GP38_2);
+        helper.assertTrue(definition != null && definition.kind() == StockDefinition.Kind.LOCOMOTIVE && definition.engine().isPresent()
+                && definition.cab().isPresent(), Component.literal("the GP38-2 is a locomotive in the stock registry"));
+        StockDefinition.Engine engine = definition.engine().get();
+        helper.assertTrue(engine.diesel().isPresent() && engine.steam().isEmpty() && engine.electric().isEmpty() && engine.power() == 1491000
+                && engine.diesel().get().tank().capacity() == 6435 && engine.exhausts().size() == 2 && engine.startTicks() == 60,
+                Component.literal("a 2,000 hp diesel-electric with a 1,700 gallon tank and two stacks, got " + engine));
+        Fluid diesel = BuiltInRegistries.FLUID.getValue(Identifier.parse("arcforge:diesel"));
+        helper.assertTrue(definition.holds(diesel) && !definition.holds(Fluids.WATER) && near(Train.pull(engine, Vehicle.NOTCHES, 0), 278000),
+                Component.literal("it burns diesel, and pulls 278 kN from a stand"));
+        StockDefinition.Cab cab = definition.cab().get();
+        helper.assertTrue(definition.doors().size() == 2 && cab.chair().isPresent() && cab.levers().size() == 3 && cab.exit().isPresent(),
+                Component.literal("two doors, a chair and three handles, got " + definition.doors() + " and " + cab));
+
+        // Its model has them, each a piece on its own: the doors in their walls, the chair on the floor about its post,
+        // the handles out of the stand's angled face; and glass in its windows.
+        StockModel model = model(helper, definition);
+        StockCollision.Box front = model.doors().get(0).bounds(), rear = model.doors().get(1).bounds(), chair = model.chair().bounds();
+        helper.assertTrue(front != null && near(front.minX(), -32 * px) && near(front.maxX(), -20 * px) && near(front.minY(), 49.5 * px)
+                && near(front.maxY(), 82.5 * px) && near(front.minZ(), -127 * px) && near(front.maxZ(), -126 * px), Component.literal("the front door, got " + front));
+        helper.assertTrue(rear != null && near(rear.minX(), 20 * px) && near(rear.maxX(), 32 * px) && near(rear.minZ(), -86 * px) && near(rear.maxZ(), -85 * px),
+                Component.literal("the rear door, got " + rear));
+        helper.assertTrue(chair != null && near(chair.minY(), 49.5 * px) && chair.minX() < 24 * px && chair.maxX() > 24 * px && chair.minZ() < -107 * px
+                && chair.maxZ() > -107 * px, Component.literal("the chair stands on the floor about its post, got " + chair));
+        helper.assertTrue(model.levers().size() == 3 && model.levers().stream().allMatch(lever -> lever.bounds() != null && lever.bounds().minX() > 8 * px
+                && lever.bounds().maxX() < 20 * px && lever.bounds().maxZ() < -114 * px), Component.literal("the three handles are on the stand's front half"));
+        helper.assertTrue(model.body().open().quads() > 0 && model.doors().get(0).open().quads() > 0 && model.doors().get(1).open().quads() > 0,
+                Component.literal("the windows have their glass, the doors' too"));
+
+        // Walking on it. From the ground beside the front left steps: up the three treads and onto the end platform.
+        List<StockCollision.Box> open = new ArrayList<>(model.body().boxes());
+        open.addAll(model.chair().boxes());
+        List<StockCollision.Box> shut = new ArrayList<>(open);
+        model.doors().forEach(door -> shut.addAll(door.boxes()));
+        Vec3d platform = walk(shut, new Vec3d(-42 * px, -5 * px, -170 * px), new Vec3d(0.1, -0.08, 0), 60, halfWidth, height);
+        helper.assertTrue(near(platform.y(), 34.5 * px) && platform.x() > -23 * px, Component.literal("up the end steps to the platform, at " + platform));
+        // The short hood's point is in the way across the platform; round its corner is the left walkway.
+        Vec3d round = walk(shut, new Vec3d(platform.x() - 0.5 * px, platform.y(), platform.z()), new Vec3d(0, -0.08, 0.125), 5, halfWidth, height);
+        helper.assertTrue(near(round.y(), 34.5 * px) && near(round.z(), -160 * px), Component.literal("and round the short hood onto the walkway, at " + round));
+        // Along the left walkway beside the short hood: up the step and onto the battery box, to the front door. Shut,
+        // it stops them at its face; open, they walk in onto the cab's floor.
+        Vec3d walkway = new Vec3d(-25.5 * px, 34.5 * px, -160 * px);
+        Vec3d atFront = walk(shut, walkway, new Vec3d(0, -0.08, 0.25), 12, halfWidth, height);
+        helper.assertTrue(near(atFront.y(), 49 * px) && near(atFront.z(), -127 * px - halfWidth), Component.literal("the shut front door is in the way, at " + atFront));
+        Vec3d inFront = walk(open, walkway, new Vec3d(0, -0.08, 0.25), 10, halfWidth, height);
+        helper.assertTrue(near(inFront.y(), 49.5 * px) && inFront.z() > -122 * px, Component.literal("open, they walk in at the front, at " + inFront));
+        // Behind the cab on the right: up the two steps to the back door, and in.
+        Vec3d behind = new Vec3d(25.5 * px, 34.5 * px, -60 * px);
+        Vec3d atRear = walk(shut, behind, new Vec3d(0, -0.08, -0.25), 10, halfWidth, height);
+        helper.assertTrue(near(atRear.y(), 44.5 * px) && near(atRear.z(), -85 * px + halfWidth), Component.literal("the shut rear door is in the way, at " + atRear));
+        Vec3d inRear = walk(open, behind, new Vec3d(0, -0.08, -0.25), 8, halfWidth, height);
+        helper.assertTrue(near(inRear.y(), 49.5 * px) && near(inRear.z(), -92 * px), Component.literal("open, they walk in at the back, at " + inRear));
+        // Inside: the ceiling 33 px over the floor, and the control stand in the way.
+        Vec3d inside = new Vec3d(-10 * px, 49.5 * px, -95 * px);
+        StockCollision.Move up = StockCollision.move(shut, inside, halfWidth, height, new Vec3d(0, 2, 0), false);
+        helper.assertTrue(up.blockedUp() && near(up.moved().y(), 33 * px - height), Component.literal("the ceiling is 33 px over the floor, got " + up));
+        StockCollision.Move stand = StockCollision.move(shut, new Vec3d(-8 * px, 49.5 * px, -115 * px), halfWidth, height, new Vec3d(1, -0.08, 0), true);
+        helper.assertTrue(stand.blockedX() && near(stand.moved().x(), 8 * px - halfWidth) && near(stand.moved().y(), 0), Component.literal("the control stand is in the way, got " + stand));
+        // The throttle is looked at from the chair with nothing in the way, and not through the side wall or its window.
+        List<StockCollision.Box> walls = new ArrayList<>(model.body().boxes());
+        model.doors().forEach(door -> walls.addAll(door.boxes()));
+        StockCollision.Box throttle = model.levers().get(cab.levers().indexOf(cab.lever(StockDefinition.Control.THROTTLE).orElseThrow())).bounds();
+        Vec3d grip = new Vec3d(throttle.maxX() - px, (throttle.minY() + throttle.maxY()) / 2, (throttle.minZ() + throttle.maxZ()) / 2);
+        Vec3d seated = new Vec3d(24 * px, 79 * px, -107 * px), outside = new Vec3d(45 * px, 76 * px, -106 * px);
+        helper.assertTrue(StockCollision.meets(walls, seated, grip.subtract(seated).normalize(), null) > grip.distanceTo(seated) - px,
+                Component.literal("nothing between the chair and the throttle"));
+        helper.assertTrue(StockCollision.meets(walls, outside, grip.subtract(outside).normalize(), null) < grip.distanceTo(outside) - 4 * px,
+                Component.literal("the side wall's window between a player outside and the throttle"));
+
+        // On the track it's driven as the MP15DC is: started, in the last notch it pulls away, burning no more than its
+        // engine does flat out.
+        line(helper, 0, 55, 1);
+        TrackGraph graph = TrackGraph.get(level);
+        Trains trains = Trains.get(level);
+        Vehicle vehicle = place(helper, GP38_2, new BlockPos(16, 2, 1), EAST);
+        helper.assertTrue(entity(helper, vehicle) instanceof LocomotiveEntity, Component.literal("its entity is a locomotive's"));
+        vehicle.setFluid(diesel, 6435);
+        vehicle.start(0);
+        Train train = vehicle.train();
+        vehicle.setControls(0, 0, 0);
+        train.tick(level.registryAccess(), graph, trains);
+        helper.assertTrue(near(vehicle.using(), 20) && train.speed() == 0, Component.literal("it idles on 20 mB an hour, got " + vehicle.using()));
+        vehicle.setControls(Vehicle.NOTCHES, 1, 0);
+        for (int tick = 0; tick < 40; tick++) {
+            train.tick(level.registryAccess(), graph, trains);
+            helper.assertTrue(vehicle.using() <= 455 + 1e-6 && vehicle.output() <= 1491000 + 1e-6, Component.literal("no more than flat out, got " + vehicle.using()));
+        }
+        helper.assertTrue(train.speed() > 2 && vehicle.using() > 20 * 900 / 315.0, Component.literal("it pulls away, at " + train.speed() + " on " + vehicle.using()));
+        train.setSpeed(0);
+        vehicle.setControls(0, 0, Vehicle.NOTCHES);
+        done(helper, vehicle);
+    }
+
+    // Where a box ends up walking among parts: so many ticks of a step, from a place, stepping up what it can. The
+    // ground is the track's floor, 5 px below the rail top.
+    private static Vec3d walk(List<StockCollision.Box> boxes, Vec3d from, Vec3d step, int ticks, double halfWidth, double height) {
+        Vec3d at = from;
+        boolean standing = true;
+        double ground = -5 * StockDefinition.PX;
+        for (int tick = 0; tick < ticks; tick++) {
+            StockCollision.Move move = StockCollision.move(boxes, at, halfWidth, height, step, standing);
+            at = at.add(move.moved());
+            standing = move.landed();
+            if (at.y() <= ground) {
+                at = new Vec3d(at.x(), ground, at.z());
+                standing = true;
+            }
+        }
+        return at;
+    }
+
     // The MP15DC's definition with another engine in it: stock no data pack has, for the kinds of locomotive there's no
     // model of yet.
     private static StockDefinition with(GameTestHelper helper, StockDefinition.Engine engine) {
@@ -1239,8 +1358,12 @@ final class StockGameTests {
         locomotive.throwSwitch(player);
         TrackTurnouts.Turnout thrown = TrackTurnouts.at(level, helper.absolutePos(node), Dir8.SOUTH);
         helper.assertValueEqual(thrown.set().curve(), curve, Component.literal("the switch is thrown for the curve"));
-        helper.assertValueEqual(LocomotiveEntity.SWITCH_ROUTES.get(locomotive.noticeCode() - LocomotiveEntity.NOTICE_SWITCH), thrown.name(thrown.set()),
+        // The curve turns east, which is on the left of someone looking south.
+        helper.assertTrue(thrown.name(thrown.set()).equals("left") && thrown.left().curve() != null && thrown.right().straight(), Component.literal("the curve is its left"));
+        helper.assertValueEqual(LocomotiveEntity.SWITCH_ROUTES.get(locomotive.noticeCode() - LocomotiveEntity.NOTICE_SWITCH), "left",
                 Component.literal("the driver is told which way it's set"));
+        helper.assertTrue(TrackTurnouts.seen("left", Dir8.SOUTH, 0, -1).equals("right") && TrackTurnouts.seen("left", Dir8.SOUTH, 1, 1).equals("left")
+                && TrackTurnouts.seen("straight", Dir8.SOUTH, 0, -1).equals("straight"), Component.literal("looking back at it, its left is on the right"));
         helper.assertValueEqual(locomotive.noticeDistance(), 5, Component.literal("and how far ahead it is, in blocks"));
         TrackGraph.Route route = graph.route(helper.absolutePos(node), Dir8.SOUTH);
         helper.assertTrue(route != null && route.far().equals(curve.other(helper.absolutePos(node))), Component.literal("the graph's switch takes the curve"));

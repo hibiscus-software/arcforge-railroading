@@ -1,0 +1,120 @@
+{
+  "kind": "locomotive",
+  "model": "arcforge_railroading:models/stock/gp38-2.obj",
+  "texture": "arcforge_railroading:textures/entity/stock/gp38-2.png",
+  "bounds": {
+    "min": [-33.5, -1, -190.3],
+    "max": [33.5, 98, 190.3]
+  },
+  "body_width": 65,
+  "wheel_radius": 10.625,
+  "trucks": {
+    "front": {
+      "group": "truck_front",
+      "pivot": -108.5,
+      "axles": [
+        {"group": "truck_front.wheelset_front", "z": -137},
+        {"group": "truck_front.wheelset_rear", "z": -80}
+      ]
+    },
+    "rear": {
+      "group": "truck_rear",
+      "pivot": 108.5,
+      "axles": [
+        {"group": "truck_rear.wheelset_front", "z": 80},
+        {"group": "truck_rear.wheelset_rear", "z": 137}
+      ]
+    }
+  },
+  "couplers": {
+    "front": {
+      "group": "coupler_front",
+      "pivot": [0, 18.3, -175.5],
+      "face": -188.5,
+      "knuckle": {
+        "groups": ["coupler_front.knuckle", "coupler_front.knuckle_nose"],
+        "pin": [2.8, -187]
+      }
+    },
+    "rear": {
+      "group": "coupler_rear",
+      "pivot": [0, 18.3, 175.5],
+      "face": 188.5,
+      "knuckle": {
+        "groups": ["coupler_rear.knuckle", "coupler_rear.knuckle_nose"],
+        "pin": [-2.8, 187]
+      }
+    }
+  },
+  "mass": 113400,
+  "engine": {
+    "power": 1491000,
+    "tractive_effort": 278000,
+    "max_speed": 29,
+    "diesel": {
+      "tank": {
+        "name": "diesel_tank",
+        "box": {
+          "min": [-32, 4.5, -15],
+          "max": [32, 26, 40]
+        },
+        "capacity": 6435
+      },
+      "fuel": "#arcforge_railroading:locomotive_diesel",
+      "idle": 20,
+      "full": 455,
+      "rpm": [315, 900],
+      "start": 3
+    },
+    "exhausts": [
+      [0, 97.9, -5],
+      [0, 97.9, 45]
+    ]
+  },
+  "cab": {
+    "seat": [24, 63, -107],
+    "exit": [5, 49.5, -97],
+    "chair": {
+      "name": "engineer_chair",
+      "group": "chair_engineer",
+      "pivot": [24, -107]
+    },
+    "levers": [
+      {
+        "control": "throttle",
+        "name": "throttle",
+        "group": "lever_throttle",
+        "pivot": [9.945, -121.728],
+        "swing": [38, -38]
+      },
+      {
+        "control": "reverser",
+        "name": "reverser",
+        "group": "lever_reverser",
+        "pivot": [9.615, -120.574],
+        "swing": [-30, 30]
+      },
+      {
+        "control": "brake",
+        "name": "brake",
+        "group": "lever_brake",
+        "pivot": [9.286, -119.42],
+        "swing": [-38, 38]
+      }
+    ]
+  },
+  "doors": [
+    {
+      "name": "front_cab_door",
+      "group": "door_front",
+      "hinge": [-31, -126],
+      "swing": -90
+    },
+    {
+      "name": "rear_cab_door",
+      "group": "door_rear",
+      "hinge": [31, -86],
+      "swing": -90
+    }
+  ]
+}

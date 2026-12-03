@@ -149,16 +149,39 @@ public final class StockCollision {
         boolean landed = delta.y() < 0 && y != delta.y();
         boolean sideways = x != delta.x() || z != delta.z();
         if (sideways && (canStep || landed)) {
-            // Up a step, across, and down again as far as it came up (and as far as it was falling).
-            low = min.clone();
-            high = max.clone();
-            double up = clip(boxes, 1, low, high, STEP);
-            double acrossX = clip(boxes, 0, low, high, delta.x());
-            double acrossZ = clip(boxes, 2, low, high, delta.z());
-            double wanted = -up + Math.min(delta.y(), 0);
-            double down = clip(boxes, 1, low, high, wanted);
-            if (acrossX * acrossX + acrossZ * acrossZ > x * x + z * z + TOUCH) {
-                return new Move(new Vec3d(acrossX, up + down, acrossZ), down != wanted, acrossX != delta.x(), false, acrossZ != delta.z());
+            // Up a step, across, and down again as far as it came up (and as far as it was falling). First up as far
+            // as there's room for where it stands. If that gets it no further, up only as far as there's room for over
+            // the whole way across: a low doorway's sill is stepped over so, its head stopping the rise and not the step.
+            // (Not on the way up, though: someone climbing a ladder is going up it, not in over what's at its foot.)
+            for (boolean over : new boolean[] {false, true}) {
+                low = min.clone();
+                high = max.clone();
+                double up;
+                if (over) {
+                    if (delta.y() > 0) {
+                        break;
+                    }
+                    double[] sweptLow = min.clone(), sweptHigh = max.clone();
+                    sweptLow[0] += Math.min(delta.x(), 0);
+                    sweptHigh[0] += Math.max(delta.x(), 0);
+                    sweptLow[2] += Math.min(delta.z(), 0);
+                    sweptHigh[2] += Math.max(delta.z(), 0);
+                    up = clip(boxes, 1, sweptLow, sweptHigh, STEP);
+                    if (up >= STEP || up <= TOUCH) {
+                        break;
+                    }
+                    low[1] += up;
+                    high[1] += up;
+                } else {
+                    up = clip(boxes, 1, low, high, STEP);
+                }
+                double acrossX = clip(boxes, 0, low, high, delta.x());
+                double acrossZ = clip(boxes, 2, low, high, delta.z());
+                double wanted = -up + Math.min(delta.y(), 0);
+                double down = clip(boxes, 1, low, high, wanted);
+                if (acrossX * acrossX + acrossZ * acrossZ > x * x + z * z + TOUCH) {
+                    return new Move(new Vec3d(acrossX, up + down, acrossZ), down != wanted, acrossX != delta.x(), false, acrossZ != delta.z());
+                }
             }
             // Not from a step up: back where the move without one ended.
             low = new double[] {min[0] + x, min[1] + y, min[2] + z};

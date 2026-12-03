@@ -84,7 +84,7 @@ public final class StockEffects {
         event.registerSpriteSet(ModParticles.EXHAUST.get(), sprites -> {
             ExhaustParticle.setSprites(sprites);
             return (options, level, x, y, z, xSpeed, ySpeed, zSpeed, random) -> {
-                ExhaustParticle.spawn(level, new Vec3(x, y, z), new Vec3(xSpeed, ySpeed, zSpeed), 1, LIGHT_GREY[0], LIGHT_GREY[1], LIGHT_GREY[2], FULL_THICKNESS);
+                ExhaustParticle.spawn(level, new Vec3(x, y, z), new Vec3(xSpeed, ySpeed, zSpeed), 0, LIGHT_GREY[0], LIGHT_GREY[1], LIGHT_GREY[2], FULL_THICKNESS);
                 return null;
             };
         });
@@ -176,7 +176,7 @@ public final class StockEffects {
     }
 
     // A frame's exhaust: from each stack of each locomotive with its engine going, what the time since the last frame
-    // comes to, out of the stack's mouth where it's drawn this frame and back along the way it came since the last.
+    // comes to, out of the stack's mouth where it's drawn this frame.
     public static void onRenderFrame(RenderFrameEvent.Pre event) {
         Minecraft minecraft = Minecraft.getInstance();
         ClientLevel level = minecraft.level;
@@ -209,13 +209,14 @@ public final class StockEffects {
             for (Vec3d exhaust : engine.exhausts()) {
                 Vec3 mouth = origin.add(TrackNodes.toVec3(frame.point(exhaust.x() * StockDefinition.PX, exhaust.y() * StockDefinition.PX, exhaust.z() * StockDefinition.PX)));
                 for (int puff = 0; puff < count; puff++) {
-                    // Let out at some moment of the frame: that much further back, and that much risen.
+                    // Let out at some moment of the frame: that much risen since. (It left with the locomotive's own
+                    // speed, so it's still over the stack.)
                     double since = random.nextDouble() * ticks;
                     Vec3 speed = carried.add((random.nextDouble() - 0.5) * 0.02, plume.rise * (0.8 + random.nextDouble() * 0.4), (random.nextDouble() - 0.5) * 0.02);
-                    Vec3 at = mouth.add((random.nextDouble() - 0.5) * MOUTH, 0.05 + speed.y * since, (random.nextDouble() - 0.5) * MOUTH).subtract(carried.x * since, 0, carried.z * since);
+                    Vec3 at = mouth.add((random.nextDouble() - 0.5) * MOUTH, 0.05 + plume.rise * since, (random.nextDouble() - 0.5) * MOUTH);
                     // No two puffs quite the same shade.
                     float shade = 1 + (random.nextFloat() - 0.5F) * 0.08F;
-                    ExhaustParticle.spawn(level, at, speed, 1 - partial, Math.min(1, plume.colour[0] * shade), Math.min(1, plume.colour[1] * shade),
+                    ExhaustParticle.spawn(level, at, speed, partial, Math.min(1, plume.colour[0] * shade), Math.min(1, plume.colour[1] * shade),
                             Math.min(1, plume.colour[2] * shade), plume.thickness);
                 }
             }

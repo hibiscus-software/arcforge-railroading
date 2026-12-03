@@ -53,7 +53,9 @@ public class SwitchStandBlock extends BaseEntityBlock {
             return InteractionResult.FAIL;
         }
         level.playSound(null, pos, SoundEvents.IRON_TRAPDOOR_OPEN, SoundSource.BLOCKS, 0.7F, 0.7F);
-        player.sendOverlayMessage(TrackMessages.message("switch", TrackMessages.message("route." + set)));
+        // Which side it's set for is told as the player sees it, looking the way they are.
+        player.sendOverlayMessage(TrackMessages.message("switch", TrackMessages.message("route."
+                + TrackTurnouts.seen(set, turnout.dir(), player.getLookAngle().x, player.getLookAngle().z))));
         return InteractionResult.SUCCESS;
     }
 
