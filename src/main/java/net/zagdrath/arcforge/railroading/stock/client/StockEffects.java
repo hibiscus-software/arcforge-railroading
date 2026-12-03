@@ -10,6 +10,7 @@ import java.util.Map;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.server.level.ParticleStatus;
 import net.minecraft.util.Mth;
@@ -134,15 +135,23 @@ public final class StockEffects {
     // Has a locomotive's sound playing: started if it isn't, or again if the sound engine dropped it (one it refused or
     // dropped never ticks again).
     private static void heard(SoundManager sounds, Map<Integer, EngineSound> playing, LocomotiveEntity locomotive, boolean cranking) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        boolean own = player != null && player.getVehicle() == locomotive;
         EngineSound sound = playing.get(locomotive.getId());
-        if (sound != null && sound.locomotive() == locomotive && !sound.isStopped() && sounds.isActive(sound)) {
+        boolean alive = sound != null && sound.locomotive() == locomotive && !sound.isStopped() && sounds.isActive(sound);
+        // (Its driver hears it one way and everyone else another: when the player sits down in it or gets up, the
+        // running loop is started over as the other, as loud and as high as it was. A start plays out as it began.)
+        if (alive && (cranking || sound.own() == own)) {
             return;
         }
         // An engine heard being started has its running held back while that plays out.
         EngineSound started = cranking ? null : CRANKING.get(locomotive.getId());
-        sound = new EngineSound(locomotive, cranking, started != null && !started.isStopped() && sounds.isActive(started) ? EngineSound.HELD : 0);
-        playing.put(locomotive.getId(), sound);
-        sounds.play(sound);
+        EngineSound next = new EngineSound(locomotive, cranking, started != null && !started.isStopped() && sounds.isActive(started) ? EngineSound.HELD : 0, own);
+        if (alive) {
+            next.takeOver(sound);
+        }
+        playing.put(locomotive.getId(), next);
+        sounds.play(next);
     }
 
     // What a locomotive's exhaust is like this tick.

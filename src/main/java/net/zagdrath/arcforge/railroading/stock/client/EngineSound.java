@@ -5,8 +5,6 @@
 
 package net.zagdrath.arcforge.railroading.stock.client;
 
-import net.minecraft.client.Camera;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.sounds.SoundSource;
@@ -37,15 +35,22 @@ public class EngineSound extends AbstractTickableSoundInstance {
     static final int HELD = 22;
 
     private final LocomotiveEntity locomotive;
-    private final boolean cranking;
+    private final boolean cranking, own;
     private int held;
 
-    // held: for a running loop, the ticks it waits, silent, for the cranking to play out.
-    EngineSound(LocomotiveEntity locomotive, boolean cranking, int held) {
+    // held: for a running loop, the ticks it waits, silent, for the cranking to play out. own: it's the locomotive
+    // this client's player is driving. To its driver an engine isn't somewhere, it's all about them: it's heard at its
+    // own loudness wherever they're listening from, which seen from outside is the camera, however far that's drawn
+    // back and however fast it's swung round (StockCamera). To everyone else it's at the locomotive, fainter with
+    // distance. Which of the two a sound is can't be changed once it's playing: StockEffects starts another.
+    EngineSound(LocomotiveEntity locomotive, boolean cranking, int held, boolean own) {
         super((cranking ? ModSounds.ENGINE_CRANK : ModSounds.ENGINE_RUN).get(), SoundSource.NEUTRAL, SoundInstance.createUnseededRandom());
         this.locomotive = locomotive;
         this.cranking = cranking;
         this.held = held;
+        this.own = own;
+        relative = own;
+        attenuation = own ? SoundInstance.Attenuation.NONE : SoundInstance.Attenuation.LINEAR;
         looping = !cranking;
         delay = 0;
         volume = cranking ? CRANK_VOLUME : held > 0 ? 0 : 0.05F;
@@ -57,21 +62,23 @@ public class EngineSound extends AbstractTickableSoundInstance {
         return locomotive;
     }
 
-    // Where it's heard from: the locomotive. But to its driver it's all about them, in the cab: it's heard from where
-    // they're listening from, which seen from outside is the camera, however far that's drawn back (StockCamera), and
-    // so it's as loud to them from there as from the seat.
+    boolean own() {
+        return own;
+    }
+
+    // Takes up where another sound of the same engine left off, as loud and as high, and ends that one.
+    void takeOver(EngineSound from) {
+        volume = from.volume;
+        pitch = from.pitch;
+        held = from.held;
+        from.stop();
+    }
+
+    // Where it's heard from: the locomotive, or for its driver, where they are (it's placed from the listener then).
     private void follow() {
-        Minecraft minecraft = Minecraft.getInstance();
-        Camera camera = minecraft.gameRenderer.mainCamera();
-        if (minecraft.player != null && minecraft.player.getVehicle() == locomotive && camera.isInitialized()) {
-            x = camera.position().x;
-            y = camera.position().y;
-            z = camera.position().z;
-            return;
-        }
-        x = locomotive.getX();
-        y = locomotive.getY() + 2;
-        z = locomotive.getZ();
+        x = own ? 0 : locomotive.getX();
+        y = own ? 0 : locomotive.getY() + 2;
+        z = own ? 0 : locomotive.getZ();
     }
 
     @Override

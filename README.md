@@ -101,13 +101,14 @@ the blocks. A copy that leaves out one end of a curve drops that curve when it's
 
 There are two kinds of stock: **locomotives**, which move themselves, and **rolling stock**, which they pull and push.
 Both are carried as **Stock** items, one for each locomotive or wagon there is, found in the
-**Arcforge: Railroading** creative tab. There's no crafting recipe yet. There are three so far: the **EMD MP15DC**, a
+**Arcforge: Railroading** creative tab. There's no crafting recipe yet. There are four so far: the **EMD MP15DC**, a
 diesel-electric switcher in Burlington Northern green; the **EMD GP38-2**, a 2,000 hp diesel-electric road engine as
-Milwaukee Road 363, in orange and black; and the **DOT-111 Tank Car (23,000 gal)**.
+Milwaukee Road 363, in orange and black; the **EMD SD9043MAC**, a 4,300 hp wide-cab diesel-electric on two three-axle
+trucks, as Canadian Pacific 9100 in red; and the **DOT-111 Tank Car (23,000 gal)**.
 
 A locomotive is one of three kinds by what moves it: **diesel-electric**, whose diesel engine turns a generator that
 feeds the motors on its axles; **steam**, which boils water over a coal fire; and **electric**, which runs on FE. The
-MP15DC and the GP38-2 are diesel-electrics. Steam and electric locomotives work (see [Adding stock](#adding-stock)), but none is in
+MP15DC, the GP38-2 and the SD9043MAC are diesel-electrics. Steam and electric locomotives work (see [Adding stock](#adding-stock)), but none is in
 the mod yet.
 
 ### Putting stock on the track
@@ -121,7 +122,7 @@ It can't be placed when:
 
 | Reason | |
 |---|---|
-| The track ends before all its wheels are on it | An MP15DC needs about 7 blocks of track each side of its middle, the tank car and the GP38-2 about 9 |
+| The track ends before all its wheels are on it | An MP15DC needs about 7 blocks of track each side of its middle, the tank car and the GP38-2 about 9, the SD9043MAC about 14 |
 | Other stock is in the way | On the same track, or one that crosses it; the next line over is fine |
 
 It can only be put down on track blocks, not partway along a curve, though it can reach onto one. It stands with its
@@ -129,8 +130,8 @@ brake on.
 
 ### Driving
 
-Both locomotives are driven the same way. What follows is the MP15DC; the GP38-2's cab is a room too, with the chair on
-the right of its floor and the same control stand beside it.
+All the locomotives are driven the same way. What follows is the MP15DC; the GP38-2's and the SD9043MAC's cabs are
+rooms too, with the chair on the right of the floor and the same control stand beside it.
 
 The MP15DC is driven from the **Engineer Chair** in its cab, on the raised platform along its right side. The cab is a room: open one of its doors
 (see below), walk in, look at the chair and use it to sit down, and sneak to get up again, onto the floor behind the control stand.
@@ -223,6 +224,9 @@ The GP38-2's **Front Cab Door** is on the left too, at the cab's corner beside t
 walkway onto the battery box, and in. Its **Rear Cab Door** is at the right of the back wall, beside the long hood, up
 two steps from the walkway.
 
+The SD9043MAC has one, its **Rear Cab Door**, at the right of the cab's back wall: along the right walkway, up the step
+onto the raised walk beside the tall hood, and in. (The door in its nose is only painted, for now.)
+
 ### Fuel
 
 The MP15DC burns Arcforge's **Diesel**, from its tank under the frame between the trucks. Look at the tank and the
@@ -244,7 +248,8 @@ The numbers are the real locomotive's, a mB counting as a litre (a bucket is a c
 - Out of fuel the engine stops and the locomotive coasts. Fill the tank and start it again.
 
 The GP38-2's are its own: a **6,435 mB** tank (1,700 US gallons), **20 mB an hour** idling, and **455 in notch 8** with
-its 1,491 kW (2,000 hp) loaded.
+its 1,491 kW (2,000 hp) loaded. The SD9043MAC's: a **21,955 mB** tank (5,800 US gallons), **19 mB an hour** idling,
+and **757 in notch 8** with its 3,207 kW (4,300 hp) loaded.
 
 That's real time, so a full tank is about twelve hours of play in notch 8 and far longer switching. `fuelUse` in the
 config multiplies what's burnt (72 makes it a day's fuel in a Minecraft day).
@@ -461,7 +466,8 @@ The MP15DC's Blockbench model is `blockbench/mp15dc.bbmodel`, with its coupler o
 car's is `blockbench/DOT-111 Tank Car (23,000 gal).bbmodel`, from `tools/dot-111_tank_car_23000_gal_model_gen.py`. In
 the game's own files it's `dot-111_tank_car_23000_gal`, as near its name as a resource can be called. The GP38-2's is
 `blockbench/gp38-2.bbmodel`, from `tools/gp38-2_model_gen.py`; the railroad's name and emblem on it were painted by
-hand, and the generator lays them on again from `tools/gp38-2_lettering.png`.
+hand, and the generator lays them on again from `tools/gp38-2_lettering.png`. The SD9043MAC's is
+`blockbench/sd9043mac.bbmodel`, from `tools/sd9043mac_model_gen.py`.
 
 ## Config
 
