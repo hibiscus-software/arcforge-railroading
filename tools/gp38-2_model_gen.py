@@ -188,6 +188,9 @@ def element(name, group, kind, faces, decals, **extra):
                 u, v, u0, v0 = face.frame
                 a, b = (V(*p0) @ u - u0, V(*p0) @ v - v0), (V(*p1) @ u - u0, V(*p1) @ v - v0)
                 box_ = [round(min(a[0], b[0])), round(min(a[1], b[1])), round(max(a[0], b[0])), round(max(a[1], b[1]))]
+                if dkind.startswith("coat:"):
+                    # A coat of paint goes right to where it's given: a texel it only partly covers is coated.
+                    box_ = [math.floor(min(a[0], b[0]) + 1e-6), math.floor(min(a[1], b[1]) + 1e-6), math.ceil(max(a[0], b[0]) - 1e-6), math.ceil(max(a[1], b[1]) - 1e-6)]
                 r = face.region
                 box_ = [max(0, box_[0]), max(0, box_[1]), min(r.tw, box_[2]), min(r.th, box_[3])]
                 if dkind.startswith("tri:"):
@@ -226,6 +229,8 @@ class Skin:
         for kind, p0, p1 in decals or []:
             a, b = (V(*p0) @ u - u0, V(*p0) @ v - v0), (V(*p1) @ u - u0, V(*p1) @ v - v0)
             at = [round(min(a[0], b[0])), round(min(a[1], b[1])), round(max(a[0], b[0])), round(max(a[1], b[1]))]
+            if kind.startswith("coat:"):
+                at = [math.floor(min(a[0], b[0]) + 1e-6), math.floor(min(a[1], b[1]) + 1e-6), math.ceil(max(a[0], b[0]) - 1e-6), math.ceil(max(a[1], b[1]) - 1e-6)]
             self.region.decals.append((kind, [max(0, at[0]), max(0, at[1]), min(self.region.tw, at[2]), min(self.region.th, at[3])]))
 
     def face(self, verts, tag):
@@ -818,25 +823,19 @@ def build():
         walls += [(wall, "latch", (0, y, z1 - 3), (0, y + 2, z1 - 2)) for z0, z1 in short for y in (69.5, 38.5)]
         walls += [(wall, "mesh", (0, 74.5, 97), (0, 89.5, 158)), (wall, "num:white:" + ROAD_NUMBER, (0, 82.5, 54), (0, 89.5, 71))]
         walls += [lettering(f"hood_{wall}_0")]       # the name, in two lines across the doors
-    arc = [(HOOD_W - ROUND + ROUND * math.cos(math.radians(a)), ROOF - ROUND + ROUND * math.sin(math.radians(a))) for a in (0, 30, 60, 90)]
-    prism("hood", hood, "black", [(-HOOD_W, DECK), (HOOD_W, DECK)] + arc + [(-a, b) for a, b in reversed(arc)], *HOOD, decals=walls)
-    for face in ELEMENTS[-1]["faces"]:
-        face.region.spec["whole"] = face.tag in ("east", "west")       # the sides are not cut into plates: the doors do that
-        if face.tag == "up" or face.tag.startswith("side"):             # and the roof and its rounded edges are one curve: no plate's edge along its flats
-            face.region.spec["edges"] = False
-    # Its end, peaked in plan and rounded over the top like the hood: the twin headlight in a pod on the peak, a number board on each slanted face under
-    # it, and a class light on each at the line between the orange and the black.
+    # Its end, peaked in plan, is one piece with it, so the rounding along the hood's top edges turns the corners
+    # into the end's on a mitre and is one curve all round: the twin headlight in a pod on the peak, a number board on
+    # each slanted face under it, and a class light on each at the line between the orange and the black.
     zr = lambda a: HOOD[1] + (HOOD_W - abs(a)) * PEAK / 16
     ends = [("south", "coat:orange", (-3, DECK, 0), (3, LINE, 0))]
     for side in (-1, 1):
         tag = "side1" if side < 0 else "side3"
         ends += [(tag, "coat:orange", (side * HOOD_W, DECK, zr(HOOD_W)), (side * 3, LINE, zr(3)))]
         ends += [(tag, "board_num:" + ROAD_NUMBER, (side * 16.5, 79.5, zr(16.5)), (side * 5.5, 72.5, zr(5.5)))]
-    # (It starts a hair inside the hood, with that much of the hood's own sides: so its rounding turns the corner from
-    # the hood's rounded edge into each slanted face's on a mitre, and the two curves meet.)
-    lap = 0.05
-    peaked("hood_end", hood, "black", [(-HOOD_W, HOOD[1] - lap), (-HOOD_W, HOOD[1]), (-3, HOOD[1] + PEAK), (3, HOOD[1] + PEAK), (HOOD_W, HOOD[1]), (HOOD_W, HOOD[1] - lap)],
-           [False] * 5 + [True], DECK, ROOF, ROUND, decals=ends)
+    peaked("hood", hood, "black", [(-HOOD_W, HOOD[0]), (-HOOD_W, HOOD[1]), (-3, HOOD[1] + PEAK), (3, HOOD[1] + PEAK), (HOOD_W, HOOD[1]), (HOOD_W, HOOD[0])],
+           [False] * 5 + [True], DECK, ROOF, ROUND, decals=walls + ends)
+    for face in ELEMENTS[-1]["faces"]:
+        face.region.spec["whole"] = face.tag in ("east", "west")       # the sides are not cut into plates: the doors do that
     box("headlight_rear", hood, "steel", -5, 5, 80.5, 85.5, HOOD[1] + PEAK - 1.5, HOOD[1] + PEAK + 1.5, decals=[("south", "lens", (-5, 80.5, 0), (5, 85.5, 0))])
     LIGHTS.append(dict(name="headlight_rear", at=[0, 83, HOOD[1] + PEAK + 1.5], facing="+z", size=[8, 4]))
     for side in (-1, 1):
@@ -1087,7 +1086,7 @@ def build():
     box("front_step_cover", nose, "orange", -HALF, -CAB_W, DECK, 49, -158, -148)
 
     # Handrails, 1 px pipe with its corners cut: black, white where they come down beside the steps. Along each side
-    # of the long hood from the cab's back corner: down a slant to the rail on its stanchions off the sill (the left
+    # of the long hood from a pad on the cab's side by its back corner: down a slant to the rail on its stanchions off the sill (the left
     # one higher as far as the duct runs, then down to the right one's height), and at the end down past the sill
     # beside the step well. Along each side of the short hood from the cab's front corner to a post, and down beside
     # the front step well: the left one stepping down before the post, clear of the handbrake.
@@ -1096,13 +1095,16 @@ def build():
         x = sorted((side * HALF, side * (HALF + 1)))
         drop = [(CUT - 2, RAIL_Y), (CUT - 0.5, RAIL_Y - 1.5), (CUT - 0.5, 20.5)]
         if side < 0:
-            run = [(CAB[1], RAIL_CAB), (CAB[1] + 5, RAIL_CAB), (CAB[1] + 15, RAIL_DUCT), (DUCT_END, RAIL_DUCT), (DUCT_END + 5, RAIL_Y)]
-            fore = [(CAB[0], RAIL_CAB), (-145, RAIL_CAB), (-151, RAIL_DUCT), (2 - CUT, RAIL_DUCT), (0.5 - CUT, RAIL_DUCT - 1.5), (0.5 - CUT, 20.5)]
+            run = [(CAB[1] - 3, RAIL_CAB), (CAB[1] + 5, RAIL_CAB), (CAB[1] + 15, RAIL_DUCT), (DUCT_END, RAIL_DUCT), (DUCT_END + 5, RAIL_Y)]
+            fore = [(CAB[0] + 3, RAIL_CAB), (-145, RAIL_CAB), (-151, RAIL_DUCT), (2 - CUT, RAIL_DUCT), (0.5 - CUT, RAIL_DUCT - 1.5), (0.5 - CUT, 20.5)]
         else:
-            run = [(CAB[1], RAIL_CAB), (CAB[1] + 3.5, RAIL_CAB), (CAB[1] + 11, RAIL_Y)]
-            fore = [(CAB[0], RAIL_CAB), (2 - CUT, RAIL_CAB), (0.5 - CUT, RAIL_CAB - 1.5), (0.5 - CUT, 20.5)]
+            run = [(CAB[1] - 3, RAIL_CAB), (CAB[1] + 3.5, RAIL_CAB), (CAB[1] + 11, RAIL_Y)]
+            fore = [(CAB[0] + 3, RAIL_CAB), (2 - CUT, RAIL_CAB), (0.5 - CUT, RAIL_CAB - 1.5), (0.5 - CUT, 20.5)]
         pipe(f"handrail_{s}", rails, ["black"] * (len(run) + 1) + ["white"], run + drop, "zy", *x)
         pipe(f"handrail_front_{s}", rails, ["black"] * (len(fore) - 2) + ["white"], fore, "zy", *x)
+        # Each runs 3 px on along the cab's side, where a pad on the wall carries it.
+        for e, z0 in (("rear", CAB[1] - 3), ("front", CAB[0])):
+            box(f"handrail_pad_{e}_{s}", rails, "black", *sorted((side * CAB_W, side * HALF)), RAIL_CAB - 1, RAIL_CAB + 1, z0, z0 + 3)
         for i, zc in enumerate((-68, -42.5, -17, 8.5, 34, 59.5, 85, 111.5, 133, 154)):
             top = RAIL_DUCT if side < 0 and zc < DUCT_END else RAIL_Y
             box(f"stanchion_{s}{i}", rails, "black", *x, DECK - 3, top - 0.5, zc - 0.5, zc + 0.5)
@@ -1465,6 +1467,13 @@ def paint(sheet, grain, region):
                             put(x, y, None, LENS[0])
                         elif dist < 2.2:
                             put(x, y, None, LENS[1])
+
+    # A face that ends less than half way across its last texel (a slanted face's length is seldom whole) shows only a
+    # sliver of that texel: the texel before it over again, not a thin line of an edge's or another paint's tone.
+    if region.su == 1.0 and w > 3 and w - region.w > 0.5:
+        sheet[y0:y0 + h, x0 + w - 1] = sheet[y0:y0 + h, x0 + w - 2]
+    if region.sv == 1.0 and h > 3 and h - region.h > 0.5:
+        sheet[y0 + h - 1, x0:x0 + w] = sheet[y0 + h - 2, x0:x0 + w]
 
 
 def pack(regions):

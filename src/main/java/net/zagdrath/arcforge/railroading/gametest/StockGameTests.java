@@ -539,6 +539,10 @@ final class StockGameTests {
         for (StockCollision.Ladder ladder : tankCar.ladders()) {
             helper.assertTrue(Math.abs(ladder.space().minY() - 11 * px) < 1e-4 && Math.abs(ladder.space().maxY() - 72.1 * px) < 1e-4 && ladder.axis() == 0,
                     Component.literal("a ladder from its first rung to its last, got " + ladder.space()));
+            // The rail along the tank's side passes behind it at a rung's height, and is no rung: the ladder is as
+            // wide as its rungs, 8.5 px, not as long as the car.
+            helper.assertTrue(ladder.heights().length == 9 && ladder.space().maxZ() - ladder.space().minZ() < 12 * px,
+                    Component.literal("nine rungs, as wide as they are, got " + ladder.heights().length + " in " + ladder.space()));
             left = ladder.out() < 0 ? ladder : left;
         }
         helper.assertTrue(left != null && Math.abs(left.face(11 * px) + 31.6 * px) < 1e-4 && Math.abs(left.face(71.1 * px) + 23.5 * px) < 1e-4,

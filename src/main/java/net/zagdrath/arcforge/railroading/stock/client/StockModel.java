@@ -68,7 +68,8 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
     private static final double DRUM = 16 * StockDefinition.PX, ROUND = 0.08, BLOCK = 0.9;
     // A ladder's rung: a bar no thicker than this up and down or one way across, and at least RAIL long.
     private static final double RUNG_HEIGHT = 1.5 * StockDefinition.PX, RUNG_DEPTH = 2.2 * StockDefinition.PX;
-    // Rungs are a ladder when each is this far above the one before, and within RUNG_SHIFT of it across and along.
+    // Rungs are a ladder when each is this far above the one before, and its ends within RUNG_SHIFT of that one's
+    // across and along.
     private static final double RUNG_RISE_MIN = 3 * StockDefinition.PX, RUNG_RISE_MAX = 12 * StockDefinition.PX, RUNG_SHIFT = 5 * StockDefinition.PX;
 
     // A slanted rail is cut into lengths this long, in blocks, and is a rail when its ends are no more than PIPE across.
@@ -275,8 +276,10 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
             for (int i = 0; i < left.size(); i++) {
                 StockCollision.Box last = run.getLast(), next = left.get(i);
                 double rise = next.minY() - last.minY();
-                if (rise >= RUNG_RISE_MIN && rise <= RUNG_RISE_MAX && next.minX() <= last.maxX() + RUNG_SHIFT && next.maxX() >= last.minX() - RUNG_SHIFT
-                        && next.minZ() <= last.maxZ() + RUNG_SHIFT && next.maxZ() >= last.minZ() - RUNG_SHIFT) {
+                // (Both its ends near the last one's, each way: a rail that runs the length of a tank at a rung's height
+                // is no rung, though it passes behind the ladder.)
+                if (rise >= RUNG_RISE_MIN && rise <= RUNG_RISE_MAX && Math.abs(next.minX() - last.minX()) <= RUNG_SHIFT && Math.abs(next.maxX() - last.maxX()) <= RUNG_SHIFT
+                        && Math.abs(next.minZ() - last.minZ()) <= RUNG_SHIFT && Math.abs(next.maxZ() - last.maxZ()) <= RUNG_SHIFT) {
                     run.add(left.remove(i--));
                 }
             }
