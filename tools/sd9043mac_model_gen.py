@@ -11,13 +11,19 @@
 # Shares its framework, its coupler and its cab's fittings with the MP15DC's generator; the three-axle HTCR-II trucks
 # are its own.
 #
+# Modelled from, for shape, layout and paint, a reference model of Canadian Pacific 9100 (CP_SD9043MAC.obj), measured
+# by script: no mesh or texture of it is in this model. Cross-checked, by measuring only, against
+#   "Union Pacific SD9043MAC #3451" by LB&SCR E2, Sketchfab, licensed CC-BY-4.0.
+# Three things are set to the published figures instead: 54 ft 2 in between truck centres, 13 ft 7 in truck wheelbase
+# and 45 in wheels.
+#
 # Scale: the track's rail heads are 4 px wide with centres 34 px apart (TrackMesher), so 30 px between their inner
 # faces is standard gauge, 1435 mm: 1 px = 47.83 mm, 1 block = 0.765 m. Everything is the real locomotive at that scale,
 # snapped to whole px where it reads better.
 #
-# Model frame, px (16 px = 1 block): x across the track (0 = track centre), y up (0 = the top of the rail head, which
-# is 5 px above the track block's floor), z along the track (0 = the middle between the trucks; the cab end, the
-# front, points to -z, which is north in Blockbench).
+# Model frame, px (16 px = 1 block): x across the track (0 = track centre, +x = the engineer's right), y up (0 = the
+# top of the rail head, which is 5 px above the track block's floor), z along the track (0 = midway between the
+# trucks; the cab end, the front, points to -z, which is north in Blockbench).
 #
 # Texturing follows arcforge docs/TEXTURE_STYLE.md "Large model texturing": every face at 1 texel per px in its own
 # region of the sheet, no light painted across a face, plates of 64 px or less with a 1 px lit top/left edge, a 1 px
@@ -67,11 +73,11 @@ SMALL = {"0": ["###", "#.#", "#.#", "#.#", "###"], "1": [".#.", "##.", ".#.", ".
          "3": ["###", "..#", "###", "..#", "###"], "4": ["#.#", "#.#", "###", "..#", "..#"], "5": ["###", "#..", "###", "..#", "###"],
          "6": ["###", "#..", "###", "#.#", "###"], "7": ["###", "..#", "..#", "..#", "..#"], "8": ["###", "#.#", "###", "#.#", "###"],
          "9": ["###", "#.#", "###", "..#", "###"]}
+YELLOW = [(40, 0x2E2206), (70, 0x5A420C), (120, 0x9E7A16), (150, 0xC2961C), (172, 0xE0B020), (200, 0xF2CC54)]
+BLACK = [(20, 0x141414), (26, 0x1A1A1A), (40, 0x282828), (60, 0x3C3C3C)]
 LINING = [(70, 0x4E5246), (110, 0x767B69), (150, 0x9A9F8A), (175, 0xB3B8A2), (205, 0xD0D4C0)]
 FLOOR = [(20, 0x161616), (40, 0x2A2B2C), (60, 0x3D3E40), (80, 0x515356), (110, 0x6E7074)]
 CLOTH = [(15, 0x101012), (30, 0x1C1C1F), (45, 0x2A2A2E), (65, 0x3E3E44), (90, 0x58585F)]
-YELLOW = [(40, 0x2E2206), (70, 0x5A420C), (120, 0x9E7A16), (150, 0xC2961C), (172, 0xE0B020), (200, 0xF2CC54)]
-BLACK = [(20, 0x141414), (26, 0x1A1A1A), (40, 0x282828), (60, 0x3C3C3C)]
 MATS = {
     "steel": dict(ramp=STEEL, field=[63, 66, 69, 72], edges=(84, 54, 37), round=[50, 57, 64, 71, 78, 85, 92]),
     "shade": dict(ramp=STEEL, field=[40, 43, 46, 49], edges=(56, 34, 27), round=[32, 36, 40, 44, 48, 52, 56]),
@@ -173,9 +179,6 @@ def element(name, group, kind, faces, decals, **extra):
                 u, v, u0, v0 = face.frame
                 a, b = (V(*p0) @ u - u0, V(*p0) @ v - v0), (V(*p1) @ u - u0, V(*p1) @ v - v0)
                 box_ = [round(min(a[0], b[0])), round(min(a[1], b[1])), round(max(a[0], b[0])), round(max(a[1], b[1]))]
-                if dkind.startswith("coat:"):
-                    # A coat of paint goes right to where it's given: a texel it only partly covers is coated.
-                    box_ = [math.floor(min(a[0], b[0]) + 1e-6), math.floor(min(a[1], b[1]) + 1e-6), math.ceil(max(a[0], b[0]) - 1e-6), math.ceil(max(a[1], b[1]) - 1e-6)]
                 r = face.region
                 box_ = [max(0, box_[0]), max(0, box_[1]), min(r.tw, box_[2]), min(r.th, box_[3])]
                 if dkind.startswith("tri:"):
@@ -511,69 +514,70 @@ def cylinder(name, group, mat, axis, start, length, radius, sides=8, caps=("plai
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# The locomotive: an EMD SD9043MAC, Canadian Pacific 9100, laid out from the reference model sent for it with the key
-# lengths set to the published ones: 80 ft 2 in over the couplers' pulling faces, 54 ft 2 in between truck centres,
-# 13 ft 7 in truck wheelbase, 45 in wheels, 15 ft 7 in to the cab roof.
+# The locomotive: an EMD SD9043MAC, Canadian Pacific 9100. Its shapes are the reference model's sent for it, measured
+# off that model: its outlines cut by planes, its flat faces read as planes, its rails' and grab irons' centre lines
+# traced, and maps of how far each surface here stands from the same surface there. Three things are set to the
+# published figures instead: 54 ft 2 in between truck centres, 13 ft 7 in truck wheelbase and 45 in wheels.
 #
-# The cab end is the front, at -z. From the front: the pointed anticlimber over the pilot and its plow; the nose,
-# tapered in plan to a shallow V, its top edges cut off; the wide cab with its windshield in two panes set in a V and
-# leaning back, the roof sloped down to each side; the tall equipment hood behind it with its air intake grilles, a
-# raised walk along each side of it (low on the right over a long box, high on the left on a deck reached by steps,
-# a tall box between it and the cab); the lower engine hood with its row of doors; the radiators flared out over the
-# walkways, three fans in their top; the dynamic brake at the back with its fan, the corners of the end cut off under an
-# overhanging top. Under it the long fuel tank between two three-axle HTCR-II radial trucks.
+# The cab end is the front, at -z. From the front: the plow, a curved sheet on the pilot; the pointed platform over
+# the coupler with a ditch light each side on it; the nose, tapered in plan to a shallow V, its top edges cut off in
+# two slopes, a door in its right face (and a way through from it, up two steps, into the cab) and four rungs up its
+# left; the wide cab, a room, its windshield in two panes set in a V and leaning back, the roof sloped down to each
+# side, a door at the right of its back wall; the tall equipment hood behind it with its air intake
+# grilles, a raised walk along each side of it (low on the right over a long box, high on the left on a deck reached by
+# steps, a tall box between it and the cab); the lower engine hood with its row of doors; the radiators, standing out
+# over the walkways under a sloped top, three fans in it; the dynamic brake at the back with its fan, the corners of
+# the end cut off under an overhanging top. The front deck, which the nose and the cab stand on, is lower than the
+# walkway behind the cab. Under it the long fuel tank between two three-axle HTCR-II radial trucks.
 #
-# Paint: Canadian Pacific's red all over, underframe and trucks black, red and
-# white tape along the sill, white grabs at the steps; 9100 in white under the cab windows and across the rear end,
-# and on the nose's two number boards. The railroad's name, its initials and its emblem are not painted: blank white
-# stands where they go (a box for each line of the name and a disc for the emblem on each side, a box on the nose). The tops of the nose,
-# cab and hoods are dark grey; a red strip of hatches runs along each side of the engine hood's top.
+# Paint: Canadian Pacific's red all over, underframe and trucks black, red and white tape along the sill, white grabs
+# at the steps; 9100 in white under the cab windows. The nose's two number boards are too small for digits at this
+# scale and carry plain strokes. The railroad's name, its initials and its emblem are not painted: blank white stands
+# where they go, at the places and sizes they have on the reference (BLANKS below). The tops of the nose, cab and
+# hoods are dark grey; a red strip of hatches runs along each side of the engine hood's top.
 RAIL_HEAD = (15, 19)            # a rail head, across from the track centre: the wheel tread sits on exactly this
 WHEEL_R = 12                    # 45 in wheels
 BOLSTER_Z = 172.5               # 54 ft 2 in between truck centres
 AXLES = (-43.25, 1.0, 43.25)    # a truck's axles from its centre, towards the locomotive's end: 13 ft 7 in over them, the inner gap the longer
 AXLE_Z = 43.25
-HALF = 32.5                     # half the width over the sills
-CAB_W = 32
-HOOD_W = 19
-DECK = 38.5                     # the walkway
-SLAB = 34.5                     # the walkway slab's underside (its edge is the sill)
-SILL = 29.5                     # the centre sill's underside
-END = {-1: 242.5, 1: 242.5}     # the pilot plates' faces, where the couplers' shanks come out: 80 ft 2 in over the pulling faces
-WELL = 229                      # the step wells run from here to the pilot plates
-NOSE = (-235, -225.5, -206.5)   # the nose's point, its front corners, and where it meets the cab
-NOSE_W = (28.5, 32)             # half its width at the front corners and at the cab
-NOSE_TOP = 79
-CAB = (-206.5, -148.5)
-EAVE = 91.5
-CAB_ROOF = 99.5
-COWL = 70                       # the windshield's faces start here, at the top of the nose's walls
-TALL = (-148.5, -14.5)          # the equipment hood
-TALL_TOP = 99
-ENGINE = (-14.5, 85.5)          # the engine hood
-ENGINE_TOP = 93.5
-RADIATOR = (85.5, 191.5)
-WING = 72.5                      # the radiators flare out from here up
-RADIATOR_TOP = 98
-REAR = (191.5, 214, 222, 229)   # the dynamic brake hood: its start, where its corners are cut, where the cut ends, its end (where the step wells start: behind it is the platform)
-REAR_TOP = 100
-FANS = (104.5, 136.5, 168.5)    # the radiator's three fans, 32 px apart as on both reference models
+HALF = 32.06                    # half the width over the sills
+CAB_W = 32.05
+DECK = 38.6                     # the walkway behind the cab
+FRONT_DECK = 37.0               # the front deck, which the nose and the cab stand on
+SILL = 35.4                     # the sill's lower edge under the walkway
+FRONT_SILL = 33.8               # and under the front deck
+CAB_BACK = -148.8               # the cab's back wall, where the deck steps up
+END = {-1: 242.4, 1: 242.9}     # the end plates' faces, where the couplers' shanks come out
+TRUCK_ROOM = 28.5               # nothing of the underframe hangs lower than this over a truck
 TANK = (-92, 92)
-RAIL_Y = DECK + 20.5
 COUPLER_Y = 18.3                # the coupler's centre line, 34 1/2 in above the rail
-COUPLER_REACH = 13              # from a pilot plate's face to the coupler's pulling face
+COUPLER_REACH = 13              # from an end plate's face to the coupler's pulling face
 ROAD_NUMBER = "9100"
-CAB_FLOOR = 60                  # the cab's floor, at the height of the raised walks behind it
-SEAT = 73.5                     # the top of the engineer's seat, where they sit: their eyes are level with the windows' middle
+# Where the blank white stands: on each side a disc for the emblem and a box for each line of the name, on the nose a
+# box for the initials (it runs across the ridge and on over the door), and a small disc low on the nose's door.
+BLANKS = {"emblem_right": dict(shape="disc", wall="+x", z=[46.5, 84.5], y=[41.5, 79.5]),
+          "name_upper_right": dict(shape="box", wall="+x", z=[-54.5, 42.5], y=[61.5, 72.5]),
+          "name_lower_right": dict(shape="box", wall="+x", z=[-26.5, 40.0], y=[45.0, 55.5]),
+          "emblem_left": dict(shape="disc", wall="-x", z=[-12.5, 25.5], y=[41.5, 79.5]),
+          "name_upper_left": dict(shape="box", wall="-x", z=[28.5, 124.5], y=[61.5, 72.5]),
+          "name_lower_left": dict(shape="box", wall="-x", z=[30.5, 97.5], y=[45.0, 55.5]),
+          "initials_nose": dict(shape="box", wall="nose front", x=[-11.0, 12.0], y=[53.5, 63.8]),
+          "sign_nose_door": dict(shape="disc", wall="nose front", x=[7.0, 13.5], y=[45.0, 51.5])}
+
+
+CAB_FLOOR = 54.8                # the cab's floor, at the foot of its back door: a short step up from the raised walk behind it
+SEAT = 68.3                     # the top of the engineer's seat, where they sit: their eyes are level with the windows' middle
 CHAIR = (20, -187.5)            # its post, across and along
-STAND = (-9, 2, -205.5, -184.5) # the control stand's foot on the cab floor: across, and along from the front wall back
-PASSAGE = (6, 16)               # the way through the nose from its door to the cab, across: right of the middle
-STAIRWELL = CAB[0] + 8.5        # and how far back into the cab's floor its stairs come up
+STAND = (-9, 2, -205.9, -184.9) # the control stand's foot on the cab floor: across, and along from the front wall back
+PASSAGE = (5.4, 17.4)           # the way through the nose from its door to the cab, across: right of the middle, where the nose's door is
+STAIRWELL = -196.0              # and how far back into the cab's floor its stairs come up
+
 
 PIVOTS = {}
 LIGHTS = []
-# The cab's doors (the group each is, where it's hinged across and along, and how far it swings, in degrees), the
-# control stand's handles (see build) and the mouth of the exhaust stack, for the entity code.
+# Doors, each a group that turns about an upright hinge: its name, and for the entity code the hinge and how far it
+# swings (degrees seen from above, front at the top, anticlockwise positive). The control stand's handles likewise;
+# and where the engine's exhaust comes out.
 DOORS = {}
 LEVERS = {}
 EXHAUSTS = []
@@ -694,220 +698,475 @@ def whole(*tags):
             face.region.spec["whole"] = True
 
 
+# Leaves out faces of the part just made that stand against another part and are never seen: they would only take
+# room on the sheet. (A box that loses a face is written as a mesh.)
+def hide(*tags):
+    part = ELEMENTS[-1]
+    part["faces"] = [face for face in part["faces"] if face.tag not in tags]
+    part["kind"] = "mesh"
+
+
+# A convex solid from the planes that bound it ({name: (normal, how far out along it)}), with some of its edges
+# rounded off: for each of `rounds` (one face, the other, how far back from the edge the rounding starts on each)
+# three flats in place of the edge, as chords of the arc. Gives the faces' corners, which way each looks, and the tag
+# solid() will give each named face (a rounding's three flats are named (one face, the other, 0 to 2)). Faces named
+# in `skip` are left out: those that stand against another part.
+def hull(planes, rounds=(), flats=3, skip=()):
+    names, N, D = [], [], []
+    for key, (n, d) in planes.items():
+        n = V(*n)
+        names.append(key); N.append(n / np.linalg.norm(n)); D.append(d / np.linalg.norm(n))
+    for a, b, back in rounds:
+        (na, da), (nb, db) = [(N[names.index(k)], D[names.index(k)]) for k in (a, b)]
+        phi = math.acos(float(na @ nb))
+        r = back / math.tan(phi / 2)
+        for i in range(flats):
+            th = phi * (i + 0.5) / flats
+            al, be = math.sin(phi - th) / math.sin(phi), math.sin(th) / math.sin(phi)
+            names.append((a, b, i)); N.append(al * na + be * nb); D.append(al * (da - r) + be * (db - r) + r * math.cos(phi / flats / 2))
+    N, D = np.array(N), np.array(D)
+    corners = []
+    for i in range(len(N)):
+        for j in range(i + 1, len(N)):
+            for k in range(j + 1, len(N)):
+                A = N[[i, j, k]]
+                if abs(np.linalg.det(A)) < 1e-6:
+                    continue
+                p = np.linalg.solve(A, D[[i, j, k]])
+                if (N @ p <= D + 1e-6).all() and not any(np.linalg.norm(p - q) < 1e-5 for q in corners):
+                    corners.append(p)
+    polys, hints, tags = [], [], {}
+    for i, key in enumerate(names):
+        on = [p for p in corners if abs(N[i] @ p - D[i]) < 1e-5]
+        if len(on) < 3 or key in skip:
+            continue
+        mid = np.mean(on, 0)
+        u = np.cross(N[i], V(0, 1, 0) if abs(N[i][1]) < 0.9 else V(1, 0, 0)); u /= np.linalg.norm(u)
+        v = np.cross(N[i], u)
+        on.sort(key=lambda p: math.atan2((p - mid) @ v, (p - mid) @ u))
+        area = abs(sum(float(np.cross(on[k] - mid, on[(k + 1) % len(on)] - mid) @ N[i]) for k in range(len(on)))) / 2
+        if area < 1e-3:
+            continue
+        tags[key] = NAMES.get(tuple(int(round(c)) for c in N[i]) if max(abs(N[i])) > 0.9999 else None, "side%d" % len(polys))
+        polys.append(on); hints.append(N[i])
+    return polys, hints, tags
+
+
+# A hull as cut() takes it: each face one painting (a Skin) with the decals given for its tag, painted as solid()
+# would paint it, so every piece that's left of the hull shows its own part of the same paint. A face named in `bare`
+# has no painting of its own (it's never seen whole): what's left of it in a piece is painted the material given.
+# Each face is also known by its name among the hull's planes.
+def skinned(polys, hints, tags, mat, decals=(), mats=None, bare=None, plain=()):
+    faces = []
+    for poly, n, name in zip(polys, hints, tags):
+        tag = tags[name]
+        if name in (bare or {}):
+            faces.append(dict(key=tag, name=name, poly=poly, n=n, mat=bare[name], skin=None))
+            continue
+        skin = Skin(poly, n, (mats or {}).get(tag, mat), decals=[(kind, p0, p1) for face_tag, kind, p0, p1 in decals if face_tag == tag])
+        skin.region.spec["whole"] = tag in plain
+        faces.append(dict(key=tag, name=name, poly=poly, n=n, skin=skin))
+    return faces
+
+
+# Where a decal given by two corners is painted on a skin, which is on whole texels: its two corners in the model.
+def painted(skin, p0, p1):
+    u, v, u0, v0 = skin.frame
+    p0, p1 = V(*p0), V(*p1)
+    a, b = (p0 @ u - u0, p0 @ v - v0), (p1 @ u - u0, p1 @ v - v0)
+    on = skin.n * float(skin.n @ p0)
+    return (on + u * (round(min(a[0], b[0])) + u0) + v * (round(min(a[1], b[1])) + v0),
+            on + u * (round(max(a[0], b[0])) + u0) + v * (round(max(a[1], b[1])) + v0))
+
+
+# Coats of paint on an upright face of a hull, right across it: each a paint and the two heights it lies between.
+def across(polys, tags, key, *coats):
+    poly = [q for q, t in zip(polys, hull_order(polys, tags)) if t == key][0]
+    n = np.cross(poly[1] - poly[0], poly[2] - poly[0])
+    u = np.cross(V(0, 1, 0), n); u /= np.linalg.norm(u)
+    lo, hi = min(poly, key=lambda p: p @ u), max(poly, key=lambda p: p @ u)
+    return [(tags[key], "coat:" + paint, (lo[0], y1, lo[2]), (hi[0], y0, hi[2])) for paint, y0, y1 in coats]
+
+
+# The names of a hull's faces in the order of its list of them.
+def hull_order(polys, tags):
+    return list(tags)
+
+
+# A rail: a square bar `thick` across bent along the points given (x, y, z), one four-sided piece a leg, mitred where
+# two legs meet so no two faces lie in one plane. One material for all of it, or one for each leg. An end is closed
+# unless it is said to stand against something.
+def tube(name, group, mat, points, thick=1.0, caps=(True, True)):
+    p = [V(*q) for q in points]
+    d = [(b - a) / np.linalg.norm(b - a) for a, b in zip(p, p[1:])]
+    # Two of its sides lie in the plane of its first bend (or, if it is straight, square to the axes).
+    a = np.cross(d[0], d[1]) if len(d) > 1 and np.linalg.norm(np.cross(d[0], d[1])) > 1e-6 else np.cross(V(0, 1, 0) if abs(d[0][1]) < 0.9 else V(1, 0, 0), d[0])
+    a = a / np.linalg.norm(a)
+    b = np.cross(d[0], a)
+    ring = [p[0] + (i * a + j * b) * thick / 2 for i, j in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+    for i in range(len(d)):
+        m = d[i] + d[i + 1] if i + 1 < len(d) else d[i]
+        m = m / np.linalg.norm(m)
+        nxt = [q + d[i] * (((p[i + 1] - q) @ m) / (d[i] @ m)) for q in ring]
+        polys = [[ring[k], ring[(k + 1) % 4], nxt[(k + 1) % 4], nxt[k]] for k in range(4)]
+        hints = [(ring[k] + ring[(k + 1) % 4]) / 2 - p[i] for k in range(4)]
+        if i == 0 and caps[0]:
+            polys.append(ring); hints.append(-d[0])
+        if i == len(d) - 1 and caps[1]:
+            polys.append(nxt); hints.append(d[-1])
+        solid("%s_%d" % (name, i) if len(d) > 1 else name, group, mat if isinstance(mat, str) else mat[i], polys, hints=hints)
+        ring = nxt
+
+
+# A thin sheet: the outline given (its corners in order, all in one plane) and the same again `back` behind it.
+# Its front is tagged side0 unless it faces straight along an axis.
+def sheet(name, group, mat, outline, back, decals=None):
+    front = [V(*q) for q in outline]
+    rear = [q + V(*back) for q in front]
+    n = len(front)
+    solid(name, group, mat, [front, rear] + [[front[k], front[(k + 1) % n], rear[(k + 1) % n], rear[k]] for k in range(n)], decals=decals)
+
+
 def build():
     frame, hood, cab, nose, rails = "body/frame", "body/hood", "body/cab", "body/nose", "body/handrails"
-    E, w1 = END[1], END[1] - 1
+    lr = lambda side: "l" if side < 0 else "r"
+    span = lambda side, a, b: (min(side * a, side * b), max(side * a, side * b))
     doors = lambda wall, z0, z1, n, y0, y1: [(wall, "panel", (0, y0, z0 + (z1 - z0) * i / n), (0, y1, z0 + (z1 - z0) * (i + 1) / n)) for i in range(n)]
+    tape = lambda top, z0, z1: [(wall, "dashes", (0, top - 2, z0), (0, top, z1)) for wall in ("east", "west")]
 
-    # Underframe: the walkway slab, its edge the sill with red and white tape along its top, on the centre sill. Each
-    # end: a platform between two step wells, the anticlimber on its end coming to a blunt point over the coupler, the
-    # pilot plate under it (lower corners cut back), four treads in each well climbed from the side, each higher and
-    # further in, their outer edges white. The front pilot carries a plow: a lip across its foot raked forward, and a sheet each side of the
-    # coupler over it. A ditch light each side of both ends.
-    tape = [(wall, "dashes", (0, DECK - 2, -WELL), (0, DECK, WELL)) for wall in ("east", "west")]
-    box("deck", frame, "steel", -HALF, HALF, SLAB, DECK, -WELL, WELL, decals=tape)
+    # ---- the underframe. The walkway slab, its edge the sill with red and white tape along its top: lower and
+    # deeper under the nose and the cab, stepping up at the cab's back, its underside sloping up behind that. On the
+    # walkway each side of the hoods a raised tread plate, ramping down at its back end. Under it two sills, cut
+    # shallower over the trucks to stand clear of them, and a box under the left walkway.
+    f_end, r_end = END[-1] - 16.4, END[1] - 16.4           # where the sill ends at each step well
+    for name, z0, z1 in (("deck_mid", -97.7, -40.4), ("deck", -40.4, 174.1), ("deck_rear", 174.1, r_end)):
+        box(name, frame, "steel", -HALF, HALF, SILL, DECK, z0, z1, decals=tape(DECK, z0, z1))
+        whole("east", "west")
+        if name == "deck":
+            hide("up")                  # under the hoods and the tread plates
+    prism("deck_step", frame, "steel", [(CAB_BACK, FRONT_SILL), (-136, FRONT_SILL), (-97.7, SILL), (-97.7, DECK), (CAB_BACK, DECK)], -HALF, HALF, axis="x",
+          decals=tape(DECK, CAB_BACK, -97.7))
     whole("east", "west")
-    box("centre_sill", frame, "steel", -17.5, 17.5, SILL, SLAB, -w1, w1)
+    box("deck_front", frame, "steel", -HALF, HALF, FRONT_SILL, FRONT_DECK, -f_end, CAB_BACK, decals=tape(FRONT_DECK, -f_end, CAB_BACK))
+    whole("east", "west")
+    for side, start in ((-1, -40.4), (1, -87.24)):
+        s = lr(side)
+        box(f"tread_front_{s}", frame, "steel", *span(side, 21.6, 31.8), DECK, 39.9, start, -14.9)            # beside the equipment hood's doors
+        box(f"tread_{s}", frame, "steel", *span(side, 19.3, HALF), DECK, 39.9, -14.9, 174.1)
+        prism(f"tread_ramp_{s}", frame, "steel", [(174.1, DECK), (209.6, DECK), (174.1, 39.9)], *span(side, 19.3, HALF), axis="x")
+        # A sill: its web, and past the trucks at each end a flange along its foot.
+        box(f"sill_beam_{s}", frame, "steel", *span(side, 16.2, 16.9), TRUCK_ROOM, SILL, -(END[-1] - 16), END[1] - 16)
+        hide("up", "west" if side > 0 else "east")
+        for end in (-1, 1):
+            z0, z1 = sorted((end * (END[end] - 16), end * (END[end] - 0.55)))
+            box(f"sill_beam_end_{s}{end}", frame, "steel", *span(side, 16.2, 16.9), 27.3, SILL, z0, z1)
+            box(f"sill_flange_{s}{end}", frame, "steel", *span(side, 11.0, 19.1), 26.3, 27.3, z0, z1)
+    box("underframe_box_l", frame, "black", -31.0, -24.6, 27.3, 33.7, -65.3, -38.4)
+
+    # Each end: the deck runs on between two step wells as a platform and past the end plate to a point over the
+    # coupler. The end plate: its lower corners cut back, narrower above the wells, a slot up its middle under the
+    # coupler. A step well: three treads climbed from the side, each higher and further in, each with a kick plate
+    # along its inner edge, open between; its back a plate leaning away at the top, set further out behind the
+    # inner treads; the sill's web closes it under the platform. The treads are the reference's but for their
+    # heights: the lowest is 1 px lower and the highest a little higher (2 px at the back, where the deck is), so that
+    # from the ground, 5 px under the rail top, to the deck no rise is more than a player steps up.
     for end, e in ((-1, "front"), (1, "rear")):
+        E = END[end]
+        top, low = (FRONT_DECK, FRONT_SILL) if end < 0 else (DECK, SILL)
         z = lambda a, b: (min(end * a, end * b), max(end * a, end * b))
+        zz = lambda pts: [(a, end * b) for a, b in pts]
         out = "north" if end < 0 else "south"
-        box(f"platform_{e}", frame, "steel", -17.5, 17.5, SLAB, DECK, *z(WELL, E))
-        prism(f"anticlimber_{e}", frame, "steel", [(-21, end * E), (21, end * E), (21, end * (E + 4.5)), (16, end * (E + 7)), (0, end * (E + 11)), (-16, end * (E + 7)),
-                                                    (-21, end * (E + 4.5))], SLAB - 1, DECK, axis="y")
-        prism(f"pilot_{e}", frame, "steel", [(-31, SLAB), (-31, 12.5), (-21, 4.5), (21, 4.5), (31, 12.5), (31, SLAB)], *z(w1, E))
-        box(f"draft_gear_{e}", frame, "shade", -6, 6, 12.5, SILL, *z(E - 14, w1))
+        plate = E - 0.55                                    # the end plate's inner face
+        # The deck's edge round a well, in plan: the sill's corner cut off, a short run across, then a diagonal in to the platform.
+        prism(f"deck_end_{e}", frame, "steel", zz([(-HALF, E - 16.4), (-30.5, E - 14.8), (30.5, E - 14.8), (HALF, E - 16.4)]), low, top, axis="y")
+        prism(f"deck_neck_{e}", frame, "steel", zz([(-27.3, E - 14.8), (-21.5, E - 11.6), (21.5, E - 11.6), (27.3, E - 14.8)]), SILL, top, axis="y")
+        box(f"platform_{e}", frame, "steel", -21.5, 21.5, SILL, top, *z(E - 11.6, plate))
+        point = [(21.35, E), (21.35, E + 4.3), (20.85, E + 5.0), (0, E + 11.05)]
+        prism(f"anticlimber_{e}", frame, "steel", zz([(-a, b) for a, b in point[:-1]] + point[::-1]), top - 3.2, top, axis="y")
         for side in (-1, 1):
-            s = "l" if side < 0 else "r"
-            x = lambda a, b: (min(side * a, side * b), max(side * a, side * b))
-            box(f"well_back_{e}_{s}", frame, "steel", *x(19.5, HALF), 5.5, SLAB, *z(WELL - 0.5, WELL))
-            box(f"well_side_{e}_{s}", frame, "steel", *x(16.5, 17.5), 23.5, SILL, *z(WELL, w1))
-            # (The bottom tread is 12.5 px above the track's floor: a player steps 13.6.)
-            for i, (top, inner, outer) in enumerate(((7.5, 25, 32), (15.5, 22.5, 29.5), (23, 20, 26.5), (30.5, 17.5, 23.5))):
-                box(f"step_{e}_{s}{i}", frame, "steel", *x(inner, outer), top - 1.2, top, *z(WELL, w1), mats={"east" if side > 0 else "west": "white"})
-            box(f"ditch_light_{e}_{s}", frame, "steel", *x(18.5, 22.5), 28.5, 32.5, *z(E, E + 1.5), decals=[(out, "lamp", (side * 18.5, 28.5, 0), (side * 22.5, 32.5, 0))])
-            LIGHTS.append(dict(name=f"ditch_light_{e}_{s}", at=[side * 20.5, 30.5, end * (E + 1.5)], facing="-z" if end < 0 else "+z", size=[3, 3]))
+            s = lr(side)
+            x = lambda a, b: span(side, a, b)
+            prism(f"end_plate_{e}_{s}", frame, "steel", [(side * a, b) for a, b in ((4.3, 3.2), (25.7, 3.2), (29, 6.4), (29, 30), (28.3, 30.65), (4.3, 30.65))], *z(plate, E))
+            # The well's back: the plate behind the outer treads, a diagonal, and the plate further out behind the inner ones.
+            prism(f"well_back_{e}_{s}", frame, "steel", [(end * a, b) for a, b in ((E - 13.2, 7.8), (E - 14.8, 7.8), (E - 15.4, SILL), (E - 14.8, SILL), (E - 13.2, 15.8))], *x(26.5, 30.5), axis="x")
+            prism(f"well_diagonal_{e}_{s}", frame, "steel", [(side * a, end * b) for a, b in ((26.5, E - 14.0), (26.5, E - 14.8), (23.0, E - 12.4), (23.0, E - 11.6))], 19, SILL, axis="y")
+            box(f"well_inner_back_{e}_{s}", frame, "steel", *x(16.9, 23.0), 19, SILL, *z(E - 12.4, E - 11.6))
+            for i, (y1, inner, outer, kick, back) in enumerate(((8.4, 24.1, 30.5, 3.2, 13.2), (16.3, 20.2, 26.6, 1.6, 13.2), (top - 13.4, 17.5, 23.9, 1.6, 11.6))):
+                box(f"step_{e}_{s}{i}", frame, "steel", *x(inner, outer), y1 - 0.6, y1, *z(E - back, plate), mats={"east" if side > 0 else "west": "white"})
+                box(f"step_kick_{e}_{s}{i}", frame, "steel", *x(inner, inner + 0.5), y1, y1 + kick, *z(E - back, plate))
+        box(f"end_plate_mid_{e}", frame, "steel", -4.3, 4.3, 21.4, 30.65, *z(plate, E))
+        box(f"end_plate_top_{e}", frame, "steel", -24, 24, 30.65, top, *z(plate, E))
+        if end > 0:                 # at the back, where no plow hides it, the slot's foot is closed
+            box("end_plate_low_rear", frame, "steel", -4.3, 4.3, 3.2, 10.3, *z(plate, E))
+        box(f"draft_gear_{e}", frame, "shade", -4.8, 4.8, 12.1, 21.4, *z(E - 6.4, plate))
         box(f"striker_{e}", frame, "steel", -5.5, 5.5, 13.5, 23.5, *z(E, E + 2.5), decals=[(out, "dot", (-3, 16, 0), (3, 20.6, 0))])
         box(f"coupler_carrier_{e}", frame, "steel", -4, 4, 12.5, 13.5, *z(E, E + 4))
         PIVOTS[f"coupler_{e}"] = (0, COUPLER_Y, end * E)
         coupler(f"coupler_{e}", end * E, end, COUPLER_Y)
-    # The plow, on the front pilot only (as the reference has it). Its folds: how high, and how far ahead of the plate
-    # at the middle; it sweeps back a little to each side. The lip is the pilot's width at its top and narrower at its
-    # foot; the sheets over it stand each side of the coupler.
-    folds, sweep = ((3.5, 7.7), (12.5, 3.2), (26, 2.0)), 0.05
-    fore = lambda b: float(np.interp(b, [f[0] for f in folds], [f[1] for f in folds]))
-    at = lambda a, b, back=False: V(a, b, -(E + (0 if back else fore(b) - sweep * abs(a))))
-    polys, hints = [], []
+
+    # The plow, on the front end plate only (as the reference has it): a thin sheet standing ahead of the plate,
+    # raked forward at its foot and swept back a little to each side, its lower corners cut off. It is open over
+    # the coupler and has a hole each side where the hoses hang. Along its top each side of the coupler it curls
+    # forward, taller towards the side, to a lip.
+    E = END[-1]
+    ahead = lambda y: float(np.interp(y, [1.5, 3.7, 5.6, 8.5, 10.1, 12.3, 17.8], [8.7, 7.0, 5.9, 4.5, 4.2, 3.9, 3.5]))
+    on = lambda a, y, more=0.0: (a, y, -(E + ahead(y) + more) + 0.1 * abs(a))
+    thick = (0, 0, 0.45)
+    inner = lambda y: 4.6 + (y - 10.1) * 0.817              # the sloping inner edge over the coupler
     for side in (-1, 1):
-        polys += [[at(0, 3.5), at(side * 21, 3.5), at(side * 31, 12.5), at(0, 12.5)], [at(side * 21, 3.5), at(side * 31, 12.5), at(side * 31, 12.5, True), at(side * 21, 3.5, True)]]
-        hints += [V(0, 0, -1), V(side, -0.5, 0)]
-    polys += [[at(-21, 3.5, True), at(21, 3.5, True), at(31, 12.5, True), at(-31, 12.5, True)], [at(-21, 3.5), at(0, 3.5), at(21, 3.5), at(21, 3.5, True), at(-21, 3.5, True)],
-              [at(-31, 12.5), at(0, 12.5), at(31, 12.5), at(31, 12.5, True), at(-31, 12.5, True)]]
-    hints += [V(0, 0, 1), V(0, -1, 0), V(0, 1, 0)]
-    solid("plow", frame, "steel", polys, hints=hints)
-    for side in (-1, 1):
-        front = [at(side * 7, 12.5), at(side * 31, 12.5), at(side * 31, 26), at(side * 7, 26)]
-        rear = [V(q[0], q[1], -E) for q in front]
-        solid(f"plow_upper_{'l' if side < 0 else 'r'}", frame, "steel", [front, rear] + [[front[k], front[(k + 1) % 4], rear[(k + 1) % 4], rear[k]] for k in range(4)])
-    # Over each truck's rubber springs, a bearer under the walkway each side.
+        s = lr(side)
+        rows = ((1.5, 21.0), (3.7, 23.5), (5.6, 29.0), (8.5, 30.9), (10.1, 31.1))            # a height, and how far out the sheet reaches there
+        for i, ((y0, a0), (y1, a1)) in enumerate(zip(rows, rows[1:])):
+            sheet(f"plow_{s}{i}", frame, "steel", [on(0, y0), on(side * a0, y0), on(side * a1, y1), on(0, y1)], thick)
+        sheet(f"plow_{s}4", frame, "steel", [on(side * inner(10.1), 10.1), on(side * 31.1, 10.1), on(side * 31.1, 12.3), on(side * inner(12.3), 12.3)], thick)
+        sheet(f"plow_{s}5", frame, "steel", [on(side * inner(12.3), 12.3), on(side * 12.4, 12.3), on(side * 12.4, 16.1), on(side * 9.5, 16.1)], thick)
+        sheet(f"plow_{s}7", frame, "steel", [on(side * 9.5, 16.1), on(side * 12.4, 16.1), on(side * 12.4, 17.8), on(side * 9.5, 17.8)], thick)
+        sheet(f"plow_{s}6", frame, "steel", [on(side * 21.5, 12.3), on(side * 31.1, 12.3), on(side * 31.1, 17.8), on(side * 21.5, 17.8)], thick)
+        # The curl. Its height grows towards the side and so does how far it comes forward: at each share of its
+        # height, how much further ahead it stands where it is shortest. The lip on its top is longer there.
+        tall = lambda a: 3.4 + 0.194 * (a - 12)
+        deep = lambda a: 1 + 0.6 * (a - 12) / 17
+        curl = lambda a, t, more: (side * a, 17.8 + t * tall(a), -(E + 3.5 + more) + 0.1 * a)
+        steps = ((0, 0), (0.4, 0.35), (0.7, 1.0), (0.9, 2.0), (1.0, 3.1))
+        for i, ((t0, m0), (t1, m1)) in enumerate(zip(steps, steps[1:])):
+            sheet(f"plow_curl_{s}{i}", frame, "steel", [curl(9.5, t0, m0 * deep(9.5)), curl(31.1, t0, m0 * deep(31.1)), curl(31.1, t1, m1 * deep(31.1)), curl(9.5, t1, m1 * deep(9.5))], thick)
+        lip = lambda a: 4.8 + (a - 12) * 1.2 / 17
+        sheet(f"plow_lip_{s}", frame, "steel", [curl(9.5, 1, 3.1 * deep(9.5)), curl(31.1, 1, 3.1 * deep(31.1)), curl(31.1, 1, lip(31.1)), curl(9.5, 1, lip(9.5))], (0, -0.45, 0))
+        # A ditch light on the front deck's edge each side: a lamp on a plate.
+        box(f"ditch_light_plate_{s}", frame, "steel", *span(side, 12.9, 18.4), FRONT_DECK, 43, -(E + 6.0), -(E + 5.0))
+        box(f"ditch_light_{s}", frame, "steel", *span(side, 13.1, 18.2), 37.8, 42.8, -(E + 7.8), -(E + 6.0), decals=[("north", "lamp", (side * 13.1, 37.8, 0), (side * 18.2, 42.8, 0))])
+        LIGHTS.append(dict(name=f"ditch_light_front_{s}", at=[side * 15.65, 40.3, round(-(E + 7.8), 2)], facing="-z", size=[5, 5]))
+    # On the front deck left of the middle a small round fitting under a hood, on a plate; a marker lamp in a housing
+    # on the rear platform's right.
+    box("deck_fitting_plate", frame, "black", -12.3, -8.6, FRONT_DECK, 43.4, -(E + 7.4), -(E + 5.8))
+    cylinder("deck_fitting", frame, "black", "z", (-10.35, 41.55, -(E + 9.7)), 2.3, 1.65, 8, caps=("plain", None), cap_mat="steel")
+    box("deck_fitting_hood", frame, "black", -12.1, -8.7, 42.9, 43.5, -(E + 11.4), -(E + 7.4))
+    box("marker_lamp_rear", frame, "red", 8.5, 12.1, DECK, 45.0, END[1] + 5.7, END[1] + 8.3, decals=[("south", "lamp", (8.5, 41.3, 0), (12.1, 44.9, 0))])
+    LIGHTS.append(dict(name="marker_rear", at=[10.3, 43.1, round(END[1] + 8.3, 2)], facing="+z", size=[3, 3]))
+
+    # Between the trucks: the fuel tank, round at its lower corners, its top sloping up to the middle; on the right
+    # two air reservoirs under the sill.
+    tank = [(29.4, 24.7), (31.1, 23.7), (31.5, 22.6), (31.5, 17.1), (31.2, 14.2), (30.2, 11.5), (28.7, 9.1), (26.8, 7.2), (24.4, 5.6), (21.7, 4.7), (18.8, 4.3)]
+    prism("fuel_tank", frame, "steel", [(0, 29.2)] + tank + [(-a, b) for a, b in tank[::-1]], *TANK)
+    for i, (z0, z1) in enumerate(((-86.5, -41.8), (5.5, 86.0))):
+        cylinder(f"reservoir_{i}", frame, "steel", "z", (29.15, 30.75, z0), z1 - z0, 3.9, 8)
+    # The bell hangs mouth down under the right walkway between the reservoirs, its valve box behind it. A plate
+    # hangs from the sill each side over each truck.
+    cylinder("bell", frame, "black", "y", (27.4, 30.6, -29.5), SILL - 30.6, 2.8, 8, caps=("plain", None), radius_end=1.2)
+    box("bell_valve", frame, "black", 28.5, 31.7, 32.6, SILL, -25.7, -18.3)
+    hide("up")
     for end, e in ((-1, "front"), (1, "rear")):
         for side in (-1, 1):
-            box(f"bearer_{e}_{'l' if side < 0 else 'r'}", frame, "steel", *sorted((side * 19, side * 28)), 31.5, SLAB, *sorted((end * (BOLSTER_Z - 30), end * (BOLSTER_Z + 30))))
-    # Between the trucks: the fuel tank, round at its lower corners and flat against the centre sill (nothing is seen
-    # through between them), and on the right two air reservoirs under the walkway.
-    prism("fuel_tank", frame, "steel", [(-31, SILL), (-31, 13), (-28, 8), (-22, 5), (22, 5), (28, 8), (31, 13), (31, SILL)], *TANK)
-    for i, (z0, z1) in enumerate(((-85, -42), (8, 86))):
-        cylinder(f"reservoir_{i}", frame, "steel", "z", (29.3, 31.6, z0), z1 - z0, 2.3, 8)
+            a0, a1 = (30.9, 31.6) if side > 0 else (-HALF, -31.4)
+            box(f"sill_plate_{e}_{lr(side)}", frame, "black", a0, a1, 29.2, FRONT_SILL if end < 0 else SILL, *sorted((end * 138.65, end * 147.85)))
+            hide("up")
 
-    # The nose. In plan it tapers from the cab to its front corners and comes to a shallow point; its top is flat down
-    # the middle and cut off along each side, and dark grey against glare. On the point the twin headlight, one lamp
-    # over the other, let into it; on each front face a number board; across the point the white box where the
-    # railroad's initials go.
-    # There's a way through it, right of the middle, from a door in its right front face to the cab: the door, a group
-    # of its own, hung at its outer edge and swinging in against the passage's right wall; inside it the walkway's own
-    # floor for as far as the door swings, then two steps up, the second running on under the nose's back into a
-    # stairwell in the cab's floor, where a last step up is the floor. So the nose is made as what's left of it: all of
-    # it left of the passage, all of it right, and over the passage the head of the doorway and a roof.
-    tip, corner, back = NOSE
-    w0, w1n = NOSE_W
-    # A front face runs from (w0, corner) to (0, tip): on it x = w0 * (z - tip) / (corner - tip). (xt, zt) is where the
-    # flat top's edge meets it.
-    k = (w0 - w1n) / (corner - back)
-    zt = (w1n - 14 - k * back + w0 * tip / (corner - tip)) / (w0 / (corner - tip) - k)
-    xt = w0 * (zt - tip) / (corner - tip)
-    fz = lambda a: tip + (corner - tip) * abs(a) / w0                               # a front face's place along the locomotive, this far across
-    on = lambda a, b: (a, b, fz(a))
-    shape = {}
-    for side in (-1, 1):
-        t = "l" if side < 0 else "r"
-        shape["wall_" + t] = ([V(side * w1n, DECK, back), V(side * w0, DECK, corner), V(side * w0, 70, corner), V(side * w1n, 70, back)], (side, 0, 0), "red", [])
-        shape["cut_" + t] = ([V(side * w1n, 70, back), V(side * w0, 70, corner), V(side * xt, NOSE_TOP, zt), V(side * (w1n - 14), NOSE_TOP, back)], (side, 1, 0), "grey", [])
-        marks = [(f"board_num:{ROAD_NUMBER}", on(side * 11, 65), on(side * 27.2, 58)), ("white", on(0, 54), on(side * 9.5, 46))]
-        if side > 0:
-            # The door, its outline under the board that runs on across its edge, and its window.
-            marks = [("panel", on(PASSAGE[0], 76), on(PASSAGE[1], DECK))] + marks + [("window", on(8, 75), on(14, 67))]
-        shape["front_" + t] = ([V(0, DECK, tip), V(side * w0, DECK, corner), V(side * w0, 70, corner), V(side * xt, NOSE_TOP, zt), V(0, NOSE_TOP, tip)], (side * 0.3, 0, -1),
-                               "red", marks)
-    shape["top"] = ([V(-(w1n - 14), NOSE_TOP, back), V(-xt, NOSE_TOP, zt), V(0, NOSE_TOP, tip), V(xt, NOSE_TOP, zt), V(w1n - 14, NOSE_TOP, back)], (0, 1, 0), "grey", [])
-    shape["back"] = ([V(-w1n, DECK, back), V(-w1n, 70, back), V(-(w1n - 14), NOSE_TOP, back), V(w1n - 14, NOSE_TOP, back), V(w1n, 70, back), V(w1n, DECK, back)], (0, 0, 1),
-                     "lining", [])
-    shape["foot"] = ([V(-w1n, DECK, back), V(-w0, DECK, corner), V(0, DECK, tip), V(w0, DECK, corner), V(w1n, DECK, back)], (0, -1, 0), "steel", [])
-    # Each of its faces is one painting, which every piece that's left of it shows its own part of.
-    whole_nose = []
-    for key, (poly, hint, mat, marks) in shape.items():
-        n = np.cross(poly[1] - poly[0], poly[2] - poly[0])
-        n = n / np.linalg.norm(n) * (1 if n @ V(*hint) > 0 else -1)
-        whole_nose.append(dict(key=key, poly=poly, n=n, skin=Skin(poly, n, mat, decals=marks)))
-    front = [face for face in whole_nose if face["key"] == "front_r"][0]
+
+    # ---- the nose, on the front deck. In plan two faces run back from a ridge on the middle line to rounded
+    # corners and two walls run on from there, spreading, to the cab. Each wall's top is cut off twice: a steep
+    # narrow slope, then a shallow wide one up to the flat top, both falling a little towards the front. Built in
+    # bands one over another so the headlight can stand in a recess across the ridge. Top and shallow slopes dark
+    # grey against glare.
+    # There's a way through it, right of the middle, from the door in its right front face to the cab: the door, a
+    # group of its own, hung at its outer edge and swinging in against the passage's right wall; inside it a sill at
+    # the door's foot for as far as the door swings, then two steps up, the second running on under the windshield
+    # into a stairwell in the cab's floor, where a last step up is the floor. So each band is made as what's left of
+    # it: all of it left of the passage and all of it right; of the lowest the sill between them; and of the top one
+    # the passage's roof as far back as the windshield (behind that the stairs are open to the cab over them).
+    n_front = lambda side: ((side * 0.325, 0, -0.946), 222.81)
+    n_wall = lambda side: ((side * 0.976, 0, -0.217), 76.3)
+    n_steep = lambda side: ((side * 0.886, 0.420, -0.196), 97.4)
+    n_cut = lambda side: ((side * 0.498, 0.860, -0.111), 100.0)
+    NOSE_TOP, NOSE_BACK = 78.83, -206.9
+    fz = lambda a: -(222.81 - 0.325 * abs(a)) / 0.946                 # a front face's place along, this far across
+    on = lambda a, b, out=0.0: V(a, b, fz(a)) + V(math.copysign(0.325, a), 0, -0.946) * out            # a point on a front face, or this far off it
+    unit = lambda plane: (V(*plane[0]) / np.linalg.norm(plane[0]), plane[1] / np.linalg.norm(plane[0]))
     p0, p1 = PASSAGE
-    head, ceiling, deep = 76, 78, -224          # the doorway's head (as the door's outline has it); the passage's ceiling behind it; how far back the head is that low
-    carved("nose_l", nose, cut(whole_nose, (1, 0, 0), p0, "lining"))
-    carved("nose_r", nose, cut(whole_nose, (-1, 0, 0), -p1, "lining"))
-    over = cut(cut(whole_nose, (-1, 0, 0), -p0, "lining"), (1, 0, 0), p1, "lining")
-    carved("nose_door_head", nose, cut(cut(over, (0, -1, 0), -head, "lining"), (0, 0, 1), deep, "lining"))
-    carved("nose_roof", nose, cut(cut(over, (0, -1, 0), -ceiling, "lining"), (0, 0, -1), -deep, "lining"))
-    box("headlight_front", nose, "red", -3, 3, 66, 78, tip - 0.5, tip + 3, decals=[("north", "lensv", (-2, 67, 0), (2, 77, 0))])
-    LIGHTS.append(dict(name="headlight_front", at=[0, 72, tip - 0.5], facing="-z", size=[4, 10]))
-    # The door: the front face from the passage's one side to its other, a pixel through, its window clear in both
-    # its faces. It turns on its inner corner at the outer edge, a little off the wall it comes to lie along.
-    lean = (corner - tip) / w0
-    through = math.hypot(1, lean)               # a pixel through, measured along the locomotive
-    outer = [V(p0, DECK, fz(p0)), V(p1, DECK, fz(p1)), V(p1, head, fz(p1)), V(p0, head, fz(p0))]
-    inner = [q + V(0, 0, through) for q in outer]
-    leaf = [front["skin"].face(outer, "outer"), planar(inner, -front["n"], "lining", "inner")]
-    middle = np.mean(outer + inner, 0)
-    for i in range(4):
-        edge = [outer[i], outer[(i + 1) % 4], inner[(i + 1) % 4], inner[i]]
-        n = np.cross(edge[1] - edge[0], edge[2] - edge[0])
-        leaf.append(planar(edge, n if n @ (np.mean(edge, 0) - middle) > 0 else -n, "lining", "edge%d" % i))
-    for face in leaf[1:]:
-        face.region.spec["splits"] = {"u": [], "v": []}
-    element("leaf", "door_nose", "mesh", leaf, [("inner", "panel", tuple(inner[0]), tuple(inner[2])),
-                                                   ("inner", "window", (8, 75, fz(8) + through), (14, 67, fz(14) + through))])
-    hinge = (p1 - 0.25, fz(p1) + through)
-    PIVOTS["door_nose"] = (hinge[0], DECK, hinge[1])
-    NOSE_DOOR = dict(group="door_nose", hinge=[hinge[0], round(hinge[1], 3)], swing=round(90 + math.degrees(math.atan(lean)), 2))
-    # The steps, 5 px each: the first where the door's swing ends, the second on into the cab's stairwell.
-    box("nose_step_0", nose, "lining", p0, p1, DECK, DECK + 5, -218, -211, mats={"up": "floor"})
-    box("nose_step_1", nose, "lining", p0, p1, DECK, DECK + 10, -211, STAIRWELL, mats={"up": "floor"})
+    between = lambda faces: cut(cut(faces, (-1, 0, 0), -p0, "lining"), (1, 0, 0), p1, "lining")         # what of a solid is in the passage's width
+    # A band as cut() takes it, every face of it there so that each piece cut from it is a whole solid: its back is
+    # the cab's front wall inside; where it stands on the band under it (and the faces named in `inside`, which stand
+    # against the band's other pieces) it's painted plainly.
+    def nose_band(foot, top, more=(), marks=lambda names: [], inside=()):
+        planes = {"down": ((0, -1, 0), -foot), "up": ((0, 1, 0), top), "back": ((0, 0, 1), NOSE_BACK)}
+        rounds = []
+        for side in (-1, 1):
+            planes["front", side], planes["wall", side], planes["steep", side], planes["cut", side] = n_front(side), n_wall(side), n_steep(side), n_cut(side)
+            rounds += [(("front", side), ("wall", side), 1.0), (("steep", side), ("cut", side), 0.6), (("front", side), ("cut", side), 0.7), (("front", side), ("steep", side), 0.7)]
+            if top == NOSE_TOP:
+                rounds += [(("front", side), "up", 0.7)]
+        planes.update(more)
+        polys, hints, names = hull(planes, rounds, flats=2)
+        grey = {names[key]: "grey" for key in (("cut", -1), ("cut", 1), "up") if key in names and names[key] != "up"}
+        bare = {"down": "shade" if foot == FRONT_DECK else "red", "back": "lining", **{key: "red" for key in inside}}
+        if top != NOSE_TOP:
+            bare["up"] = "red"
+        return skinned(polys, hints, names, "red", marks(names), mats={"up": "grey", **grey}, bare=bare)
+    lamp = (66.1, 76.2, 3.1, 233.46)            # the headlight's recess: its foot and top, half its width, and its back
+    sill = 38.8                                 # the door's foot, and the passage's floor inside it
+    band = nose_band(FRONT_DECK, lamp[0], marks=lambda names: [(names["front", side], "white", on(0, 63.8), on(a, 53.5)) for side, a in ((-1, -11.0), (1, 12.0))])
+    carved("nose_l", nose, cut(band, (1, 0, 0), p0, "lining"))
+    carved("nose_r", nose, cut(band, (-1, 0, 0), -p1, "lining"))
+    # (The sill in two, the piece under the door's slant on its own: a player on the platform doesn't stand on its corner.)
+    low = cut(between(band), (0, 1, 0), sill, "floor", key="floor")
+    carved("nose_sill_front", nose, cut(low, (0, 0, 1), fz(p1), "lining"))
+    carved("nose_sill", nose, cut(low, (0, 0, -1), -fz(p1), "lining"))
+    carved("nose_beside_lamp_l", nose, nose_band(lamp[0], lamp[1], more={"in": ((1, 0, 0), -lamp[2])}))
+    band = nose_band(lamp[0], lamp[1], more={"in": ((-1, 0, 0), -lamp[2])})
+    carved("nose_beside_lamp_m", nose, cut(band, (1, 0, 0), p0, "lining"))
+    carved("nose_beside_lamp_r", nose, cut(band, (-1, 0, 0), -p1, "lining"))
+    carved("nose_behind_lamp", nose, nose_band(lamp[0], lamp[1], more={"left": ((-1, 0, 0), lamp[2]), "right": ((1, 0, 0), lamp[2]), "face": ((0, 0, -1), lamp[3])},
+                                               marks=lambda names: [("north", "lensv", (-2.2, lamp[0] + 0.4, 0), (2.2, lamp[1] - 0.4, 0))], inside=("left", "right")))
+    band = nose_band(lamp[1], NOSE_TOP)
+    carved("nose_top_l", nose, cut(band, (1, 0, 0), p0, "lining"))
+    carved("nose_top_r", nose, cut(band, (-1, 0, 0), -p1, "lining"))
+    LIGHTS.append(dict(name="headlight_front", at=[0, 71.1, -lamp[3]], facing="-z", size=[4, 10]))
+    # On the right face the nose's door, a plate standing a little proud, its window high in it and clear in both its
+    # faces; the blank white box (where the railroad's initials go, between the number boards) runs on across it, a
+    # blank white disc low on it. It turns on its outer edge, where it meets the face, and comes to lie along the
+    # passage's right wall. On each face a small number board, too small for its digits, and a grab iron under it.
+    door = [on(3.5, sill, 0.9), on(p1, sill, 0.9), on(p1, 77.4, 0.9), on(3.5, 77.4, 0.9)]
+    inner = [q - V(0.325, 0, -0.946) * 0.9 for q in door]
+    marks = [("side0", kind, tuple(on(a0, b0, 0.9)), tuple(on(a1, b1, 0.9))) for kind, a0, b0, a1, b1 in (("sash", 6.6, 73.7, 13.8, 66.4), ("white", 3.5, 63.8, 12.0, 53.5), ("disc", 7.0, 51.5, 13.5, 45.0))]
+    marks += [("side1", "sash", tuple(on(6.6, 73.7)), tuple(on(13.8, 66.4)))]
+    solid("leaf", "door_nose", "red", [door, inner] + [[door[k], door[(k + 1) % 4], inner[(k + 1) % 4], inner[k]] for k in range(4)], decals=marks, mats={"side1": "lining"})
+    whole("side0")
+    hinge = on(p1 - 0.25, sill)
+    PIVOTS["door_nose"] = (round(float(hinge[0]), 3), sill, round(float(hinge[2]), 3))
+    NOSE_DOOR = dict(group="door_nose", hinge=[round(float(hinge[0]), 3), round(float(hinge[2]), 3)], swing=round(90 + math.degrees(math.atan2(0.325, 0.946)), 2))
+    # The steps: the first where the door's swing ends, the second on into the cab's stairwell. The second starts
+    # far enough behind the passage's roof for a player to stand up on it.
+    box("nose_step_0", nose, "lining", p0, p1, sill, sill + 5.2, -215.0, -202.0, mats={"up": "floor"})
+    box("nose_step_1", nose, "lining", p0, p1, sill, sill + 10.4, -202.0, STAIRWELL, mats={"up": "floor"})
+    for side in (-1, 1):
+        s = lr(side)
+        board = [on(side * 18.0, 61.1, 0.8), on(side * 26.4, 61.1, 0.8), on(side * 26.4, 65.2, 0.8), on(side * 18.0, 65.2, 0.8)]
+        sheet(f"number_board_{s}", nose, "black", board, V(-side * 0.325, 0, 0.946) * 0.8, decals=[("side0", "board", tuple(board[0]), tuple(board[2]))])
+        tube(f"board_grab_{s}", rails, "white", [(side * 26.4, 57.3, fz(26.4)), (side * 26.7, 57.3, -228.4), (side * 19.5, 57.3, -230.9), (side * 18.8, 57.3, fz(18.8))], 0.7, caps=(False, False))
+        # A grab iron on each steep slope by the cab, and a sand filler standing on each shallow one.
+        tube(f"nose_side_grab_{s}", rails, "red", [(side * 27.5, 73.8, -207.9), (side * 29.0, 74.8, -208.4), (side * 27.2, 74.65, -217.3), (side * 25.3, 73.9, -217.0)], 0.7, caps=(False, False))
+        cylinder(f"sand_filler_{s}", nose, "grey", "y", (side * 17.85, 73.7, -221.65), 6.1, 1.5, 8)
+    # Four rungs up the left face, a grab iron on the top by them and one on the right slope.
+    for i, y in enumerate((46.2, 54.6, 63.2, 71.6)):
+        r0, r1 = on(-14.2, y), on(-5.3, y)
+        drop = V(-0.325, 0, -0.946) * 1.8 + V(0, -1.0, 0)
+        tube(f"nose_rung_{i}", rails, "white", [r0, r0 + drop, r1 + drop, r1], 0.7, caps=(False, False))
+    tube("nose_top_grab", rails, "grey", [(-2.8, NOSE_TOP, -224.0), (-2.9, 80.55, -224.3), (-11.8, 80.55, -221.7), (-11.7, NOSE_TOP, -221.2)], 0.7, caps=(False, False))
+    tube("nose_slope_grab", rails, "grey", [(23.6, 74.1, -222.9), (24.5, 75.4, -224.0), (17.0, 79.4, -227.0), (15.7, 78.3, -225.7)], 0.7, caps=(False, False))
 
-    # The cab, a room on its raised floor (along its foot outside, a row of low doors on the right and louvres on the
-    # left). Its side and back walls are upright and a pixel through, with their windows cut in them and glass in the
-    # windows: in each side wall two wide ones between two narrow ones, the number under them, and one each side in the
-    # back wall, the right one in the door. The door is the back wall from the equipment hood to the cab's right corner,
-    # a group of its own that swings in on its hinge at the corner: outside it is the raised walk along the hood, a
-    # short step down. The front is a V in plan from the side walls to a point on the middle line, leaning back from the
-    # top of the nose to the eave: a slab each side, a pane of glass in each. Under them, inside, the nose's back is the
-    # front wall, the way through the nose a gap in it, and the nose's stairs come up through the floor behind the gap.
-    # The roof slopes down to each side from a flat, dark grey top; inside the ceiling is flat at the eaves. The walls
-    # and ceiling are lined a light grey green, the floor dark.
-    c0, c1, y0, y1 = CAB[0], CAB[1], CAB_FLOOR, EAVE
-    vee = 13
-    ws = lambda y: c0 + (max(y, COWL) - COWL) * 0.2875            # the windshield's side edge at this height: it leans back 2 in 7
-    base = doors("east", -198.5, -150.5, 4, 40.5, 52.5)
-    base += [("west", "louvres", (0, 51.5, z0), (0, 42.5, z1)) for z0, z1 in ((-196.5, -184.5), (-180.5, -169.5), (-163.5, -152.5))]
-    # The floor is in three: left of the stairwell, right of it, and behind it between them. One floor to look at.
-    box("cab_base_l", cab, "red", -CAB_W, PASSAGE[0], DECK, y0, c0, c1, decals=[d for d in base if d[0] == "west"], mats={"up": "floor", "east": "lining"})
-    whole("west")
-    box("cab_base_r", cab, "red", PASSAGE[1], CAB_W, DECK, y0, c0, c1, decals=[d for d in base if d[0] == "east"], mats={"up": "floor", "west": "lining"})
-    whole("east")
-    box("cab_base_m", cab, "red", PASSAGE[0], PASSAGE[1], DECK, y0, STAIRWELL, c1, mats={"up": "floor", "north": "lining"})
-    for part in ELEMENTS[-3:]:
+    # ---- the cab, a room on its raised floor (along its foot outside, a row of low doors on the right and louvres
+    # on the left). Its side and back walls are upright and a pixel through, with their windows cut in them and glass
+    # in the windows: in each side wall a small pane, two sliding ones and another small one, a ledge under them
+    # outside, the number under that; in the back wall a window on the left, and on the right the door, a group of its
+    # own, which stands a little proud of the wall over its doorway and swings in on a hinge at the corner: outside it
+    # is the raised walk along the hood, a short step down. The front is a V in plan, each half leaning back from the
+    # nose up to the eave (the windshield, a pane in each half, its lower edge dropping towards the side): a slab each
+    # side, a pixel through, its pane clear in both its faces. Under them, inside, the nose's back is the front wall,
+    # the way through the nose a gap in it, and the nose's stairs come up through the floor behind the gap. Over the
+    # eave the front is upright to the roof, which slopes up from each eave to a flat, dark grey top; inside the
+    # ceiling is flat at the eaves. The walls and ceiling are lined a light grey green, the floor dark.
+    EAVE, CAB_ROOF = 93.15, 99.52
+    n_wind = lambda side: ((side * 0.366, 0.251, -0.896), 214.0)
+    n_upright = lambda side: ((side * 0.379, 0, -0.926), 197.0)
+    pane = lambda a, y: (a, y, (0.366 * abs(a) + 0.251 * y - 214.0) / 0.896)
+    y0, c1 = CAB_FLOOR, CAB_BACK
+    planes = {"down": ((0, -1, 0), -FRONT_DECK), "up": ((0, 1, 0), EAVE), "back": ((0, 0, 1), CAB_BACK)}
+    for side in (-1, 1):
+        planes["wall", side], planes["nose", side], planes["wind", side] = ((side, 0, 0), CAB_W), n_wall(side), n_wind(side)
+    polys, hints, names = hull(planes)
+    # The windows, each as it's painted (two corners): along the cab on the side walls, across it on the back wall.
+    side_windows = [((0, 89.2, a), (0, 75.6, b)) for a, b in ((-197.4, -189.6), (-186.6, -176.1), (-176.1, -165.6), (-162.7, -154.9))]
+    rear_window, door_window = ((-30.0, 89.1, 0), (-21.3, 75.7, 0)), ((21.4, 89.1, 0), (30.0, 75.7, 0))
+    glass = []
+    for side in (-1, 1):
+        wall = names["wall", side]
+        glass += [(names["wind", side], f"windshield:5:0.56:{lr(side)}", pane(side * 1.6, 90.5), pane(side * 30.4, 75.3))]
+        glass += [(wall, "sash") + h for h in side_windows]
+        glass += [(wall, f"num:white:{ROAD_NUMBER}", (0, 61.5, -188.5), (0, 68.5, -165.5))]
+    glass += doors("east", -198.5, -150.5, 4, 40.5, 52.5)
+    glass += [("west", "louvres", (0, 51.5, z0), (0, 42.5, z1)) for z0, z1 in ((-196.5, -184.5), (-180.5, -169.5), (-163.5, -152.5))]
+    glass += [("south", "sash") + rear_window]
+    # Each of its faces is one painting; its foot and its top, which are never seen, and what of it stands in the
+    # nose, are painted as they're cut.
+    whole_cab = skinned(polys, hints, names, "red", glass, bare={"down": "shade", "up": "shade", ("nose", -1): "red", ("nose", 1): "red"}, plain=("east", "west"))
+    skin = {face["name"]: face["skin"] for face in whole_cab}
+    behind_nose = lambda faces: cut(faces, (0, 0, -1), -NOSE_BACK, "lining")            # what of a solid is behind the nose's back
+    # Up to the floor it's solid, but for the stairwell: left of it, right of it, behind it between them, and under
+    # the stairs the sill's height. One floor to look at.
+    base = behind_nose(cut(whole_cab, (0, 1, 0), y0, "floor", key="floor"))
+    carved("cab_base_l", cab, cut(base, (1, 0, 0), p0, "lining"))
+    carved("cab_base_r", cab, cut(base, (-1, 0, 0), -p1, "lining"))
+    carved("cab_base_m", cab, cut(between(base), (0, 0, -1), -STAIRWELL, "lining"))
+    carved("cab_base_well", cab, cut(cut(between(base), (0, 0, 1), STAIRWELL, "lining"), (0, 1, 0), sill, "floor", key="floor"))
+    for part in ELEMENTS[-4:] + [e for e in ELEMENTS if e["name"].startswith("nose_sill")]:
         for face in part["faces"]:
-            if face.tag == "up":
+            if face.tag == "floor":
                 face.region.spec["edges"] = False
-    # The openings, each (from, to, foot, head): along the cab on the side walls, across it on the back wall.
-    side_windows = [(z0, z1, 77.5, 89.5) for z0, z1 in ((-194, -187), (-186, -177), (-176, -167), (-166, -159))]
-    rear_door, rear_door_window, rear_window = (20, CAB_W, y0, y1), (21.5, 30.5, 76.5, 89.5), (-30.5, -21.5, 76.5, 89.5)
-    across = lambda h, z: ((h[0], h[2], z), (h[1], h[3], z))        # an opening's corners on an end wall
-    lengthways = lambda h, x: ((x, h[2], h[0]), (x, h[3], h[1]))    # and on a side wall
-    upright = c0 + 6.5                                              # the side walls are upright boxes from here back; before it, the piece that leans with the windshield
-
-    def end_corners(z):
-        return [V(-CAB_W, y0, z), V(CAB_W, y0, z), V(CAB_W, y1, z), V(-CAB_W, y1, z)]
-
-    def side_corners(x, z0, z1):
-        return [V(x, y0, z0), V(x, y0, z1), V(x, y1, z1), V(x, y1, z0)]
-
+    # The side walls, upright boxes from behind the windshield's top back; an opening is where its window is painted.
+    # Before each, up to the windshield, which leans back: a piece of the wall with that edge.
+    opening = lambda painting, h, way: tuple(sorted(q[way] for q in painted(painting, *h))) + tuple(sorted(q[1] for q in painted(painting, *h))) + ("square",)
+    upright = -199.0
+    room = cut(whole_cab, (0, -1, 0), -y0, "lining")
     side_skins = {}
     for side, facing in ((-1, "west"), (1, "east")):
         x = side * CAB_W
-        paint_out = [("sash",) + lengthways(h, x) for h in side_windows] + [(f"num:white:{ROAD_NUMBER}", (x, 61.5, -188.5), (x, 68.5, -165.5))]
-        side_skins[x] = Skin(side_corners(x, c0, c1), (side, 0, 0), "red", decals=paint_out)
-        side_skins[x].region.spec["whole"] = True
-        inside = Skin(side_corners(x - side, upright, c1 - 1), (-side, 0, 0), "lining")
-        shell_wall("x", x, -side, side_skins[x], inside,
-                   [dict(name=f"cab_wall_{facing}", group=cab, rect=(upright, c1 - 1, y0, y1), holes=[tuple(h) + ("square",) for h in side_windows])])
-        # Before it, up to the windshield's edge, which leans back: a piece of the wall with that edge.
-        prism(f"cab_wall_{facing}_front", cab, "red", [(c0, y0), (upright, y0), (upright, y1), (ws(y1), y1), (c0, COWL)], *sorted((x, x - side)), axis="x",
-              mats={"west" if side > 0 else "east": "lining"})
-    # The back wall: the wall from the left corner to the door, and the door, hung at the right corner.
-    paint_out = [("panel",) + across(rear_door, c1)] + [("window",) + across(h, c1) for h in (rear_window, rear_door_window)]
-    shell_wall("z", c1, -1, Skin(end_corners(c1), (0, 0, 1), "red", decals=paint_out),
-               Skin(end_corners(c1 - 1), (0, 0, -1), "lining", decals=[("panel",) + across(rear_door, c1 - 1)]),
-               [dict(name="cab_wall_rear", group=cab, rect=(-CAB_W, rear_door[0], y0, y1), holes=[rear_window + ("round",)]),
-                dict(name="leaf", group="door_rear", rect=rear_door, holes=[rear_door_window + ("round",)])], ends=side_skins)
-    PIVOTS["door_rear"] = (rear_door[1] - 1, y0, c1 - 1)
-    DOORS.update(rear_cab_door=dict(group="door_rear", hinge=[rear_door[1] - 1, c1 - 1], swing=-90), nose_door=NOSE_DOOR)
-    # The windshield: a slab each side of the middle line, a pixel through, its pane clear in both its faces. Each is
-    # in two pieces of one painting: the outer one stands on the nose's walls, the inner one starts at the nose's top,
-    # so that nothing of it hangs down into the way through the nose.
-    pane = lambda a, y, back=0.0: (a, y, ws(y) - vee * (1 - abs(a) / CAB_W) + back)
-    for side, s in ((-1, "l"), (1, "r")):
-        sheet = lambda a0, a1, foot, back=0.0: [V(*pane(side * a0, foot, back)), V(*pane(side * a1, foot, back)), V(*pane(side * a1, y1, back)), V(*pane(side * a0, y1, back))]
-        n = np.cross(sheet(0, CAB_W, COWL)[1] - sheet(0, CAB_W, COWL)[0], sheet(0, CAB_W, COWL)[2] - sheet(0, CAB_W, COWL)[0])
-        n = n / np.linalg.norm(n) * (-1 if n[2] > 0 else 1)
-        outside = Skin(sheet(0, CAB_W, COWL), n, "red", decals=[("window", pane(side * 2.5, 90.5), pane(side * 29.5, 78.5))])
-        inside = Skin(sheet(0, CAB_W, COWL, 1), -n, "lining", decals=[("window", pane(side * 2.5, 90.5, 1), pane(side * 29.5, 78.5, 1))])
-        for part, a0, a1, foot in (("inner", 0, PASSAGE[1] + 0.5, NOSE_TOP - 0.5), ("outer", PASSAGE[1] + 0.5, CAB_W, COWL)):
-            outer, inner = sheet(a0, a1, foot), sheet(a0, a1, foot, 1)
-            faces = [outside.face(outer, "outer"), inside.face(inner, "inner")]
-            middle = np.mean(outer + inner, 0)
-            for i in range(4):
-                edge = [outer[i], outer[(i + 1) % 4], inner[(i + 1) % 4], inner[i]]
-                m = np.cross(edge[1] - edge[0], edge[2] - edge[0])
-                faces.append(planar(edge, m if m @ (np.mean(edge, 0) - middle) > 0 else -m, "red", "edge%d" % i))
-                faces[-1].region.spec["splits"] = {"u": [], "v": []}
-            element(f"windshield_{s}_{part}", cab, "mesh", faces, None)
+        side_skins[x] = skin["wall", side]
+        inside = Skin([V(x - side, y0, upright), V(x - side, y0, c1 - 1), V(x - side, EAVE, c1 - 1), V(x - side, EAVE, upright)], (-side, 0, 0), "lining")
+        shell_wall("x", x, -side, skin["wall", side], inside,
+                   [dict(name=f"cab_wall_{facing}", group=cab, rect=(upright, c1 - 1, y0, EAVE), holes=[opening(skin["wall", side], h, 2) for h in side_windows])])
+        carved(f"cab_wall_{facing}_front", cab, behind_nose(cut(cut(room, (-side, 0, 0), -(CAB_W - 1), "lining"), (0, 0, 1), upright, "lining")))
+    # The back wall: the wall from the left corner to the doorway, and what's left of it over the doorway and at the
+    # corner beside it.
+    doorway = (20.4, CAB_W - 1, y0, 91.1)
+    end_corners = lambda z: [V(-CAB_W, y0, z), V(CAB_W, y0, z), V(CAB_W, EAVE, z), V(-CAB_W, EAVE, z)]
+    shell_wall("z", c1, -1, skin["back"], Skin(end_corners(c1 - 1), (0, 0, -1), "lining"),
+               [dict(name="cab_wall_rear", group=cab, rect=(-CAB_W, doorway[0], y0, EAVE), holes=[opening(skin["back"], rear_window, 0)]),
+                dict(name="cab_wall_rear_head", group=cab, rect=(doorway[0], CAB_W, doorway[3], EAVE)),
+                dict(name="cab_wall_rear_jamb", group=cab, rect=(doorway[1], CAB_W, y0, doorway[3]))], ends=side_skins)
+    # The door, standing proud of the wall: a leaf with its window, and over it the door's top, its outer corner cut
+    # off. It turns about the wall's inner corner and comes to lie along the right wall inside.
+    proud = 1.1
+    leaf = (20.4, 31.5, y0, 91.1, 94.8, 23.6)       # its two edges, its foot, its outer edge's top, its top, and where the top's cut starts
+    door_corners = lambda z: [V(leaf[0], y0, z), V(leaf[1], y0, z), V(leaf[1], leaf[4], z), V(leaf[0], leaf[4], z)]
+    outside = Skin(door_corners(c1 + proud), (0, 0, 1), "red", decals=[("sash",) + door_window])
+    inside = Skin(door_corners(c1), (0, 0, -1), "lining")
+    shell_wall("z", c1 + proud, -1, outside, inside, [dict(name="leaf", group="door_rear", rect=leaf[:4], holes=[opening(outside, door_window, 0)])], thick=proud, rim="red")
+    top = [(leaf[0], leaf[3]), (leaf[1], leaf[3]), (leaf[5], leaf[4]), (leaf[0], leaf[4])]
+    faces = [outside.face([V(a, b, c1 + proud) for a, b in top], "outer"), inside.face([V(a, b, c1) for a, b in top], "inner")]
+    for k in range(4):
+        (a0, b0), (a1, b1) = top[k], top[(k + 1) % 4]
+        faces.append(planar([V(a0, b0, c1), V(a1, b1, c1), V(a1, b1, c1 + proud), V(a0, b0, c1 + proud)], V(b1 - b0, a0 - a1, 0), "red", "edge%d" % k))
+        faces[-1].region.spec["splits"] = {"u": [], "v": []}
+    element("leaf_top", "door_rear", "mesh", faces, None)
+    hinge = (CAB_W - 0.25, c1 - 1)
+    PIVOTS["door_rear"] = (hinge[0], y0, hinge[1])
+    DOORS.update(rear_cab_door=dict(group="door_rear", hinge=[round(hinge[0], 3), round(hinge[1], 3)], swing=-90), nose_door=NOSE_DOOR)
+    # The windshield: what of the cab's shape is within a pixel of each leaning face, a slab each side of the middle
+    # line, its pane painted clear inside as it is outside. Each is in two pieces of one painting: the outer one
+    # stands in the nose's shoulders, the inner one starts just under the nose's top, so that nothing of it hangs down
+    # into the way through the nose. The passage's roof ends in the right one.
+    for side in (-1, 1):
+        s = lr(side)
+        n, d = unit(n_wind(side))
+        slab = cut(cut(cut(cut(whole_cab, -n, -(d - 1), "lining", key="inner"), (side, 0, 0), CAB_W - 1, "lining"), (-side, 0, 0), 0, "lining"), (0, -1, 0), -66.0, "lining")
+        for face in slab:
+            if face["key"] == "inner":
+                face["skin"] = Skin(face["poly"], face["n"], "lining", decals=[(f"windshield:5:0.56:{lr(-side)}", tuple(V(*pane(side * 1.6, 90.5)) - n), tuple(V(*pane(side * 30.4, 75.3)) - n))])
+        carved(f"windshield_{s}_inner", cab, cut(cut(slab, (side, 0, 0), 17.9, "lining"), (0, -1, 0), -(NOSE_TOP - 0.5), "lining"))
+        carved(f"windshield_{s}_outer", cab, cut(slab, (-side, 0, 0), -17.9, "lining"))
+    n, d = unit(n_wind(1))
+    carved("nose_roof", nose, cut([dict(face, mat="lining") if face.get("name") == "down" else face for face in between(band)], -n, -(d - 0.5), "lining"))
+    planes = {"down": ((0, -1, 0), -EAVE), "up": ((0, 1, 0), CAB_ROOF), "back": ((0, 0, 1), CAB_BACK)}
+    for side in (-1, 1):
+        planes["wall", side], planes["eave", side], planes["upright", side] = ((side, 0, 0), CAB_W), ((side * 0.442, 0.897, 0), 97.74), n_upright(side)
+    polys, hints, names = hull(planes)
+    solid("cab_roof", cab, "red", polys, hints=hints, mats={"up": "grey", "down": "lining"})
+    whole("down")
+    for side in (-1, 1):
+        s = lr(side)
+        box(f"cab_ledge_{s}", cab, "red", *span(side, CAB_W, CAB_W + 1.0), 72.8, 74.4, -198, -154.3)
+        # A grab iron along the roof's front edge each side, standing off the cab's front and dropping to the eave at its outer end.
+        tube(f"roof_grab_{s}", rails, "red", [(side * 4.2, 98.9, -210.8), (side * 4.9, 98.9, -212.5), (side * 19.2, 98.9, -206.85), (side * 27.6, 94.5, -203.1), (side * 27.2, 94.4, -201.3)], 0.7,
+             caps=(False, False))
 
     # The engineer's chair, on the floor by the right side windows and facing the front: a plate on the floor, a post,
     # the seat on it with a low back and a headrest, and an arm each side, fixed to the back's side and carried on a
@@ -959,11 +1218,11 @@ def build():
     # from it.
     length = math.hypot(out, split - sz0)
     run, square = ((-out) / length, (split - sz0) / length), ((split - sz0) / length, out / length)
-    on = lambda far, off: (face + out / 2 + run[0] * far + square[0] * off, (sz0 + split) / 2 + run[1] * far + square[1] * off)
+    place = lambda far, off: (face + out / 2 + run[0] * far + square[0] * off, (sz0 + split) / 2 + run[1] * far + square[1] * off)
     units = dict(brake=(deck + 10.5, 1.2, 7, 1.5), throttle=(deck + 6.5, -1.2, 7, 1.5), reverser=(deck + 2.5, 0, 6, 1.4))
     for name, (y, far, wide, half) in units.items():
-        prism(f"stand_plate_{name}", cab, "gen", [on(far - wide / 2, 0), on(far + wide / 2, 0), on(far + wide / 2, 0.3), on(far - wide / 2, 0.3)], y - half, y + half, axis="y")
-        prism(f"stand_slot_{name}", cab, "seat", [on(far - wide / 2 + 0.7, 0.3), on(far + wide / 2 - 0.7, 0.3), on(far + wide / 2 - 0.7, 0.45), on(far - wide / 2 + 0.7, 0.45)],
+        prism(f"stand_plate_{name}", cab, "gen", [place(far - wide / 2, 0), place(far + wide / 2, 0), place(far + wide / 2, 0.3), place(far - wide / 2, 0.3)], y - half, y + half, axis="y")
+        prism(f"stand_slot_{name}", cab, "seat", [place(far - wide / 2 + 0.7, 0.3), place(far + wide / 2 - 0.7, 0.3), place(far + wide / 2 - 0.7, 0.45), place(far - wide / 2 + 0.7, 0.45)],
               y - 0.5, y + 0.5, axis="y")
 
     # The three handles, each a group of its own that turns about an upright through its shaft, which stands inside
@@ -971,7 +1230,7 @@ def build():
     # middle of its swing: a flat arm out through the slot, a collar, and the grip, a round black handle thin at the
     # arm and thick at its end. (It's made pointing across the cab and then turned to the face.)
     def handle(group, y, far, reach, grip, thick):
-        shaft, z = on(far, -3)
+        shaft, z = place(far, -3)
         PIVOTS[group] = (shaft, y, z)
         first = len(ELEMENTS)
         prism("arm", group, "gen", [(shaft, z - 0.5), (shaft + 3 + reach, z - 0.5), (shaft + 3 + reach, z + 0.5), (shaft, z + 0.5)], y - 0.3, y + 0.3, axis="y")
@@ -998,149 +1257,192 @@ def build():
                   reverser=dict(group="lever_reverser", pivot=handle("lever_reverser", units["reverser"][0], units["reverser"][1], 1.0, 2.8, 0.75), swing=[-30, 30]),
                   brake=dict(group="lever_brake", pivot=handle("lever_brake", units["brake"][0], units["brake"][1], 1.3, 4.6, 0.95), swing=[-38, 38]))
 
-    rf = lambda a: ws(EAVE) - vee * (1 - abs(a) / CAB_W) - 0.5               # the roof's front edge, this far across
-    flat = 23.5
-    roof = []
-    for side in (-1, 1):
-        roof += [[V(side * CAB_W, EAVE, c1), V(side * CAB_W, EAVE, rf(CAB_W)), V(side * flat, CAB_ROOF, rf(flat)), V(side * flat, CAB_ROOF, c1)],
-                 [V(0, EAVE, rf(0)), V(side * CAB_W, EAVE, rf(CAB_W)), V(side * flat, CAB_ROOF, rf(flat)), V(0, CAB_ROOF, rf(0))]]
-    roof += [[V(-flat, CAB_ROOF, c1), V(-flat, CAB_ROOF, rf(flat)), V(0, CAB_ROOF, rf(0)), V(flat, CAB_ROOF, rf(flat)), V(flat, CAB_ROOF, c1)],
-             [V(-CAB_W, EAVE, c1), V(-CAB_W, EAVE, rf(CAB_W)), V(0, EAVE, rf(0)), V(CAB_W, EAVE, rf(CAB_W)), V(CAB_W, EAVE, c1)],
-             [V(-CAB_W, EAVE, c1), V(-flat, CAB_ROOF, c1), V(flat, CAB_ROOF, c1), V(CAB_W, EAVE, c1)]]
-    solid("cab_roof", cab, "red", roof, hints=[V(-1, 1, 0), V(-0.3, 0, -1), V(1, 1, 0), V(0.3, 0, -1), V(0, 1, 0), V(0, -1, 0), V(0, 0, 1)], mats={"up": "grey", "down": "lining"})
 
-    # The equipment hood behind the cab, the tallest part: an air intake grille high on each side, a screened opening
-    # on the left, tall cabinet doors on the right. From the engine hood forward to the grilles' front its lower part
-    # stands out a little: the doors. On its top the exhaust.
-    t0, t1 = TALL
+    # ---- the equipment hood behind the cab, the tallest part: an air intake grille high on each side, a screened
+    # opening on the left, tall cabinet doors on the right. From the engine hood forward to the grilles' front its
+    # lower part stands out a little: the doors. Its back length has its top edges cut off a little and the
+    # exhaust's well let into its top; its front length has a foothold let into the top's left edge.
+    HOOD_W = 19.1
+    t0, t_mid, t1, TALL_TOP = CAB_BACK, -86.6, -14.9, 99.21
     marks = [("east", "panel", (0, 98, z0), (0, y0, z1)) for z0, z1, y0 in ((-146.5, -129.5, 56), (-128.5, -113.5, 76), (-112.5, -93.5, 76))]
     marks += [("east", "panel", (0, 75, -128.5), (0, 56, -88.5)), ("west", "mesh", (0, 98, -125.5), (0, 81, -111.5)), ("west", "panel", (0, 98, -100.5), (0, 76, -88.5))]
-    box("equipment_hood", hood, "red", -HOOD_W, HOOD_W, DECK, TALL_TOP, t0, t1, mats={"up": "grey"}, decals=marks)
-    whole("east", "west")
+    step = (-12.7, -138.6, -128.5, 97.1)            # a foothold let into the top's left edge: its inner side, its two ends, its floor
+    box("equipment_hood", hood, "red", step[0], HOOD_W, DECK, TALL_TOP, t0, t_mid, mats={"up": "grey"}, decals=[m for m in marks if m[0] == "east"])
+    whole("east")
+    hide("down", "north", "south")
+    for i, (z0, z1, top) in enumerate(((t0, step[1], TALL_TOP), (step[1], step[2], step[3]), (step[2], t_mid, TALL_TOP))):
+        box(f"equipment_hood_l{i}", hood, "red", -HOOD_W, step[0], DECK, top, z0, z1, mats={"up": "grey"}, decals=[m for m in marks if m[0] == "west"] if i == 2 else None)
+        whole("west")
+        hide("down", "east", *(("north",), ("north", "south"), ("south",))[i])
+    well = (-29.5, -22.6, 9.0, 93.9)            # the exhaust's well in the top: its two ends, half its width, its floor
+    EXHAUSTS.append([0, round(well[3] + 0.4, 2), round((well[0] + well[1]) / 2, 2)])
+    def hood_back(name, z0, z1, x0=-HOOD_W, x1=HOOD_W, top=TALL_TOP, skip=()):
+        planes = {"down": ((0, -1, 0), -DECK), "up": ((0, 1, 0), top), "front": ((0, 0, -1), -z0), "back": ((0, 0, 1), z1), ("wall", -1): ((-1, 0, 0), -x0), ("wall", 1): ((1, 0, 0), x1)}
+        rounds = [(("wall", side), "up", 0.6) for side in (-1, 1) if abs((x0, x1)[side > 0]) == HOOD_W and top == TALL_TOP]
+        polys, hints, names = hull(planes, rounds, flats=1, skip=("down",) + tuple(skip))
+        solid(name, hood, "red", polys, hints=hints, mats={"up": "grey" if top == TALL_TOP else "black"})
+    hood_back("equipment_hood_back", t_mid, well[0], skip=("front",))
+    hood_back("equipment_hood_end", well[1], t1)
+    hood_back("equipment_hood_well_l", well[0], well[1], x1=-well[2], skip=("front", "back"))
+    hood_back("equipment_hood_well_r", well[0], well[1], x0=well[2], skip=("front", "back"))
+    hood_back("equipment_hood_well", well[0], well[1], x0=-well[2], x1=well[2], top=well[3], skip=("front", "back", ("wall", -1), ("wall", 1)))
     for side, wall in ((-1, "west"), (1, "east")):
-        s = "l" if side < 0 else "r"
-        x = lambda a, b: (min(side * a, side * b), max(side * a, side * b))
-        panels = doors(wall, -38.5, -14.5, 4, 42.5, 80.5) + [(wall, "panel", (0, 80.5, -78.5), (0, 42.5, -65.5)), (wall, "panel", (0, 56.5, -50.5), (0, 42.5, -42.5))]
+        s = lr(side)
+        x = lambda a, b: span(side, a, b)
+        panels = doors(wall, -40.5, -15.5, 3, 42.5, 80.5) + [(wall, "panel", (0, 80.5, -78.5), (0, 42.5, -65.5)), (wall, "panel", (0, 56.5, -50.5), (0, 42.5, -42.5))]
         if side > 0:
-            panels += [(wall, "white", (0, 72.5, -54.5), (0, 61.5, t1)), (wall, "white", (0, 57.5, -26.5), (0, 46.5, t1))]
-        box(f"hood_doors_{s}", hood, "red", *x(HOOD_W, 21.5), DECK, 81.5, -86.5, t1, decals=panels)
+            panels += [(wall, "white", (0, 72.5, -54.5), (0, 61.5, t1)), (wall, "white", (0, 55.5, -26.5), (0, 45.0, t1))]
+        box(f"hood_doors_{s}", hood, "red", *x(HOOD_W, 21.6), DECK, 81.7, -86.0, t1, decals=panels)
         whole(wall)
-        box(f"intake_grille_{s}", hood, "red", *x(HOOD_W, 20.5), 81.5, TALL_TOP - 0.5, -80.5, -38.5, decals=[(wall, "louvres", (0, 97.5, -79.5), (0, 82.5, -39.5))])
+        hide("down", "west" if side > 0 else "east")
+        box(f"intake_grille_{s}", hood, "red", *x(HOOD_W, 21.2), 82.7, 98.6, -78.6, -38.6, decals=[(wall, "louvres", (0, 97.6, -77.6), (0, 83.7, -39.6))])
         whole(wall)
-    box("exhaust", hood, "black", -10, 8, TALL_TOP, TALL_TOP + 1.5, -30, -22, decals=[("up", "dot", (-9, 0, -29), (7, 0, -23))])
-    EXHAUSTS.append([-1, TALL_TOP + 1.9, -26])
-    # Beside it on the right a long low box under a raised walk, a step at its back end. On the left a tall box against
-    # the cab, a deck on from it at the cab floor's height, a box under the deck's back end, and three steps down from
-    # that to the walkway.
-    box("walk_box_r", hood, "red", HOOD_W, CAB_W, DECK, 53.5, t0, -86.5, mats={"up": "steel"}, decals=doors("east", -146.5, -89.5, 3, 40.5, 52.5))
-    box("walk_step_r", hood, "red", 21.5, CAB_W, DECK, 46, -86.5, -79.5, mats={"up": "steel"})
-    box("tall_box_l", hood, "red", -CAB_W, -HOOD_W, DECK, 75.5, t0, -126.5, mats={"up": "grey"}, decals=[("west", "panel", (0, 73.5, -146.5), (0, 40.5, -128.5))])
-    box("high_walk_l", hood, "steel", -CAB_W, -HOOD_W, 59, 60, -126.5, -86.5)
-    box("walk_box_l", hood, "red", -CAB_W, -21.5, DECK, 60, -86.5, -56.5, mats={"up": "steel"}, decals=[("west", "panel", (0, 58, -84.5), (0, 40, -58.5))])
-    for i, top in enumerate((45.5, 52.5)):
-        box(f"walk_step_l{i}", hood, "red", -CAB_W, -21.5, DECK, top, -46.5 - 5 * i, -41.5 - 5 * i, mats={"up": "steel"})
-    box("walk_step_l2", hood, "red", -CAB_W, -21.5, DECK, 60, -56.5, -51.5, mats={"up": "steel"})
-    # The guard: a sheet along the raised walk's outer edge from the tall box back, standing on the walk, and on down
-    # beside the stairs to the walkway, its top edge falling with the handrail over it and its foot cut to the steps.
-    casting("walk_guard_l", hood, "red", [(-126.5, 60), (-126.5, 73), (-58, 73), (-39, 54), (-39, DECK), (-41.5, DECK), (-41.5, 45.5), (-46.5, 45.5), (-46.5, 52.5),
-                                           (-51.5, 52.5), (-51.5, 60)], -CAB_W, -CAB_W + 0.5)
+    # On the left doors a barred screen standing off them; on the left of the radiators' hood four doors standing a little proud.
+    box("door_screen_l", hood, "red", -23.7, -21.6, 65.1, 80.2, -81.4, -42.2, decals=[("west", "mesh", (0, 79.2, -80.4), (0, 66.1, -43.2))])
+    whole("west")
+    # Beside it on the right a long low box under a raised walk, two open steps at its back end between it and a
+    # cheek plate on the sill. On the left a tall box against the cab (cut away low at its front, a smaller box in
+    # the gap), a deck on from it at the cab floor's height, a low rounded cover under the deck's front, a box under
+    # its back end, and steps down from that to the walkway behind a plate on the sill.
+    box("walk_box_r", hood, "red", HOOD_W, HALF, DECK, 53.72, t0, -87.24, mats={"up": "steel"}, decals=doors("east", -146.5, -89.5, 3, 40.5, 52.5))
+    hide("down", "west", "north")
+    for i, (top, z1) in enumerate(((49.61, -81.3), (42.81, -79.1))):
+        box(f"walk_step_r{i}", hood, "steel", 21.6, 31.8, top - 1, top, -87.24, z1)
+    prism("walk_cheek_r", hood, "red", [(-87.24, DECK), (-78.8, DECK), (-78.8, 47.0), (-82.5, 53.72), (-87.24, 53.72)], 31.8, HALF, axis="x")
+    box("tall_box_l", hood, "red", -HALF, -HOOD_W, DECK, 75.32, -141.85, -126.45, mats={"up": "grey"}, decals=[("west", "panel", (0, 73.5, -140.5), (0, 40.5, -128.5))])
+    hide("down", "east")
+    box("tall_box_front_l", hood, "red", -HALF, -HOOD_W, 53.1, 75.32, t0, -141.85, mats={"up": "grey"})
+    hide("east", "north", "south")
+    box("tall_box_foot_l", hood, "red", -30.2, -22.2, DECK, 50.4, t0, -142.4)
+    box("high_walk_l", hood, "steel", -HALF, -20.9, 58.94, 60.0, -125.9, -86.0)
+    box("walk_guard_l", hood, "red", -HALF, -31.7, 62.7, 69.0, -125.9, -60.1)
+    cover = [(-HOOD_W, DECK), (-30.8, DECK), (-30.8, 40.6), (-30.3, 42.0), (-29.2, 43.3), (-27.9, 44.1), (-HOOD_W, 45.7)]
+    prism("walk_cover_l", hood, "red", cover, -126.45, -98.8)
+    box("walk_box_l", hood, "red", -HALF, -21.6, DECK, 60.0, -86.0, -55.2, mats={"up": "steel"}, decals=[("west", "panel", (0, 58, -83.5), (0, 40, -57.5))])
+    for i, (top, z0, z1) in enumerate(((52.57, -55.2, -48.84), (45.67, -48.84, -42.47))):
+        box(f"walk_step_l{i}", hood, "red", -31.5, -21.6, DECK, top, z0, z1, mats={"up": "steel"})
+    prism("walk_cheek_l", hood, "red", [(-55.2, DECK), (-40.4, DECK), (-40.4, 56.2), (-55.2, 68.5)], -HALF, -31.5, axis="x")
+    prism("walk_cheek_top_l", hood, "red", [(-60.1, 60.0), (-55.2, 60.0), (-55.2, 68.5), (-55.8, 69.0), (-60.1, 69.0)], -HALF, -31.5, axis="x")
 
     # The engine hood: lower, a row of tall doors along each side, and along each side of its dark grey top a red strip
     # of hatches from its front end most of the way back. Blank white where the railroad's name and emblem go:
     # on the right the emblem's disc towards the back and the name's two lines forward of it, running on over the
     # equipment hood's doors; on the left the disc at the front and the lines back from it, on over the radiators' doors.
-    e0, e1 = ENGINE
+    ENGINE_W, ENGINE_TOP = 19.3, 93.2
+    e0, e1 = t1, 84.9
     marks = []
     for wall in ("east", "west"):
         marks += [(wall, "panel", (0, 87.5, e0 + 1), (0, 42.5, -4.5))] + doors(wall, -4.5, e1, 9, 42.5, 87.5)
-    marks += [("east", "disc", (0, 83.5, 45.5), (0, 43.5, 85.5)), ("east", "white", (0, 72.5, e0), (0, 61.5, 42.5)), ("east", "white", (0, 57.5, e0), (0, 46.5, 42.5))]
-    marks += [("west", "disc", (0, 83.5, -13.5), (0, 43.5, 26.5)), ("west", "white", (0, 72.5, 28.5), (0, 61.5, e1)), ("west", "white", (0, 57.5, 28.5), (0, 46.5, e1))]
-    box("engine_hood", hood, "red", -HOOD_W, HOOD_W, DECK, ENGINE_TOP, e0, e1, mats={"up": "grey"}, decals=marks)
+    marks += [("east", "disc", (0, 79.5, 46.5), (0, 41.5, 84.5)), ("east", "white", (0, 72.5, e0), (0, 61.5, 42.5)), ("east", "white", (0, 55.5, e0), (0, 45.0, 40.0))]
+    marks += [("west", "disc", (0, 79.5, -12.5), (0, 41.5, 25.5)), ("west", "white", (0, 72.5, 28.5), (0, 61.5, e1)), ("west", "white", (0, 55.5, 30.5), (0, 45.0, e1))]
+    box("engine_hood", hood, "red", -ENGINE_W, ENGINE_W, DECK, ENGINE_TOP, e0, e1, mats={"up": "grey"}, decals=marks)
     whole("east", "west")
+    hide("down", "north")
     for side in (-1, 1):
-        a0, a1 = sorted((side * 6.5, side * HOOD_W))
-        box(f"hatch_{'l' if side < 0 else 'r'}", hood, "red", a0, a1, ENGINE_TOP, ENGINE_TOP + 0.5, e0, 67.5,
-            decals=[("up", "panel", (a0, 0, e0), (a1, 0, 27.5)), ("up", "panel", (a0, 0, 27.5), (a1, 0, 67.5))])
+        a0, a1 = span(side, 6.3, 16.9)
+        box(f"hatch_{lr(side)}", hood, "red", a0, a1, ENGINE_TOP, 93.73, -12.1, 66.8,
+            decals=[("up", "panel", (a0, 0, -12.1), (a1, 0, 27.5)), ("up", "panel", (a0, 0, 27.5), (a1, 0, 66.8))])
         whole("up")
-    box("horn_post", hood, "black", -1, 1, ENGINE_TOP, ENGINE_TOP + 5, 38.2, 39.8)
+    box("horn_post", hood, "black", -1, 1, ENGINE_TOP, ENGINE_TOP + 6.6, 38.2, 39.8)
     for i, (a, z0, z1) in enumerate(((-2.6, 39, 32), (2.6, 39, 33), (0, 39, 45))):
         wide = ("hole", None) if z1 < z0 else (None, "hole")
-        cylinder(f"horn_{i}", hood, "black", "z", (a, ENGINE_TOP + 5.6, min(z0, z1)), abs(z1 - z0), 1.6 if z1 < z0 else 0.7, 8, caps=wide, radius_end=0.7 if z1 < z0 else 1.6)
+        cylinder(f"horn_{i}", hood, "black", "z", (a, ENGINE_TOP + 7.2, min(z0, z1)), abs(z1 - z0), 1.6 if z1 < z0 else 0.7, 8, caps=wide, radius_end=0.7 if z1 < z0 else 1.6)
 
-    # The radiators: the hood's walls up to the wings, which flare out over the walkways and close in again to a flat
-    # top; the intake grilles on the wings' slanted undersides, three to a side; three fans in the top.
-    r0, r1 = RADIATOR
+    # The radiators: the hood's walls, a narrow neck, and over it the radiator cores standing out over the walkways:
+    # on each side a slanted underside carrying the intake grilles, three to a side between ribs, an upright edge,
+    # and a slope in to the flat top. Along each side of the top a raised strip, and between them three fans.
+    r0, r1, WING, RADIATOR_TOP = e1, 191.7, 72.5, 97.98
     marks = doors("east", r0 + 3, r1 - 3, 10, 40.5, 71.5) + doors("west", r0 + 3, r1 - 3, 10, 40.5, 71.5)
-    marks += [("west", "white", (0, WING, r0), (0, 61.5, 124.5)), ("west", "white", (0, 57.5, r0), (0, 46.5, 97.5))]      # the name's lines run on, the upper one just under the wing
-    box("radiator_hood", hood, "red", -HOOD_W, HOOD_W, DECK, WING, r0, r1, decals=marks)
+    marks += [("west", "white", (0, WING, r0), (0, 61.5, 124.5)), ("west", "white", (0, 55.5, r0), (0, 45.0, 97.5))]      # the name's lines run on, the upper one just under the neck
+    box("radiator_hood", hood, "red", -ENGINE_W, ENGINE_W, DECK, WING, r0, r1, decals=marks)
     whole("east", "west")
-    wing = [(-21, WING), (-31.5, 92), (-31.5, 94), (-26, RADIATOR_TOP), (26, RADIATOR_TOP), (31.5, 94), (31.5, 92), (21, WING)]
-    slope = lambda side, y: side * (21 + (y - WING) * 10.5 / 19)
-    grilles = [(tag, "louvres", (slope(side, 90.5), 90.5, r0 + 1.5 + 35 * i), (slope(side, 74.5), 74.5, r0 + 34.5 + 35 * i)) for tag, side in (("side0", -1), ("side6", 1)) for i in range(3)]
-    prism("radiator_wings", hood, "red", wing, r0, r1, decals=grilles)
-    whole("side0", "side6")
-    for i, zc in enumerate(FANS):
-        cylinder(f"fan_{i}", hood, "black", "y", (0, RADIATOR_TOP - 0.5, zc), 4, 13.5, 12, caps=(None, "fan"), cap_mat="steel")
+    hide("down", "north", "south")
+    box("radiator_neck", hood, "red", -18.3, 18.3, WING, 74.3, r0, r1)
+    hide("up", "down", "north", "south")
+    box("radiator_doors_l", hood, "red", -20.32, -ENGINE_W, 41.1, 67.0, 145.6, 190.8, decals=doors("west", 145.6, 190.8, 4, 41.1, 67.0))
+    whole("west")
+    FAN_DECK = 96.94                # the top is let down this far between the strips, where the fans stand
+    wing = [(-18.9, 74.3), (18.9, 74.3), (31.1, 90.0), (31.1, 94.8), (27.0, FAN_DECK), (-27.0, FAN_DECK), (-31.1, 94.8), (-31.1, 90.0)]
+    slope = lambda side, y: side * (18.9 + (y - 74.3) * 12.2 / 15.7)
+    grilles = [(tag, "louvres", (slope(side, 89.0), 89.0, z0), (slope(side, 75.3), 75.3, z1)) for tag, side in (("side7", -1), ("side1", 1)) for z0, z1 in ((85.6, 119.3), (121.4, 155.1), (157.3, 191.0))]
+    prism("radiator_wings", hood, "red", wing, r0, r1, decals=grilles, mats={"up": "grey"})
+    whole("side7", "side1")
+    for side in (-1, 1):
+        prism(f"radiator_shoulder_{lr(side)}", hood, "red", [(side * 16, FAN_DECK), (side * 27.0, FAN_DECK), (side * 25.0, RADIATOR_TOP), (side * 16, RADIATOR_TOP)], r0, r1, mats={"up": "grey"})
+        box(f"radiator_strip_{lr(side)}", hood, "grey", *span(side, 16, 19.3), RADIATOR_TOP, 99.57, 89.0, 187.5)
+    for i, (z0, z1) in enumerate(((r0, 88.9), (187.5, r1))):
+        box(f"radiator_top_end_{i}", hood, "grey", -16, 16, FAN_DECK, RADIATOR_TOP, z0, z1)
+    for i, zc in enumerate((105.85, 138.45, 170.9)):
+        cylinder(f"fan_{i}", hood, "black", "y", (0, FAN_DECK, zc), 3.86, 14.0, 12, caps=(None, "fan"), cap_mat="steel")
 
-    # The dynamic brake hood at the back, ending where the step wells start (the platform is behind it): screens low in
-    # its sides, a slot under them, louvres above; its end's corners cut off below an overhanging top, a louvre on each
-    # cut face; on the end the twin headlight, the number, and the rungs of a ladder left of the middle. In its top the
-    # brake's fan.
-    d0, d1, d2, d3 = REAR
-    foot = [(-HOOD_W, d0), (HOOD_W, d0), (HOOD_W, d1), (12, d2), (-12, d2), (-HOOD_W, d1)]
+    # The dynamic brake hood at the back: screens low in its sides, a slot under them, louvres above; its end's corners
+    # cut off below an overhanging top, a louvre on each cut face; on the end the twin headlight (right of the middle,
+    # beside the ladder) and a ladder of rungs left of the middle, the end itself plain red as the reference's is.
+    # On its top a plate carrying the brake's fan.
+    d0, d1, d2, d3, REAR_TOP, OVERHANG = r1, 225.7, 234.4, 241.59, 98.51, 88.95
+    foot = [(-ENGINE_W, d0), (ENGINE_W, d0), (ENGINE_W, d1), (12.03, d2), (-12.03, d2), (-ENGINE_W, d1)]
     marks = []
     for wall in ("east", "west"):
-        marks += [(wall, "mesh", (0, 73, d0 + 2), (0, 55, d0 + 11.5)), (wall, "mesh", (0, 73, d0 + 12.5), (0, 55, d1 - 1)), (wall, "dot", (0, 53, d0 + 2), (0, 47, d1 - 2)),
+        marks += [(wall, "mesh", (0, 73, d0 + 2), (0, 55, d0 + 17)), (wall, "mesh", (0, 73, d0 + 18), (0, 55, d1 - 1)), (wall, "dot", (0, 53, d0 + 2), (0, 47, d1 - 2)),
                   (wall, "louvres", (0, 97, d0 + 4), (0, 82, d1 - 4))]
-    slanted = lambda a: d1 + (d2 - d1) * (HOOD_W - abs(a)) / (HOOD_W - 12)
-    marks += [(tag, "louvres", (side * 17.5, 73, slanted(17.5)), (side * 13.5, 58, slanted(13.5))) for tag, side in (("side2", 1), ("side4", -1))]
-    prism("brake_hood", hood, "red", foot, DECK, REAR_TOP, axis="y", decals=marks)
+    slant = lambda a: d1 + (d2 - d1) * (ENGINE_W - abs(a)) / (ENGINE_W - 12.03)
+    marks += [(tag, "louvres", (side * 17.5, 73, slant(17.5)), (side * 13.5, 58, slant(13.5))) for tag, side in (("side2", 1), ("side4", -1))]
+    prism("brake_hood", hood, "red", foot, DECK, REAR_TOP, axis="y", decals=marks, mats={"up": "grey"})
     whole("east", "west")
-    box("brake_hood_end", hood, "red", -12, 12, DECK, REAR_TOP, d2, d3,
-        decals=[("south", "lensv", (-2, 81, 0), (2, 91, 0)), ("south", f"num:white:{ROAD_NUMBER}", (-11, 63, 0), (12, 70, 0))])
-    LIGHTS.append(dict(name="headlight_rear", at=[0, 86, d3], facing="+z", size=[4, 10]))
+    hide("down", "north")
+    box("brake_hood_end", hood, "red", -12.03, 12.03, DECK, REAR_TOP, d2, d3, mats={"up": "grey"})
+    box("headlight_rear", hood, "red", -1.3, 4.3, 78.3, 87.6, d3, d3 + 0.5, decals=[("south", "lensv", (-0.5, 78.8, 0), (3.5, 87.1, 0))])
+    LIGHTS.append(dict(name="headlight_rear", at=[1.5, 83, d3 + 0.5], facing="+z", size=[4, 9]))
     for side in (-1, 1):
-        prism(f"brake_hood_overhang_{'l' if side < 0 else 'r'}", hood, "red", [(side * HOOD_W, d1), (side * HOOD_W, d3 - 3.75), (side * 12, d3), (side * 12, d2)], 90, REAR_TOP, axis="y")
-    box("brake_fan_base", hood, "black", -15.5, 15.5, REAR_TOP, REAR_TOP + 1, 194, 222)
-    cylinder("brake_fan", hood, "black", "y", (0, REAR_TOP + 1, 208), 1.5, 13, 12, caps=(None, "fan"), cap_mat="steel")
-    for i, y in enumerate((52, 62, 72, 82, 92)):
-        box(f"rung_{i}", rails, "white", -10, -3, y - 0.5, y + 0.5, d3 + 1.4, d3 + 2.2)
-        for a in (-10, -3.8):
-            box(f"rung_leg_{i}_{a}", rails, "white", a, a + 0.8, y - 0.5, y + 0.5, d3, d3 + 1.4)
+        prism(f"brake_hood_overhang_{lr(side)}", hood, "red", [(side * ENGINE_W, d1), (side * ENGINE_W, 237.8), (side * 12.03, d3), (side * 12.03, d2)], OVERHANG, REAR_TOP, axis="y", mats={"up": "grey"})
+    prism("brake_fan_base", hood, "black", [(-18, 192.4), (18, 192.4), (18, 225.8), (10.8, 233.0), (-10.8, 233.0), (-18, 225.8)], REAR_TOP, 100.0, axis="y")
+    cylinder("brake_fan", hood, "black", "y", (0, 100.0, 212.2), 0.8, 15.0, 12, caps=(None, "fan"), cap_mat="steel")
 
-    # Handrails, red, all of a piece. Along each side on stanchions off the sill, from the white post at the rear step
-    # well's inner end forward, rising over the raised walks (the left one higher, and climbing once more) and running
-    # 3 px on along the cab's side, which carries it. At each step well a white post either end of it, from the walkway
-    # at the inner end and from the bottom tread at the outer, over the pilot plate; from the outer post a rail in over
-    # the well's end to the platform's corner, out along the platform's side to its end and across the end, on posts.
-    # And from each front well's inner post a rail back along the nose to the cab's corner.
-    def level(run, z):
-        # A rail's height at z, between the corners of its run.
-        for (z0, y0), (z1, y1) in zip(run, run[1:]):
-            if min(z0, z1) <= z <= max(z0, z1):
-                return y0 + (y1 - y0) * (z - z0) / (z1 - z0)
-    rail = (RAIL_Y - 0.5, RAIL_Y + 0.5)
-    for side, run, posts, high in ((1, [(WELL - 1.5, RAIL_Y), (-70, RAIL_Y), (-88, 75), (CAB[1] - 3, 75)], (-90, -113, -143), 53.5),
-                                   (-1, [(WELL - 1.5, RAIL_Y), (-36, RAIL_Y), (-58, 81), (-117, 81), (-128, 91), (CAB[1] - 3, 91)], (-60, -81, -106, -138), 60)):
-        s = "l" if side < 0 else "r"
-        x = (min(side * 32, side * 33), max(side * 32, side * 33))
-        pipe(f"handrail_{s}", rails, "red", run, "zy", *x)
-        for i, zc in enumerate((216, 191, 166, 141, 114, 87, 61, 36, 10, -15) + ((-41, -62) if side > 0 else (-31,))):
-            box(f"stanchion_{s}{i}", rails, "red", *x, DECK, RAIL_Y - 0.5, zc - 0.5, zc + 0.5)
-        for i, zc in enumerate(posts):
-            box(f"stanchion_high_{s}{i}", rails, "red", *x, DECK, level(run, zc) - 0.5, zc - 0.5, zc + 0.5)
-        for end in (-1, 1):
-            z = lambda a, b: (min(end * a, end * b), max(end * a, end * b))
-            box(f"step_post_{s}{end}0", rails, "white", *x, DECK, RAIL_Y + 0.5, *z(WELL - 1.5, WELL - 0.5))
-            box(f"step_post_{s}{end}1", rails, "white", *x, 6.3, RAIL_Y + 0.5, *z(E - 1, E))
-            box(f"corner_rail_{s}{end}", rails, "red", *sorted((side * 20.5, side * 32)), *rail, *z(E - 1, E))
-            box(f"corner_rail_side_{s}{end}", rails, "red", *sorted((side * 19.5, side * 20.5)), *rail, *z(E - 1, E + 3.5))
-        box(f"nose_rail_{s}", rails, "red", *x, *rail, -(WELL - 1.5), CAB[0] + 3)
-    for end, e in ((-1, "front"), (1, "rear")):
-        z = sorted((end * (E + 3.5), end * (E + 4.5)))
-        box(f"end_rail_{e}", rails, "red", -20.5, 20.5, *rail, *z)
-        for i, a in enumerate((-20.5, -7.5, 6.5, 19.5)):
-            box(f"end_post_{e}{i}", rails, "red", a, a + 1, DECK, RAIL_Y - 0.5, *z)
+
+    # ---- handrails, grab irons and rungs: bars 0.8 px across (grab irons a little thinner). Along each side a rail
+    # just outside the sill on stanchions bolted to the sill's face (a thin rod, a thicker head the rail runs
+    # through); it climbs at the front over the raised walks, the left one in two steps to run on to the cab's
+    # back. At its back end each turns in over the walkway and comes down the step well's corner, white, leaning
+    # out to the sill. Red, as the reference has them; whatever is climbed by is white.
+    rx = 32.6
+    lines = {1: [(-147.6, 74.95), (-88.6, 74.95), (-70.6, 58.8)],
+             -1: [(-147.6, 91.8), (-128.2, 91.8), (-116.4, 80.85), (-58.9, 80.85), (-34.5, 58.8)]}
+    posts = {1: [(-143.75, 51.2, 74.95), (-113.85, 53.72, 74.95), (-90.45, 53.72, 74.95)] + [(zc, 35.8, 58.8) for zc in (-62.85, -41.5)],
+             -1: [(-145.85, 75.32, 91.8), (-106.75, 35.8, 80.85), (-81.5, 60.0, 80.85), (-60.55, 60.0, 80.85), (-31.95, 35.8, 58.8)]}
+    both = [(zc, 35.8, 58.8) for zc in (-16.0, 9.45, 34.95, 60.45, 85.95, 112.55, 139.55, 164.75, 189.75, 223.55)]
+    zr = END[1] - 14.1                  # the plane the rail comes down the rear well's corner in
+    for side in (-1, 1):
+        s = lr(side)
+        run = [(side * rx, y, z) for z, y in lines[side]] + [(side * rx, 58.8, END[1] - 18.6)]
+        drop = [(side * 28.6, 58.8, zr - 0.2), (side * 28.45, 43.3, zr), (side * 31.4, 38.3, zr), (side * 31.5, 22.3, zr), (side * 30.8, 21.3, zr)]
+        tube(f"handrail_{s}", rails, ["red"] * (len(run) - 1) + ["white"] * len(drop), run + drop, 0.8, caps=(False, True))
+        for i, (zc, foot, rail) in enumerate(posts[side] + both):
+            box(f"stanchion_{s}{i}", rails, "red", *span(side, HALF, HALF + 0.65), foot, rail - 1.2, zc - 0.4, zc + 0.4)
+            box(f"stanchion_head_{s}{i}", rails, "red", *span(side, HALF, HALF + 1.05), rail - 1.2, rail + 0.5, zc - 0.75, zc + 0.75)
+        # Each end: a rail from a gap in the middle out along the pointed platform's edge on two posts, turning
+        # back and down to the end plate's corner and on down, white, leaning out, as the grab beside the steps.
+        for end, e in ((-1, "front"), (1, "rear")):
+            E, top = END[end], (FRONT_DECK if end < 0 else DECK)
+            path = [(5.8, top + 20.1, E + 8.2), (19.2, top + 20.1, E + 3.95), (20.1, top + 17.5, E + 1.6), (21.0, top + 14.0, E + 0.3), (30.5, top - 0.3, E + 0.3), (30.8, top - 2.1, E + 0.3),
+                    (30.8, top - 14.6, E + 0.3), (28.4, top - 15.5, E + 0.3)]
+            tube(f"end_handrail_{e}_{s}", rails, ["red", "red", "white", "white", "white", "white", "white"], [(side * a, b, end * c) for a, b, c in path], 0.7)
+            for i, (a0, a1, c0, c1) in enumerate(((5.7, 7.8, E + 7.0, E + 8.3), (16.9, 18.9, E + 3.6, E + 4.9))):            # two flat posts
+                box(f"end_post_{e}_{s}{i}", rails, "red", *span(side, a0, a1), top, top + 20.5, *sorted((end * c0, end * c1)))
+        # Beside the nose a white grab comes up from each front step and leans in to the nose's face.
+        grab = [(30.7, 15.8, -228.7), (31.3, 16.6, -228.7), (31.3, 34.5, -228.6), (30.4, 37.2, -228.6), (21.3, 50.2, -229.6), (20.7, 53.0, -229.7), (20.2, 54.4, fz(20.2))]
+        tube(f"nose_handrail_{s}", rails, "white", [(side * a, b, c) for a, b, c in grab], 0.7, caps=(True, False))
+        # A grab iron standing off each side of the hood's end.
+        tube(f"rear_side_grab_{s}", rails, "white", [(side * 12.03, 66.2, 237.9), (side * 13.65, 66.1, 237.9), (side * 13.65, 47.7, 237.9), (side * 12.03, 47.6, 237.9)], 0.7, caps=(False, False))
+    # A ladder of rungs up the hood's end left of the middle, a grab on the top over it; two grabs on the equipment
+    # hood's left wall under the foothold in its top, a grab round the foothold and one beyond it on the top.
+    for i, y in enumerate((47.1, 56.1, 65.2, 74.3, 83.3, 92.4)):
+        tube(f"rear_rung_{i}", rails, "white", [(-10.3, y, d3), (-10.1, y - 1.2, d3 + 1.9), (-2.2, y - 1.2, d3 + 1.9), (-2.1, y, d3)], 0.7, caps=(False, False))
+    tube("rear_top_grab", rails, "grey", [(-11.5, REAR_TOP, 238.1), (-11.4, 100.3, 239.2), (-3.4, 100.3, 239.2), (-3.3, REAR_TOP, 238.1)], 0.7, caps=(False, False))
+    for i, y in enumerate((81.3, 90.5)):
+        tube(f"hood_grab_l{i}", rails, "white", [(-HOOD_W, y, -138.4), (-21.05, y - 1.0, -138.2), (-21.05, y - 1.0, -129.2), (-HOOD_W, y, -129.0)], 0.7, caps=(False, False))
+    tube("hood_step_grab", rails, "grey", [(-16.1, step[3], -130.0), (-15.0, 98.9, -130.1), (-15.0, 98.9, -137.0), (-16.1, step[3], -137.2)], 0.7, caps=(False, False))
+    tube("hood_top_grab", rails, "grey", [(-8.2, TALL_TOP, -127.6), (-7.0, 101.0, -127.8), (-7.0, 101.0, -134.7), (-8.2, TALL_TOP, -134.8)], 0.7, caps=(False, False))
+
 
     truck("truck_front", -BOLSTER_Z, -1)
     truck("truck_rear", BOLSTER_Z, 1)
@@ -1407,6 +1709,26 @@ def paint_region(sheet, grain, region):
                 elif kind == "dashes":
                     # Reflective tape along a sill: red and white by turns, 4 px of each.
                     put(x, y, None, PAINT_WHITE[g[y, x] // 2]) if (x - a) // 4 % 2 == 0 else put(x, y, MATS["red"]["ramp"], MATS["red"]["field"][g[y, x]] + 14)
+                elif kind.startswith("windshield:"):
+                    # A windshield pane: a window whose lower edge is level from its inner end to a share of its
+                    # width and falls from there to its outer end (the l or r end of its box) by so many px.
+                    fall, share, outer = int(kind.split(":")[1]), float(kind.split(":")[2]), kind.split(":")[3]
+                    def foot(col):
+                        t = (col - a) / max(1, b - a - 1)
+                        t = 1 - t if outer == "l" else t
+                        return d - fall + (0 if t <= share else int(round(fall * (t - share) / (1 - share))))
+                    if y >= foot(x):
+                        continue
+                    rim = x in (a, b - 1) or y == c or y >= min(foot(x), foot(max(a, x - 1)), foot(min(b - 1, x + 1))) - 1
+                    if rim:
+                        grained(x, y, 83, 1, GEN)
+                    else:
+                        i, j = x - a, y - c
+                        glint = (i + j == 5 and 1 <= i <= 4) or (i + j == 9 and 3 <= i <= 6)
+                        put(x, y, None, GLASS[2] if glint else GLASS[g[y, x] // 2])
+                        # The glass itself is clear: only its glints show.
+                        if not glint:
+                            CLEAR.append((y0 + y, x0 + x))
                 elif kind == "sash":
                     # A square window: a light frame right to its corners, glass inside it.
                     if edge_tl or edge_br:
@@ -1514,17 +1836,31 @@ def paint_region(sheet, grain, region):
 
 
 def pack(regions):
+    # A skyline: tallest regions first, each (with its 1 px gutter all round) set down where it comes to rest lowest,
+    # leftmost of those. Fills the sheet far better than shelves when long strips and tall panels are mixed.
     for width, height in ((512, 512), (1024, 512), (1024, 1024), (2048, 1024), (2048, 2048)):
-        x = y = shelf = 1
-        ok = True
+        sky, ok = [[0, 0, width]], True                    # runs of the skyline: where each starts, how high it is, how long
         for r in sorted(regions, key=lambda r: (-r.th, -r.tw)):
-            if x + r.tw + 1 > width:
-                x, y, shelf = 1, y + shelf + 2, 0
-            if y + r.th + 1 > height:
+            w, h = r.tw + 2, r.th + 2
+            best = None
+            for i, (x, _, _) in enumerate(sky):
+                if x + w > width:
+                    break
+                y, j, cover = 0, i, 0
+                while cover < w:
+                    y, cover, j = max(y, sky[j][1]), cover + sky[j][2], j + 1
+                if y + h <= height and (best is None or y < best[0]):
+                    best = (y, x, i)
+            if best is None:
                 ok = False
                 break
-            r.x, r.y = x, y
-            x, shelf = x + r.tw + 2, max(shelf, r.th)
+            y, x, i = best
+            r.x, r.y = x + 1, y + 1
+            rest = []
+            for sx, sy, sw in sky[i:]:
+                if sx + sw > x + w:
+                    rest.append([max(sx, x + w), sy, sx + sw - max(sx, x + w)])
+            sky = sky[:i] + [[x, y + h, w]] + rest
         if ok:
             return width, height
 
@@ -1570,8 +1906,8 @@ def write_obj(size):
                 vi, vt = vi + 1, vt + 1
             for part in f.tris or [range(len(idx))]:
                 lines.append("f " + " ".join(idx[i] for i in part))
-    open(f"{OUT}/{NAME}.obj", "w").write("\n".join(lines) + "\n")
-    open(f"{OUT}/{NAME}.mtl", "w").write(f"newmtl {NAME}\nKa 1 1 1\nKd 1 1 1\nd 1\nillum 1\nmap_Kd {NAME}.png\n")
+    open(f"{OUT}/{NAME}.obj", "w", newline="\n").write("\n".join(lines) + "\n")
+    open(f"{OUT}/{NAME}.mtl", "w", newline="\n").write(f"newmtl {NAME}\nKa 1 1 1\nKd 1 1 1\nd 1\nillum 1\nmap_Kd {NAME}.png\n")
 
 
 def write_bbmodel(image, size):
@@ -1620,23 +1956,24 @@ def write_bbmodel(image, size):
     model = dict(meta=dict(format_version="4.10", model_format="free", box_uv=False), name=NAME, model_identifier=NAME,
                  visible_box=[22, 8, 3], resolution=dict(width=size[0], height=size[1]), elements=elements,
                  outliner=[g for path, g in groups.items() if "/" not in path], textures=[texture])
-    json.dump(model, open(f"{OUT}/{NAME}.bbmodel", "w"), separators=(",", ":"))
+    json.dump(model, open(f"{OUT}/{NAME}.bbmodel", "w", newline="\n"), separators=(",", ":"))
 
 
 def write_spec(size):
     lo = np.min([p for e in ELEMENTS for f in e["faces"] for p in f.verts], 0)
     hi = np.max([p for e in ELEMENTS for f in e["faces"] for p in f.verts], 0)
     spec = dict(units="px, 16 per block; x across (0 = track centre), y up (0 = rail head top, 5 px above the track block's floor), z along (front = -z)",
-                mm_per_px=round(MM_PER_PX, 3), bounds=dict(min=[float(c) for c in lo], max=[float(c) for c in hi]),
+                mm_per_px=round(MM_PER_PX, 3), bounds=dict(min=[round(float(c), 2) for c in lo], max=[round(float(c), 2) for c in hi]),
                 size_blocks=[round(float(c) / 16, 3) for c in hi - lo], texture=list(size),
                 wheel=dict(tread_x=list(RAIL_HEAD), flange_x=[14, 15], radius=WHEEL_R, flange_radius=WHEEL_R + 1, back_to_back=28),
                 truck=dict(centres_z=[-BOLSTER_Z, BOLSTER_Z], axles_from_centre_towards_the_end=list(AXLES)),
-                pivots={k: list(v) for k, v in PIVOTS.items()},
-                coupler=dict(pulling_faces_z=[-END[-1] - COUPLER_REACH, END[1] + COUPLER_REACH], centre_height=COUPLER_Y, pivots_z=[-END[-1], END[1]]),
+                pivots={k: [round(float(c), 3) for c in v] for k, v in PIVOTS.items()},
                 doors=DOORS, levers=LEVERS, seat=[CHAIR[0], SEAT, CHAIR[1]], cab_floor=CAB_FLOOR, exhausts=EXHAUSTS,
-                deck_height=DECK, lights=LIGHTS, road_number=ROAD_NUMBER,
+                coupler=dict(pulling_faces_z=[round(-END[-1] - COUPLER_REACH, 2), round(END[1] + COUPLER_REACH, 2)], centre_height=COUPLER_Y, pivots_z=[-END[-1], END[1]]),
+                deck_height=DECK, front_deck_height=FRONT_DECK,
+                lights=[dict(light, at=[round(float(c), 2) for c in light["at"]]) for light in LIGHTS], road_number=ROAD_NUMBER, blank_boxes=BLANKS,
                 faces=sum(len(e["faces"]) for e in ELEMENTS), elements=len(ELEMENTS))
-    json.dump(spec, open(f"{OUT}/{NAME}.json", "w"), indent=2)
+    json.dump(spec, open(f"{OUT}/{NAME}.json", "w", newline="\n"), indent=2)
     return spec
 
 

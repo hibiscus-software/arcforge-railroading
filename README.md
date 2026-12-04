@@ -226,7 +226,7 @@ The GP38-2's **Front Cab Door** is on the left too, at the cab's corner beside t
 walkway onto the battery box, and in. Its **Rear Cab Door** is at the right of the back wall, beside the long hood, up
 two steps from the walkway.
 
-The SD9043MAC has a **Rear Cab Door**, at the right of the cab's back wall: along the right walkway, up the step
+The SD9043MAC has a **Rear Cab Door**, at the right of the cab's back wall: along the right walkway, up the two steps
 onto the raised walk beside the tall hood, and in. And a **Nose Door**, in the nose's right front face, off the platform
 at the front: it swings in against the wall of a passage through the nose, which goes up two steps, under the
 windshield, and a third out of a stairwell in the cab's floor, between the control stand and the chair.
@@ -236,8 +236,10 @@ walkway. Its **Nose Door** is in the nose's left front face, off the platform at
 wall of a passage through the nose, which goes up a step, under the windshield, and another out of a stairwell in the
 cab's floor, to the left of the control stand. Its step wells, one at each corner, have four treads up to the platforms.
 
-Each end of it has a platform, before the nose and behind the dynamic brake hood, railed across its end, with a step
-well at each corner climbed from the side: four treads up, and on in onto the platform, or along a walkway.
+Each end of the SD9043MAC has a platform, before the nose and at the end of the dynamic brake hood, railed across its
+end but for a gap in the middle, with a step well at each corner climbed from the side: three treads up, and on in onto
+the platform, or along a walkway. The front platform is walked across, before the nose; the rear one isn't, the hood's
+end standing too near the rail, so each of its corners is for its own side's walkway.
 
 ### Fuel
 
