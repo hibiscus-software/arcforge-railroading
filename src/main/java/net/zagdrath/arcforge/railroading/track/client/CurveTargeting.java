@@ -26,6 +26,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -37,17 +38,22 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ExtractBlockOutlineRenderStateEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+import net.zagdrath.arcforge.railroading.network.UseCurvePayload;
 import net.zagdrath.arcforge.railroading.registry.ModItems;
 import net.zagdrath.arcforge.railroading.track.TrackBlockEntity;
+import net.zagdrath.arcforge.railroading.track.SwitchStandItem;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
+import net.zagdrath.arcforge.railroading.track.TrackItem;
 import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.geom.CurveHit;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // Aiming at a curve itself, as at a block: when the player's look ray, within their reach, meets a curve before any block
 // or entity, that curve is what they aim at. It's outlined (both rail lines and the tie ends), left-clicking breaks it
-// (BreakConnectionPayload) and middle-clicking picks the track item. Curves are looked for on the nodes within 64
-// blocks, gathered again every few ticks.
+// (BreakConnectionPayload), middle-clicking picks the track item, and using track or a switch stand on it selects a
+// start on the curve or the switch there (UseCurvePayload). Curves are looked for on the nodes within 64 blocks,
+// gathered again every few ticks.
 public final class CurveTargeting {
     private static final int NODE_RANGE = 64;
     private static final int GATHER_INTERVAL = 10;
@@ -176,19 +182,19 @@ public final class CurveTargeting {
         poseStack.popPose();
     }
 
-    // How far along a look ray the nearest curve is, up to maxDistance, or NaN when none is: for the ghost, which aims
-    // further than the player reaches.
-    public static double curveAlong(Vec3d eye, Vec3d look, double maxDistance) {
+    // The nearest curve along a look ray, up to maxDistance, and where the ray meets it, or null when there's none: for
+    // the ghost, which aims further than the player reaches.
+    public static @Nullable Target along(Vec3d eye, Vec3d look, double maxDistance) {
         Vec3 from = TrackNodes.toVec3(eye);
         AABB ray = new AABB(from, from.add(TrackNodes.toVec3(look).scale(maxDistance))).inflate(CurveHit.RADIUS);
-        double best = Double.NaN;
+        Target best = null;
         for (Candidate candidate : candidates) {
             if (!candidate.connection().bounds().intersects(ray)) {
                 continue;
             }
             double distance = CurveHit.raycast(candidate.connection().path(), eye, look, maxDistance, CurveHit.RADIUS);
-            if (!Double.isNaN(distance) && (Double.isNaN(best) || distance < best)) {
-                best = distance;
+            if (!Double.isNaN(distance) && (best == null || distance < best.distance())) {
+                best = new Target(candidate.connection(), candidate.node(), distance, eye.add(look.scale(distance)));
             }
         }
         return best;
@@ -232,7 +238,8 @@ public final class CurveTargeting {
     }
 
     // Left-click on the aimed curve starts mining it (CurveBreaking), and keeps vanilla from mining the block behind;
-    // middle-click picks the track item.
+    // middle-click picks the track item; and using track or a switch stand on it selects a start on the curve, or the
+    // switch there (use).
     public static void onInteraction(InputEvent.InteractionKeyMappingTriggered event) {
         Target current = target;
         if (current == null) {
@@ -245,7 +252,29 @@ public final class CurveTargeting {
         } else if (event.isPickBlock()) {
             pickTrack();
             event.setCanceled(true);
+        } else if (event.isUseItem() && use(current, event.getHand())) {
+            event.setSwingHand(true);
+            event.setCanceled(true);
         }
+    }
+
+    // Uses what's in a hand on the aimed curve (UseCurvePayload), when that's track with no start selected yet (with
+    // one, using it builds what the ghost shows) or a switch stand; the server selects the start, or the switch. Not
+    // while sneaking, which clears a selection. Says whether it did.
+    private static boolean use(Target target, InteractionHand hand) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null || player.isSecondaryUseActive()) {
+            return false;
+        }
+        ItemStack stack = player.getItemInHand(hand);
+        if (!(stack.is(ModItems.TRACK.get()) && TrackItem.selection(stack) == null) && !(stack.getItem() instanceof SwitchStandItem)) {
+            return false;
+        }
+        TrackConnection connection = target.connection();
+        BlockPos node = target.node(), other = connection.other(node);
+        ClientPacketDistributor.sendToServer(new UseCurvePayload(hand == InteractionHand.MAIN_HAND, node, connection.leavingDir(node), other,
+                connection.leavingDir(other)));
+        return true;
     }
 
     // Selects track in the hotbar; in creative mode, puts some there when there's none.

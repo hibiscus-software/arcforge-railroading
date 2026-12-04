@@ -126,7 +126,10 @@ public final class RailroadingGameTests {
         TESTS.put("joint_break_nodes", JointGameTests::breakNodes);
         TESTS.put("joint_graph", JointGameTests::graph);
         TESTS.put("joint_three_way", JointGameTests::threeWay);
+        TESTS.put("joint_end_on_curve", JointGameTests::endOnCurve);
         TESTS.put("joint_snap", JointGameTests::snap);
+        TESTS.put("joint_select", JointGameTests::select);
+        TESTS.put("joint_stand", JointGameTests::stand);
         TESTS.put("joint_refusals", JointGameTests::refusals);
         TESTS.put("joint_saves", JointGameTests::saves);
         TESTS.put("joint_structure_copy", JointGameTests::structureCopy);

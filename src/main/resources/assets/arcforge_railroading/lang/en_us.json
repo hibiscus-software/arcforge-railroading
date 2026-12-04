@@ -24,7 +24,6 @@
   "message.arcforge_railroading.track.route.left": "the left",
   "message.arcforge_railroading.track.route.right": "the right",
   "message.arcforge_railroading.track.route.middle": "the middle",
-  "message.arcforge_railroading.track.on_curve": "Curves join at track blocks, not partway along a curve",
   "message.arcforge_railroading.track.joint_grade": "Track can't join a curve that climbs",
   "message.arcforge_railroading.track.joint_end": "Too near the end of the curve: %s blocks, at least %s",
   "message.arcforge_railroading.track.joint_turnout": "That part of the curve is in a switch or a crossing",

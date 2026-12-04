@@ -22,9 +22,11 @@ breaks if that block goes. Mobs treat track like vanilla rails: one that isn't o
 ### Building curves
 
 1. **Pick a start.** Use Track on a track block. The end of it you're looking towards is where the new track leaves
-   from. The action bar reads *Start selected*.
+   from. Or use it on a curve, to start from a point on the curve itself (see below). The action bar reads
+   *Start selected*.
 2. **Aim where it should end.** A see-through ghost of the track follows your aim, up to 64 blocks away:
    - Aim at another track block to join it.
+   - Aim at a curve to end on it, joining it at a point along it.
    - Aim at the ground to end on a new block there. The track arrives the way you're facing, so to aim a curve, look
      along where you want it to go.
 
@@ -50,8 +52,23 @@ curves leaving it, or only curves: a wye) it's built as a turnout, from the end 
 route is 3 blocks from the next: stock rails along the outside, switch blades that start as knife-edge tips against them
 and thicken as the routes part, closure rails, a frog with flangeway gaps, wing rails and a vee nose wherever two rails
 cross, guard rails across from each frog, and long timbers under all the routes. Three-way turnouts work the same way.
-The straight blocks a turnout covers leave their drawing to it. The ghost shows the turnout a curve will make. Curves only
-join at track blocks: aiming the ghost at a curve says so.
+The straight blocks a turnout covers leave their drawing to it. The ghost shows the turnout a curve will make.
+
+Track can start and end on a curve as well, so a curve can carry junctions anywhere along it, and so can the tracks
+that leave it: a yard ladder, with a body track off every junction. Use Track on a curve and the start is a point on
+it, taken to the nearest half block along the curve (or to its middle); the new track leaves the curve there, heading
+whichever way along it you're looking. Aim the ghost at a curve and the track ends on it the same way, joining it
+travelling the way you're looking along it if that can be built, and the other way if only that can. The new track
+is tangent to the curve where they meet, and a turnout is built there as at a track block's end, with the curve as its
+through route in place of the straight line; the ghost shows it. The curve itself doesn't move: it becomes two curves
+that meet at the junction, sharing its cost, and the junction costs nothing. Aim within a block of a junction that's
+already there and it's that junction the track starts from or ends at, so one can take more than one track.
+
+A junction on a curve has to be on level track, 3 blocks or more from both the curve's ends, and clear of the turnouts
+and crossings already on it: your aim is moved along the curve to the nearest place that is. Its turnout needs room too:
+the new track and the curve have to be 3 blocks apart before either of them ends. With no block to click, its switch is
+thrown from a switch stand or from the cab: use a Switch Stand on any of the junction's tracks to pick its switch, then
+on the ground beside its points.
 
 A turnout's switch is set for the straight route to start with (with none, the rightmost). Use the turnout with an empty
 hand, on its node or any block it covers, to set it for the next route along: the blades swing across, and trains will
@@ -73,6 +90,10 @@ A curve can't be built when:
 | It turns more than 90°, or the ends point away from each other | — |
 | Something solid is in its path, or in the block above it (track doesn't count) | — |
 | The same curve is already built | — |
+| It starts or ends on a curve that climbs | — |
+| It starts or ends on a curve too near the curve's end, or within a turnout or a crossing on it | 3 blocks from the end |
+| A block is in the way where it would meet the curve | — |
+| It meets a curve but stops before the two are far enough apart for the turnout | 3 blocks apart |
 | You don't have enough Track | — |
 
 ### Paving
@@ -92,10 +113,15 @@ itself. You can also aim at a curve directly: it's outlined like a block. Hold a
 it cracks as you go, and takes four times as long as its end block with the same tool. It drops the same refund. In
 creative mode a click breaks it straight away. Middle-click picks Track.
 
+Breaking a track that leaves or joins a curve partway along mends the curve: left with nothing else there, its two
+parts become the one curve again, exactly as it was, and the junction goes. Breaking one part of the curve instead
+leaves the other joined end to end with the track that met it there. A junction lasts as long as any track ends at it.
+
 ### Structures
 
 Track and its curves can be saved with structure blocks and placed elsewhere, mirrored or rotated: the curves turn with
-the blocks. A copy that leaves out one end of a curve drops that curve when it's placed.
+the blocks, and so do the junctions on them. A copy that leaves out one end of a curve drops that curve when it's
+placed, and a junction copied without any of its tracks' other ends isn't placed at all.
 
 ## Stock
 
@@ -578,9 +604,16 @@ that end, in the order they were built, then the straight run of track blocks if
 just one: the first curve, or the straight run. Each `TrackPath` gives its `length()`, and its `positionAt(s)` and
 `tangentAt(s)` at any distance `s` along it.
 
+A junction on a curve is a joint: a `TrackJointBlock` in the block its point lies in, with nothing to see or touch but
+its curves. It's a node as a track block is, with the same block entity holding the curves that end there, but it has
+no straight track, and its curves end at the point itself (`TrackBlockEntity.anchor()`), not at the block's edge. A
+`TrackConnection` says which of its ends are at joints (`aJoint()`, `bJoint()`, `jointAt(pos)`) and where it ends
+(`end(pos)`). `TrackJoints.CurvePoint` names a point on a curve; `TrackPlacement.plan` takes one as either end
+(`TrackPlacement.End.on(point)`), and its `Build` lists the curves it cuts (`joints()`).
+
 `TrackGraph.get(serverLevel)` is the dimension's track graph, saved with it, so routes can be found without the track's
-chunks loaded. Its vertices are the track blocks where curves leave, lines cross or a line ends; its edges are the
-straight runs between them and the curves. `routes(pos, dir)` lists the ways on from a node end (or from anywhere along a
+chunks loaded. Its vertices are the track blocks where curves leave, lines cross or a line ends, and the joints; its
+edges are the straight runs between them and the curves. `routes(pos, dir)` lists the ways on from a node end (or from anywhere along a
 straight edge), each with the vertex it reaches; `route(pos, dir)` is the one its switch is set to (`setSwitch`), the
 first until it's set; `network(pos)` is every vertex joined to it. The graph follows every change to the track, and track
 from before it joins as its chunk loads.

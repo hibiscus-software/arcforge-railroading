@@ -7,6 +7,7 @@ package net.zagdrath.arcforge.railroading.track.client;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import org.jspecify.annotations.Nullable;
 
@@ -37,6 +38,7 @@ import net.zagdrath.arcforge.railroading.network.PlaceTrackPayload;
 import net.zagdrath.arcforge.railroading.registry.ModItems;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
 import net.zagdrath.arcforge.railroading.track.TrackItem;
+import net.zagdrath.arcforge.railroading.track.TrackJoints;
 import net.zagdrath.arcforge.railroading.track.TrackMessages;
 import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.TrackPaving;
@@ -46,13 +48,15 @@ import net.zagdrath.arcforge.railroading.track.TrackSettings;
 import net.zagdrath.arcforge.railroading.track.TrackTurnouts;
 import net.zagdrath.arcforge.railroading.track.TrackTargeting;
 import net.zagdrath.arcforge.railroading.track.geom.CurveFit;
-import net.zagdrath.arcforge.railroading.track.geom.Dir8;
+import net.zagdrath.arcforge.railroading.track.geom.CurveHit;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // The ghost of the track the player would build: while they hold track with a start selected, every frame works out
 // where their aim ends (TrackTargeting, up to maxLength away), plans it as the server will (TrackPlacement.plan) and
 // draws the result see-through, green when it can be built and red with the reason when not, the block in the way
-// outlined. The plan and mesh are kept while the aim stays on the same target, and planned again now and then in case
+// outlined. Aimed at a curve, the track ends on it (TrackTargeting.onCurve), travelling whichever way along it can be
+// built, the way the player looks if both can; a joint it would make shows as the turnout there.
+// The plan and mesh are kept while the aim stays on the same target, and planned again now and then in case
 // the world changed. Using the item sends exactly what the ghost shows. The curve is the tightest the limits allow, with
 // straight track filling the rest; holding the Widest Curve key (RailroadingKeys) shows the widest instead (CurveFit.Size). Aiming at the ground, a
 // grid of the blocks around the aim shows which would be valid ends too, green or red, as Create's placement hints do.
@@ -74,9 +78,10 @@ public final class TrackGhost {
     private static final int PAVING_ALPHA = Math.round(0.2F * 255);
 
     // What the current aim builds, meshed from the start node's block corner, and the hint grid around it.
-    private record Shown(TrackSelection selection, TrackTargeting.Target target, CurveFit.Size size, TrackPlacement.Plan plan, boolean valid,
-            List<TrackMesher.Mesh> meshes, @Nullable BlockPos obstruction, Component message, Hints hints, List<BlockPos> paving,
-            long plannedAt) {}
+    // aims are the ends the aim could mean (one, or on a curve the two ways of joining it), and target the one planned.
+    private record Shown(TrackSelection selection, List<TrackTargeting.Target> aims, TrackTargeting.Target target, CurveFit.Size size,
+            TrackPlacement.Plan plan, boolean valid, List<TrackMesher.Mesh> meshes, @Nullable BlockPos obstruction, Component message, Hints hints,
+            List<BlockPos> paving, long plannedAt) {}
 
     // The blocks around a ground aim that would be valid ends, and those that wouldn't, arriving the same way.
     private record Hints(List<BlockPos> valid, List<BlockPos> invalid) {
@@ -97,8 +102,8 @@ public final class TrackGhost {
     public static void confirm() {
         Shown current = shown;
         if (current != null && current.valid()) {
-            ClientPacketDistributor.sendToServer(new PlaceTrackPayload(current.selection().pos(), current.selection().dir(),
-                    current.target().pos(), current.target().dir(), current.size()));
+            ClientPacketDistributor.sendToServer(new PlaceTrackPayload(current.selection().pos(), current.selection().dir(), current.selection().point(),
+                    current.target().pos(), current.target().dir(), Optional.ofNullable(current.target().point()), current.size()));
         }
     }
 
@@ -130,40 +135,39 @@ public final class TrackGhost {
         }
         float partialTick = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
         HitResult hit = player.pick(TrackSettings.limits().maxLength(), partialTick, false);
-        // Aimed at a curve before any block: track can't join there, only at track blocks.
+        // Aimed at a curve before any block: the track ends on the curve, joining it one way or the other.
         Vec3d eye = TrackNodes.toVec3d(player.getEyePosition(partialTick)), look = TrackNodes.toVec3d(player.getViewVector(partialTick));
         double reach = hit.getType() == HitResult.Type.MISS ? TrackSettings.limits().maxLength() : hit.getLocation().distanceTo(player.getEyePosition(partialTick));
-        double onCurve = CurveTargeting.curveAlong(eye, look, reach);
-        if (!Double.isNaN(onCurve)) {
-            Vec3d at = eye.add(look.scale(onCurve));
-            TrackTargeting.Target aim = new TrackTargeting.Target(BlockPos.containing(at.x(), at.y(), at.z()), selection.dir());
-            TrackPlacement.Refused refused = new TrackPlacement.Refused(new CurveFit.Invalid(CurveFit.Reason.ON_CURVE), null, null);
-            shown = new Shown(selection, aim, CurveFit.Size.TIGHT, refused, false, List.of(), null, TrackMessages.refused(refused), Hints.NONE,
-                    List.of(), level.getGameTime());
-            return;
-        }
-        TrackTargeting.Target target = TrackTargeting.target(level, selection, hit, player.getYRot());
-        if (target == null) {
-            shown = null;
-            return;
+        CurveTargeting.Target onCurve = CurveTargeting.along(eye, look, reach);
+        List<TrackTargeting.Target> aims;
+        if (onCurve != null) {
+            TrackConnection curve = onCurve.connection();
+            aims = TrackTargeting.onCurve(level, curve, CurveHit.nearest(curve.path(), onCurve.point()), look);
+        } else {
+            TrackTargeting.Target target = TrackTargeting.target(level, selection, hit, player.getYRot());
+            if (target == null) {
+                shown = null;
+                return;
+            }
+            aims = List.of(target);
         }
         CurveFit.Size size = RailroadingKeys.WIDE_CURVE.isDown() ? CurveFit.Size.WIDE : CurveFit.Size.TIGHT;
         Shown current = shown;
         long time = level.getGameTime();
-        boolean same = current != null && current.selection().equals(selection) && current.target().equals(target) && current.size() == size;
+        boolean same = current != null && current.selection().equals(selection) && current.aims().equals(aims) && current.size() == size;
         if (!same || Math.abs(time - current.plannedAt()) >= REPLAN_INTERVAL) {
             // The grid is 25 plans, so it's only worked out again when the aim moves.
-            Hints hints = same ? current.hints() : hints(level, player, selection, target, size);
-            current = plan(level, player, selection, target, size, hints, time);
+            Hints hints = same ? current.hints() : hints(level, player, selection, aims.getFirst(), size);
+            current = plan(level, player, selection, aims, size, hints, time);
             shown = current;
         }
         draw(event, current);
     }
 
-    // The plan for track from the selection to pos, arriving travelling dir. The server also checks the player can pay;
-    // so does the ghost, to go red before they click.
-    private static TrackPlacement.Plan planTo(Level level, LocalPlayer player, TrackSelection selection, BlockPos pos, Dir8 dir, CurveFit.Size size) {
-        TrackPlacement.Plan plan = TrackPlacement.plan(level, selection.pos(), selection.dir(), pos, dir, size, TrackSettings.limits(),
+    // The plan for track from the selection to a target. The server also checks the player can pay; so does the ghost,
+    // to go red before they click.
+    private static TrackPlacement.Plan planTo(Level level, LocalPlayer player, TrackSelection selection, TrackTargeting.Target target, CurveFit.Size size) {
+        TrackPlacement.Plan plan = TrackPlacement.plan(level, selection.start(), target.end(), size, TrackSettings.limits(),
                 TrackSettings.blocksPerTrack(), TrackPaving.from(player.getOffhandItem()));
         if (plan instanceof TrackPlacement.Build build) {
             TrackPlacement.Refused unpaid = TrackPlacement.payment(player, build);
@@ -175,9 +179,11 @@ public final class TrackGhost {
     }
 
     // The grid around an aim at the ground (a new node, not existing track): each block within HINT_RADIUS that has a
-    // sturdy floor, planned as an end arriving the same way as the aim.
+    // sturdy floor, planned as an end arriving the same way as the aim. There's none for track from a curve or a
+    // joint, whose curves are searched for and take too long to plan 25 of whenever the aim moves.
     private static Hints hints(Level level, LocalPlayer player, TrackSelection selection, TrackTargeting.Target target, CurveFit.Size size) {
-        if (TrackNodes.shapeAt(level, target.pos()) != null) {
+        if (TrackNodes.shapeAt(level, target.pos()) != null || target.point() != null || TrackNodes.isJoint(level, target.pos())
+                || selection.point().isPresent() || TrackNodes.isJoint(level, selection.pos())) {
             return Hints.NONE;
         }
         List<BlockPos> valid = new ArrayList<>(), invalid = new ArrayList<>();
@@ -188,24 +194,44 @@ public final class TrackGhost {
                 if (!level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)) {
                     continue;
                 }
-                (planTo(level, player, selection, pos, target.dir(), size) instanceof TrackPlacement.Build ? valid : invalid).add(pos);
+                (planTo(level, player, selection, new TrackTargeting.Target(pos, target.dir()), size) instanceof TrackPlacement.Build ? valid : invalid).add(pos);
             }
         }
         return new Hints(valid, invalid);
     }
 
-    private static Shown plan(Level level, LocalPlayer player, TrackSelection selection, TrackTargeting.Target target, CurveFit.Size size,
+    // The first of the aims that can be built, or why the first can't.
+    private static Shown plan(Level level, LocalPlayer player, TrackSelection selection, List<TrackTargeting.Target> aims, CurveFit.Size size,
             Hints hints, long time) {
-        TrackPlacement.Plan plan = planTo(level, player, selection, target.pos(), target.dir(), size);
+        TrackTargeting.Target aimed = aims.getFirst();
+        TrackPlacement.Plan first = planTo(level, player, selection, aimed, size);
+        for (int k = 1; k < aims.size() && !(first instanceof TrackPlacement.Build); k++) {
+            TrackPlacement.Plan other = planTo(level, player, selection, aims.get(k), size);
+            if (other instanceof TrackPlacement.Build) {
+                first = other;
+                aimed = aims.get(k);
+            }
+        }
+        TrackPlacement.Plan plan = first;
+        TrackTargeting.Target target = aimed;
         Vec3d origin = TrackRenderGeometry.origin(selection.pos());
         List<TrackMesher.Mesh> meshes = new ArrayList<>();
         return switch (plan) {
             case TrackPlacement.Build build -> {
                 TrackConnection connection = build.connection();
                 if (connection != null) {
-                    // The turnouts it would make at its ends, and the curve beyond them.
-                    TrackTurnouts.Turnout atA = TrackTurnouts.at(level, connection.a(), connection.aDir(), connection);
-                    TrackTurnouts.Turnout atB = TrackTurnouts.at(level, connection.b(), connection.bDir().opposite(), connection);
+                    // The turnouts it would make at its ends, and the curve beyond them. At a joint it makes, the curve
+                    // it's on counts as its two halves.
+                    List<TrackConnection> made = new ArrayList<>(), gone = new ArrayList<>();
+                    for (TrackJoints.Split split : build.joints()) {
+                        made.remove(split.curve());
+                        made.add(split.first());
+                        made.add(split.second());
+                        gone.add(split.curve());
+                    }
+                    made.add(connection);
+                    TrackTurnouts.Turnout atA = TrackTurnouts.at(level, connection.a(), connection.aDir(), made, gone);
+                    TrackTurnouts.Turnout atB = TrackTurnouts.at(level, connection.b(), connection.bDir().opposite(), made, gone);
                     for (TrackTurnouts.Turnout turnout : new TrackTurnouts.Turnout[] {atA, atB}) {
                         if (turnout != null) {
                             meshes.add(TurnoutMesher.mesh(TrackRenderGeometry.turnout(turnout), origin));
@@ -220,13 +246,14 @@ public final class TrackGhost {
                 }
                 build.blocks().forEach(block -> meshes.add(TrackMesher.mesh(TrackRenderGeometry.block(block.pos(), block.shape()), origin)));
                 List<BlockPos> paving = build.paving() == null ? List.of() : build.paving().positions();
-                yield new Shown(selection, target, size, plan, true, meshes, null, TrackMessages.build(build, size, RailroadingKeys.WIDE_CURVE.getTranslatedKeyMessage()), hints, paving, time);
+                yield new Shown(selection, aims, target, size, plan, true, meshes, null,
+                        TrackMessages.build(build, size, RailroadingKeys.WIDE_CURVE.getTranslatedKeyMessage()), hints, paving, time);
             }
             case TrackPlacement.Refused refused -> {
                 if (refused.curve() != null) {
                     meshes.add(TrackMesher.mesh(TrackMesher.Spec.whole(refused.curve().path()), origin));
                 }
-                yield new Shown(selection, target, size, plan, false, meshes, refused.at(), TrackMessages.refused(refused), hints, List.of(),
+                yield new Shown(selection, aims, target, size, plan, false, meshes, refused.at(), TrackMessages.refused(refused), hints, List.of(),
                         time);
             }
         };

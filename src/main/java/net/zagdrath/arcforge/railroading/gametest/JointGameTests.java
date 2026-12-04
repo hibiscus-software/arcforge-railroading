@@ -22,6 +22,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
@@ -29,7 +30,11 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -39,18 +44,28 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.zagdrath.arcforge.railroading.registry.ModBlocks;
+import net.zagdrath.arcforge.railroading.registry.ModDataComponents;
+import net.zagdrath.arcforge.railroading.registry.ModItems;
 import net.zagdrath.arcforge.railroading.stock.LocomotiveEntity;
 import net.zagdrath.arcforge.railroading.track.NodeEnd;
+import net.zagdrath.arcforge.railroading.track.SwitchStandBlockEntity;
+import net.zagdrath.arcforge.railroading.track.SwitchStandItem;
+import net.zagdrath.arcforge.railroading.track.SwitchStands;
 import net.zagdrath.arcforge.railroading.track.TrackBlockEntity;
 import net.zagdrath.arcforge.railroading.track.TrackBreaking;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
+import net.zagdrath.arcforge.railroading.track.TrackItem;
 import net.zagdrath.arcforge.railroading.track.TrackJointBlock;
 import net.zagdrath.arcforge.railroading.track.TrackJoints;
 import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.TrackPlacement;
+import net.zagdrath.arcforge.railroading.track.TrackSelection;
 import net.zagdrath.arcforge.railroading.track.TrackShape;
+import net.zagdrath.arcforge.railroading.track.TrackTargeting;
 import net.zagdrath.arcforge.railroading.track.TrackTransform;
 import net.zagdrath.arcforge.railroading.track.TrackTurnouts;
 import net.zagdrath.arcforge.railroading.track.client.TrackMesher;
@@ -407,6 +422,61 @@ final class JointGameTests {
         helper.succeed();
     }
 
+    // Track ended on a curve: aiming at the curve gives the two ways it could end there, at the same tidy point, the way
+    // the player looks first. Built, the curve is cut as it is for a start, and the new track arrives at the joint
+    // tangent to it, travelling the way its point faced: it shares the joint's end with the half it merges into, a
+    // turnout that a train on it trails through. An aim near a joint that's there means that joint.
+    static void endOnCurve(GameTestHelper helper) {
+        TrackConnection main = main(helper, false);
+        ServerLevel level = helper.getLevel();
+        BlockPos from = new BlockPos(12, 2, 40);
+        block(helper, from, TrackShape.NORTH_SOUTH);
+        Vec3d way = main.path().tangentAt(BRANCH_AT);
+        List<TrackTargeting.Target> targets = TrackTargeting.onCurve(level, main, BRANCH_AT + 0.2, new Vec3d(-0.3, 0, -1));
+        helper.assertValueEqual(targets.size(), 2, Component.literal("ways to end there"));
+        TrackJoints.CurvePoint faced = targets.getFirst().point(), other = targets.getLast().point();
+        helper.assertTrue(faced != null && other != null && Math.abs(faced.along(main) - BRANCH_AT) < 1e-9 && Math.abs(other.along(main) - BRANCH_AT) < 1e-9,
+                Component.literal("both at the nearest half block along the curve, got " + faced + " and " + other));
+        helper.assertTrue(!faced.forward(main) && other.forward(main), Component.literal("looking north, the one travelling north along the curve is first"));
+        helper.assertValueEqual(targets.getFirst().dir(), Dir8.nearest(way.scale(-1)), Component.literal("named by the nearest direction to the way it travels"));
+        helper.assertTrue(TrackTargeting.onCurve(level, main, BRANCH_AT + 0.2, new Vec3d(0.3, 0, 1)).getFirst().point().forward(main),
+                Component.literal("looking south, the one travelling south is first"));
+        helper.assertTrue(plan(helper, node(helper, from, Dir8.NORTH), targets.getLast().end(), CurveFit.Size.WIDE) instanceof TrackPlacement.Refused,
+                Component.literal("from the south, track can't end there travelling south"));
+
+        TrackPlacement.Build build = build(helper, node(helper, from, Dir8.NORTH), targets.getFirst().end(), CurveFit.Size.WIDE);
+        helper.assertValueEqual(build.joints().size(), 1, Component.literal("curves cut"));
+        TrackJoints.Split split = build.joints().getFirst();
+        TrackConnection joining = build.connection();
+        BlockPos joint = split.joint();
+        helper.assertTrue(!split.forward() && joining.bJoint() && !joining.aJoint() && joining.b().equals(joint), Component.literal("the new curve ends at the joint"));
+        helper.assertValueEqual(build.items(), joining.cost(), Component.literal("it costs the new curve alone"));
+        TrackBlockEntity node = helper.getBlockEntity(helper.relativePos(joint), TrackBlockEntity.class);
+        helper.assertValueEqual(node.connections(node.endFacing(split.dir().opposite())), List.of(split.first()), Component.literal("the first half on the joint's back end"));
+        helper.assertTrue(node.connections(node.endFacing(split.dir())).size() == 2 && node.connections(node.endFacing(split.dir())).contains(joining),
+                Component.literal("the new curve on its front end with the second half"));
+        Bezier bezier = joining.bezier();
+        Vec3d arriving = bezier.p3().subtract(bezier.p2()).normalize();
+        helper.assertTrue(bezier.p3().distanceTo(node.anchor()) < 1e-6 && arriving.distanceTo(split.second().heading(joint).scale(-1)) < 1e-6
+                && arriving.distanceTo(way.scale(-1)) < 0.01, Component.literal("it arrives at the point travelling back along the curve"));
+        TrackTurnouts.Turnout turnout = TrackTurnouts.at(level, joint, split.dir());
+        helper.assertTrue(turnout != null && turnout.complete() && turnout.routes().size() == 2 && turnout.through() >= 0
+                && turnout.routes().get(turnout.through()).curve().equals(split.second()), Component.literal("a turnout the curve runs through, got " + turnout));
+        TrackGraph graph = TrackGraph.get(level);
+        run(helper, graph, graph.positionAt(helper.absolutePos(from), Dir8.NORTH), TrackNodes.anchor(helper.absolutePos(START)), "along the new curve and on up the curve");
+
+        // An aim within a block of the joint, on any of its curves, means the joint.
+        helper.assertTrue(joint.equals(TrackJoints.aim(level, split.second(), 0.6).joint())
+                && joint.equals(TrackJoints.aim(level, split.first(), split.first().path().length() - 0.4).joint())
+                && joint.equals(TrackJoints.aim(level, joining, joining.path().length() - 0.9).joint()), Component.literal("near the joint, the joint"));
+        helper.assertTrue(TrackJoints.aim(level, split.second(), 1.5).joint() == null, Component.literal("further off, a point of its own"));
+        // Travelling north along the first half, track arrives at its back end; south, at its front.
+        List<TrackTargeting.Target> atJoint = TrackTargeting.onCurve(level, split.first(), split.first().path().length() - 0.4, new Vec3d(0, 0, -1));
+        helper.assertValueEqual(atJoint.getFirst(), new TrackTargeting.Target(joint, split.dir().opposite()), Component.literal("the target at the joint, looking north"));
+        helper.assertValueEqual(atJoint.getLast(), new TrackTargeting.Target(joint, split.dir()), Component.literal("and the other way"));
+        helper.succeed();
+    }
+
     // Where an aim at a curve is taken: to the nearest half block along it, or to its middle, and out of the stretches
     // where no joint can be made, to the nearest place one can: 3 blocks from the curve's ends, and past a turnout.
     static void snap(GameTestHelper helper) {
@@ -430,6 +500,136 @@ final class JointGameTests {
         double most = split.first().path().length() - TrackJoints.CLEARANCE, short3 = TrackJoints.snap(level, split.first(), 7);
         helper.assertTrue(short3 <= most + 1e-6 && short3 > most - TrackJoints.SNAP - 1e-6, Component.literal("and 3 blocks short of the joint on the half that runs up to it, got "
                 + short3));
+        helper.succeed();
+    }
+
+    // A player with track in hand, aiming down at a curve: using it selects a start there, at a tidy point, leaving the
+    // way they look, and makes nothing yet. Building from it makes the joint and the branch, and takes the branch's
+    // track from their hand. Aimed near the joint afterwards, it selects the joint itself, by the end they look
+    // towards. Out of reach of the curve, nothing is selected.
+    static void select(GameTestHelper helper) {
+        TrackConnection main = main(helper, false);
+        ServerLevel level = helper.getLevel();
+        ServerPlayer player = FakePlayerFactory.getMinecraft(level);
+        player.setGameMode(GameType.SURVIVAL);
+        player.setShiftKeyDown(false);
+        player.getInventory().clearContent();
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.TRACK.get(), 64));
+        ItemStack stack = player.getMainHandItem();
+        Vec3d point = main.path().positionAt(BRANCH_AT);
+
+        // Looking south and steeply down, from 3 blocks off.
+        aim(player, point, 0, 3);
+        helper.assertTrue(TrackJoints.useByPlayer(player, InteractionHand.MAIN_HAND, main.a(), main.aDir(), main.b(), main.bDir().opposite()),
+                Component.literal("used on the curve"));
+        TrackSelection selection = TrackItem.selection(stack);
+        helper.assertTrue(selection != null && selection.point().isPresent(), Component.literal("a point on the curve is selected, got " + selection));
+        TrackJoints.CurvePoint start = selection.point().get();
+        helper.assertTrue(start.on(main) && start.forward(main) && Math.abs(start.s() - BRANCH_AT) < 1e-9, Component.literal("the tidy point, facing south along it, got "
+                + start));
+        helper.assertTrue(selection.pos().equals(BlockPos.containing(point.x(), point.y(), point.z())) && selection.dir() == Dir8.nearest(main.path().tangentAt(BRANCH_AT)),
+                Component.literal("named by its block and the nearest direction"));
+        helper.assertTrue(level.getBlockState(selection.pos()).isAir() && helper.getBlockEntity(START, TrackBlockEntity.class).connections().equals(List.of(main)),
+                Component.literal("selecting makes no joint"));
+        helper.assertFalse(TrackItem.selectOnCurve(player, stack, main, 15), Component.literal("with a start selected, a use doesn't select another"));
+
+        TrackPlacement.Plan built = TrackPlacement.place(player, selection.start(), node(helper, BRANCH_END, Dir8.SOUTH), CurveFit.Size.WIDE);
+        helper.assertTrue(built instanceof TrackPlacement.Build, Component.literal("built from the selection, got " + built));
+        TrackPlacement.Build build = (TrackPlacement.Build) built;
+        TrackJoints.Split split = build.joints().getFirst();
+        helper.assertTrue(level.getBlockState(split.joint()).getBlock() instanceof TrackJointBlock && split.joint().equals(selection.pos()),
+                Component.literal("the joint is where the selection said"));
+        helper.assertValueEqual(stack.getCount(), 64 - build.items(), Component.literal("track left in hand"));
+        helper.assertValueEqual(build.items(), build.connection().cost() + 1, Component.literal("the branch's cost and its end block"));
+
+        // Near the joint, the joint: looking south its front end, looking north its back.
+        stack.remove(ModDataComponents.TRACK_SELECTION.get());
+        TrackConnection second = split.second();
+        aim(player, second.path().positionAt(0.5), 0, 3);
+        helper.assertTrue(TrackJoints.useByPlayer(player, InteractionHand.MAIN_HAND, second.a(), second.aDir(), second.b(), second.bDir().opposite()),
+                Component.literal("used on the curve by the joint"));
+        helper.assertValueEqual(TrackItem.selection(stack), new TrackSelection(split.joint(), split.dir(), level.dimension()), Component.literal("the joint's front end"));
+        stack.remove(ModDataComponents.TRACK_SELECTION.get());
+        aim(player, second.path().positionAt(0.5), 180, 3);
+        helper.assertTrue(TrackJoints.useByPlayer(player, InteractionHand.MAIN_HAND, second.a(), second.aDir(), second.b(), second.bDir().opposite()),
+                Component.literal("used there looking north"));
+        helper.assertValueEqual(TrackItem.selection(stack), new TrackSelection(split.joint(), split.dir().opposite(), level.dimension()),
+                Component.literal("the joint's back end"));
+        stack.remove(ModDataComponents.TRACK_SELECTION.get());
+
+        aim(player, second.path().positionAt(10), 0, 9);
+        helper.assertFalse(TrackJoints.useByPlayer(player, InteractionHand.MAIN_HAND, second.a(), second.aDir(), second.b(), second.bDir().opposite()),
+                Component.literal("out of reach"));
+        helper.assertTrue(TrackItem.selection(stack) == null, Component.literal("nothing is selected"));
+        player.getInventory().clearContent();
+        helper.succeed();
+    }
+
+    // Stands a player so that they look at a point from so far off, facing yaw and 80 degrees down.
+    private static void aim(ServerPlayer player, Vec3d point, float yaw, double distance) {
+        player.setYRot(yaw);
+        player.setXRot(80);
+        Vec3 eye = TrackNodes.toVec3(point).subtract(player.getViewVector(1.0F).scale(distance));
+        player.setPos(eye.x, eye.y - player.getEyeHeight(), eye.z);
+    }
+
+    // A switch stand for a joint's turnout: a player with the stand in hand uses it on a curve of the turnout to select
+    // its switch (the joint has no block to click), then on the ground beside the points to place it. The turnout knows
+    // its stand and gains the rods out to it; using the stand throws the switch, for trains too; broken, it's forgotten.
+    static void stand(GameTestHelper helper) {
+        TrackPlacement.Build build = branch(helper, false);
+        ServerLevel level = helper.getLevel();
+        TrackJoints.Split split = build.joints().getFirst();
+        BlockPos joint = split.joint();
+        TrackTurnouts.Turnout turnout = TrackTurnouts.at(level, joint, split.dir());
+        TurnoutMesher.StandPlace place = TrackRenderGeometry.standPlace(turnout);
+        helper.assertTrue(place != null, Component.literal("a place for a stand"));
+        // On the left of the points as they leave, 3 blocks out.
+        BlockPos stand = BlockPos.containing(place.rod().x() - 3 * place.across().x(), joint.getY(), place.rod().z() - 3 * place.across().z());
+        helper.assertFalse(Double.isNaN(SwitchStands.out(level, turnout, stand)), Component.literal("in line, 3 out: allowed"));
+        helper.assertTrue(Double.isNaN(SwitchStands.out(level, turnout, joint)), Component.literal("not on the track"));
+
+        ServerPlayer player = FakePlayerFactory.getMinecraft(level);
+        player.setGameMode(GameType.SURVIVAL);
+        player.setShiftKeyDown(false);
+        player.getInventory().clearContent();
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.SWITCH_STAND.get(), 2));
+        ItemStack stack = player.getMainHandItem();
+        player.setPos(Vec3.atCenterOf(stand).add(0, 3, 0));
+        // The curve leading up to the joint has no turnout of its own: a use on it near the joint means the one it leads
+        // into. And so does a use on either route.
+        TrackSelection wanted = new TrackSelection(joint, split.dir(), level.dimension());
+        helper.assertTrue(SwitchStandItem.selectOnCurve(player, stack, split.first(), split.first().path().length() - 1) && wanted.equals(SwitchStandItem.selection(stack)),
+                Component.literal("selected from the curve leading into it, got " + SwitchStandItem.selection(stack)));
+        stack.remove(ModDataComponents.SWITCH_SELECTION.get());
+        helper.assertTrue(SwitchStandItem.selectOnCurve(player, stack, build.connection(), 2) && wanted.equals(SwitchStandItem.selection(stack)),
+                Component.literal("selected from the branch"));
+        BlockPos ground = stand.below();
+        stack.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(ground).relative(Direction.UP, 0.5), Direction.UP, ground, false)));
+        helper.assertTrue(level.getBlockEntity(stand) instanceof SwitchStandBlockEntity, Component.literal("the stand is placed"));
+        helper.assertTrue(SwitchStandItem.selection(stack) == null && stack.getCount() == 1, Component.literal("one stand used, and the selection with it"));
+        turnout = TrackTurnouts.at(level, joint, split.dir());
+        helper.assertValueEqual(turnout.stand(), stand, Component.literal("the turnout knows its stand"));
+        TrackMesher.Mesh mesh = TurnoutMesher.mesh(TrackRenderGeometry.turnout(turnout), TrackRenderGeometry.origin(joint));
+        boolean rods = false;
+        for (TrackMesher.Texture texture : mesh.textures()) {
+            rods |= texture == TrackMesher.Texture.STEEL;
+        }
+        helper.assertTrue(rods, Component.literal("rods out to the stand"));
+        TrackMesherGameTests.assertWinding(helper, mesh);
+        helper.assertFalse(SwitchStandItem.selectOnCurve(player, stack, build.connection(), 2), Component.literal("a switch with a stand isn't selected for another"));
+
+        TrackGraph graph = TrackGraph.get(level);
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(stand), Direction.UP, stand, false);
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        helper.assertTrue(level.getBlockState(stand).useWithoutItem(level, player, hit).consumesAction(), Component.literal("the stand used"));
+        helper.assertValueEqual(TrackTurnouts.at(level, joint, split.dir()).set().curve(), build.connection(), Component.literal("thrown for the branch"));
+        helper.assertValueEqual(graph.route(joint, split.dir()).far(), helper.absolutePos(BRANCH_END), Component.literal("for trains too"));
+        level.getBlockState(stand).useWithoutItem(level, player, hit);
+        helper.assertValueEqual(TrackTurnouts.at(level, joint, split.dir()).set().curve(), split.second(), Component.literal("and back for the curve"));
+        helper.assertValueEqual(graph.route(joint, split.dir()).far(), helper.absolutePos(END), Component.literal("for trains too"));
+        level.removeBlock(stand, false);
+        helper.assertTrue(TrackTurnouts.at(level, joint, split.dir()).stand() == null, Component.literal("broken, forgotten"));
         helper.succeed();
     }
 

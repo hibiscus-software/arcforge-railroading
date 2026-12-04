@@ -5,6 +5,8 @@
 
 package net.zagdrath.arcforge.railroading.network;
 
+import java.util.Optional;
+
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -19,23 +21,27 @@ import net.zagdrath.arcforge.railroading.registry.ModDataComponents;
 import net.zagdrath.arcforge.railroading.registry.ModItems;
 import net.zagdrath.arcforge.railroading.track.TrackPlacement;
 import net.zagdrath.arcforge.railroading.track.TrackItem;
+import net.zagdrath.arcforge.railroading.track.TrackJoints;
 import net.zagdrath.arcforge.railroading.track.TrackSelection;
 import net.zagdrath.arcforge.railroading.track.geom.CurveFit;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
 
 // Client to server: the player confirmed the track their ghost shows, from the selected start node end (leaving along
-// startDir) to target (arriving travelling targetDir), with a curve of the size it shows. The server plans it again from
-// its own state (TrackPlacement).
-public record PlaceTrackPayload(BlockPos start, Dir8 startDir, BlockPos target, Dir8 targetDir, CurveFit.Size size)
-        implements CustomPacketPayload {
+// startDir) to target (arriving travelling targetDir), with a curve of the size it shows. Either end may be a point on
+// a curve instead (startPoint, targetPoint), where a joint is to be made. The server plans it again from its own state
+// (TrackPlacement).
+public record PlaceTrackPayload(BlockPos start, Dir8 startDir, Optional<TrackJoints.CurvePoint> startPoint, BlockPos target, Dir8 targetDir,
+        Optional<TrackJoints.CurvePoint> targetPoint, CurveFit.Size size) implements CustomPacketPayload {
     private static final StreamCodec<ByteBuf, CurveFit.Size> SIZE = ByteBufCodecs.BOOL.map(wide -> wide ? CurveFit.Size.WIDE : CurveFit.Size.TIGHT,
             size -> size == CurveFit.Size.WIDE);
     public static final Type<PlaceTrackPayload> TYPE = new Type<>(ArcforgeRailroading.id("place_track"));
     public static final StreamCodec<ByteBuf, PlaceTrackPayload> STREAM_CODEC = StreamCodec.composite(
             BlockPos.STREAM_CODEC, PlaceTrackPayload::start,
             TrackSelection.DIR8_STREAM_CODEC, PlaceTrackPayload::startDir,
+            ByteBufCodecs.optional(TrackSelection.POINT_STREAM_CODEC), PlaceTrackPayload::startPoint,
             BlockPos.STREAM_CODEC, PlaceTrackPayload::target,
             TrackSelection.DIR8_STREAM_CODEC, PlaceTrackPayload::targetDir,
+            ByteBufCodecs.optional(TrackSelection.POINT_STREAM_CODEC), PlaceTrackPayload::targetPoint,
             SIZE, PlaceTrackPayload::size,
             PlaceTrackPayload::new);
 
@@ -53,7 +59,10 @@ public record PlaceTrackPayload(BlockPos start, Dir8 startDir, BlockPos target, 
         if (held.isEmpty()) {
             return;
         }
-        TrackPlacement.Plan plan = TrackPlacement.place(player, payload.start(), payload.startDir(), payload.target(), payload.targetDir(), payload.size());
+        TrackPlacement.End start = payload.startPoint().map(TrackPlacement.End::on).orElseGet(() -> TrackPlacement.End.node(payload.start(), payload.startDir()));
+        TrackPlacement.End target = payload.targetPoint().map(TrackPlacement.End::on)
+                .orElseGet(() -> TrackPlacement.End.node(payload.target(), payload.targetDir()));
+        TrackPlacement.Plan plan = TrackPlacement.place(player, start, target, payload.size());
         if (plan instanceof TrackPlacement.Build) {
             held.remove(ModDataComponents.TRACK_SELECTION.get());
             TrackItem.built(player);

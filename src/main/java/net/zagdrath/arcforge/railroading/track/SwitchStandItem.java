@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionResult;
@@ -102,6 +103,26 @@ public class SwitchStandItem extends BlockItem {
             stack.remove(ModDataComponents.SWITCH_SELECTION.get());
         }
         return placed;
+    }
+
+    // Used on a curve the player aims at, along blocks from its first node (TrackJoints.useByPlayer): selects the
+    // switch of the turnout there (TrackTurnouts.on), as using it on a turnout's track block does. A joint's turnout
+    // has no block to click.
+    public static boolean selectOnCurve(ServerPlayer player, ItemStack stack, TrackConnection curve, double along) {
+        ServerLevel level = player.level();
+        TrackTurnouts.Turnout turnout = TrackTurnouts.on(level, curve, along);
+        if (turnout == null) {
+            player.sendOverlayMessage(TrackMessages.message("stand.no_switch"));
+            return false;
+        }
+        if (turnout.stand() != null && level.getBlockEntity(turnout.stand()) instanceof SwitchStandBlockEntity) {
+            player.sendOverlayMessage(TrackMessages.message("stand.has_stand"));
+            return false;
+        }
+        stack.set(ModDataComponents.SWITCH_SELECTION.get(), new TrackSelection(turnout.node(), turnout.dir(), level.dimension()));
+        level.playSound(null, turnout.toe().x(), turnout.toe().y(), turnout.toe().z(), SoundEvents.STONE_BUTTON_CLICK_ON, SoundSource.BLOCKS, 0.6F, 1.4F);
+        player.sendOverlayMessage(TrackMessages.message("stand.selected"));
+        return true;
     }
 
     // A selection that can't be placed for any more goes: another dimension, or the switch gone.

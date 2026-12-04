@@ -106,7 +106,6 @@ public final class CurveFit {
         OBSTRUCTED("obstructed"),
         CONNECTED("connected"),
         CROSSING("crossing"),
-        ON_CURVE("on_curve"),
         ITEMS("items"),
         PAVING("paving"),
         // A junction on a curve (TrackJoints) that can't be made: the curve climbs, the point is too near its end

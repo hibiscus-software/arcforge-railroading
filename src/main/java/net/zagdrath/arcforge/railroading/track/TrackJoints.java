@@ -12,16 +12,21 @@ import org.jspecify.annotations.Nullable;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluids;
 import net.zagdrath.arcforge.railroading.registry.ModBlocks;
+import net.zagdrath.arcforge.railroading.registry.ModItems;
 import net.zagdrath.arcforge.railroading.track.client.TrackMesher;
 import net.zagdrath.arcforge.railroading.track.client.TrackRenderGeometry;
 import net.zagdrath.arcforge.railroading.track.geom.Bezier;
 import net.zagdrath.arcforge.railroading.track.geom.BezierPath;
 import net.zagdrath.arcforge.railroading.track.geom.CurveFit.Reason;
+import net.zagdrath.arcforge.railroading.track.geom.CurveHit;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 import net.zagdrath.arcforge.railroading.track.graph.TrackGraph;
@@ -49,6 +54,8 @@ public final class TrackJoints {
     // How closely two curves have to match the halves of one to be put back together, blocks.
     private static final double HALVES = 1e-6;
     private static final double EPSILON = 1e-6;
+    // How far past their block reach the server lets a player's aim be from a curve they use something on, for lag.
+    private static final double REACH_MARGIN = 1;
 
     private TrackJoints() {}
 
@@ -154,6 +161,35 @@ public final class TrackJoints {
             }
         }
         return stretches;
+    }
+
+    // A player uses what's in their hand on the curve they aim at (UseCurvePayload): the curve joining the end of the
+    // node at pos leaving along dir to the end of the node at other leaving along otherDir. Track selects a start on it
+    // (TrackItem.selectOnCurve), and a switch stand the switch there (SwitchStandItem.selectOnCurve). The server
+    // checks they may build there and that their own aim reaches the curve, and works out where along it they aim.
+    // Says whether anything was selected.
+    public static boolean useByPlayer(ServerPlayer player, InteractionHand hand, BlockPos pos, Dir8 dir, BlockPos other, Dir8 otherDir) {
+        ServerLevel level = player.level();
+        if (!level.isLoaded(pos) || !player.mayBuild() || !level.mayInteract(player, pos)) {
+            return false;
+        }
+        TrackBlockEntity node = TrackNodes.nodeAt(level, pos);
+        TrackConnection curve = node == null ? null
+                : node.connections().stream().filter(c -> c.joins(pos, dir, other, otherDir)).findFirst().orElse(null);
+        if (curve == null) {
+            return false;
+        }
+        Vec3d eye = TrackNodes.toVec3d(player.getEyePosition()), look = TrackNodes.toVec3d(player.getViewVector(1.0F));
+        double distance = CurveHit.raycast(curve.path(), eye, look, player.blockInteractionRange() + REACH_MARGIN, CurveHit.RADIUS);
+        if (Double.isNaN(distance)) {
+            return false;
+        }
+        double along = CurveHit.nearest(curve.path(), eye.add(look.scale(distance)));
+        ItemStack stack = player.getItemInHand(hand);
+        if (stack.is(ModItems.TRACK.get())) {
+            return TrackItem.selectOnCurve(player, stack, curve, along);
+        }
+        return stack.getItem() instanceof SwitchStandItem && SwitchStandItem.selectOnCurve(player, stack, curve, along);
     }
 
     public sealed interface Planned permits Split, Refusal {}
