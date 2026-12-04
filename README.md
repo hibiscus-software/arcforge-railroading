@@ -138,7 +138,7 @@ stairs up from its nose come through the floor between the two; in the SD60M, to
 The MP15DC is driven from the **Engineer Chair** in its cab, on the raised platform along its right side. The cab is a room: open one of its doors
 (see below), walk in, look at the chair and use it to sit down, and sneak to get up again, onto the floor behind the control stand.
 The chair swivels: it turns with you as you look round the cab, and you turn with the locomotive as it goes round a curve. From the seat your movement keys work the locomotive's
-controls, shown above the hotbar with its speed (`Throttle 3 - Forward - Dynamic Brake 0 - 38 km/h`):
+controls, shown on the driver's panel in the bottom right corner of the screen (below):
 
 | Key | |
 |---|---|
@@ -151,6 +151,34 @@ controls, shown above the hotbar with its speed (`Throttle 3 - Forward - Dynamic
 With the reverser in neutral, which is where it starts, the throttle still opens: the engine speeds up, louder and
 smokier and burning more, and the locomotive goes nowhere. The controls stay as you leave them:
 get out with the throttle open and the locomotive carries on without you.
+
+While you're in the seat the **driver's panel** is in the bottom right corner of the screen, on a dark see-through
+ground like the game's own:
+
+```
+ THR    DYN     REV
+ ----   ----     F
+ ----   ----    [N]
+ ----   ----     R
+ ####   ----
+ ####   ----    42
+ ####   ----   km/h
+ ####   ####
+ ####   ####
+  5      2
+ HORN   BELL
+ * Running
+```
+
+- Two ladders of eight rungs, a rung to a notch: the throttle's (`THR`), green, and the dynamic brake's (`DYN`),
+  amber. Each is lit from the bottom up to the notch it's in, with that notch's number under it.
+- Beside them the reverser (`REV`): `F`, `N` and `R` one above another, the one it's in boxed.
+- Under those the speed, in km/h.
+- Under the ladders, `HORN` and `BELL`, lit while the horn sounds and the bell rings.
+- Along the foot, a lamp and a word for the engine: grey and `Engine Off`, amber and `Starting`, green and `Running`,
+  or red and what it's out of.
+
+It keeps clear of the hotbar: on a screen too narrow for it to stand beside the hotbar, it stands above it.
 
 Seen from outside (F5) while you drive, the view is of the locomotive, not of you: it turns about the locomotive's
 middle as you look round, and the **scroll wheel** brings it in and takes it out, from 6 blocks off to 64. It starts 16
@@ -193,11 +221,11 @@ however.
 
 The engine has to be running. The **Start / Stop Engine** key (I by default) starts it from the seat: the MP15DC's
 starter cranks it for three seconds, with the sound of it and thick white smoke from its stacks, and then it runs,
-picking itself up to its idle over the next two. The same key stops it. While it's off the line ends `- Engine Off`, and while it's cranking `- Starting`; the throttle
+picking itself up to its idle over the next two. The same key stops it. While it's off the panel says `Engine Off` by a grey lamp, and while it's cranking `Starting` by an amber one; the throttle
 does nothing until it runs. It stays as you leave it, running or stopped.
 
-A locomotive needs what it runs on (see [Fuel](#fuel)): out of it, the engine stops, the line ends with what it's out
-of (`- No Fuel`, `- No Water`, `- No Coal`, `- No Power`), and it won't start again until it has some.
+A locomotive needs what it runs on (see [Fuel](#fuel)): out of it, the engine stops, the panel says what it's out
+of by a red lamp (`No Fuel`, `No Water`, `No Coal`, `No Power`), and it won't start again until it has some.
 
 You hear the engine and see its exhaust from wherever you are, and both follow the throttle. At an idle it turns over
 slowly and quietly, with a little smoke from the two stacks on the hood. Each notch brings the engine's speed up, from
@@ -322,7 +350,7 @@ half a block). Stock left without a locomotive stands with its brakes on.
 ### Throwing switches from the cab
 
 The **Throw Switch Ahead** key (X unless you change it in Controls) throws the next switch ahead of the train you're
-driving, as its stand would, to its next route, and the line above the hotbar says how far off it is and which way it's
+driving, as its stand would, to its next route, and for a couple of seconds a line above the hotbar says how far off it is and which way it's
 set now. Ahead is the way the train is moving; standing, the way the reverser is set; and in neutral, the way you're
 looking. It's the next switch the train's leading wheel will come to as a choice of routes, within 128 blocks along the
 track, with any switches before it followed as they're set: not one the train is standing over, and not one it will

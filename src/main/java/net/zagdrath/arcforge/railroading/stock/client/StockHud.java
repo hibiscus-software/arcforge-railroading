@@ -5,6 +5,8 @@
 
 package net.zagdrath.arcforge.railroading.stock.client;
 
+import java.util.List;
+
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -19,16 +21,24 @@ import net.zagdrath.arcforge.railroading.track.TrackMessages;
 import net.zagdrath.arcforge.railroading.train.Vehicle;
 import org.jspecify.annotations.Nullable;
 
-// What a driver sees of their locomotive: a line above the hotbar with the throttle's notch, the reverser, the brake's
-// notch and the speed, on a strip of the chat's own see-through black; and after them why its engine isn't running,
-// when it isn't: what it's out of (fuel, water, coal, power), or that it's off, or being started. For a couple of seconds after the couple key or
-// the switch key is pressed it says what that did instead. And what anyone sees who is looking at a part of a stock
-// they can work (StockTargets), on a strip of the same kind half way between the crosshair and the hotbar: the part's
-// name, and under it what working it does; and for a handle on the control stand, between the two, its places in a row
-// with the one it's in picked out.
+// What a driver sees of their locomotive: a panel in the bottom right corner of the screen, on a ground of the chat's
+// own see-through black (DriverPanel has where everything on it goes).
+// - Two ladders of rungs, a rung to a notch: the throttle's, green, and the dynamic brake's, amber. Each is lit from
+//   the bottom up to the notch it's in, the rest dim, with that notch's number under it.
+// - Beside them the reverser's three places, forward, neutral and reverse, one above another, the one it's in boxed.
+// - Under those the speed, in km/h, its number twice the size of the other words.
+// - Under the ladders two markers, the horn's and the bell's, lit while the one sounds and the other rings.
+// - Along the foot, a lamp and a word for the engine: grey and off, amber and being started, green and running, or red
+//   and what it's out of (fuel, water, coal, power).
+// For a couple of seconds after the couple key or the switch key is pressed, a line above the hotbar, on a strip of
+// the same ground, says what that did. And what anyone sees who is looking at a part of a stock they can work
+// (StockTargets), on a strip of the same kind half way between the crosshair and the hotbar: the part's name, and
+// under it what working it does; and for a handle on the control stand, between the two, its places in a row with the
+// one it's in picked out.
 public final class StockHud {
     private static final String PREFIX = "message." + ArcforgeRailroading.MODID + ".stock.";
-    // The line's top, above the bottom of the screen: clear of the hotbar, the bars over it, and the action bar's text.
+    // The notice's top, above the bottom of the screen: clear of the hotbar, the bars over it, and the action bar's
+    // text.
     private static final int FROM_BOTTOM = 88;
     // How high the hotbar stands from the bottom of the screen.
     private static final int HOTBAR = 22;
@@ -36,6 +46,16 @@ public final class StockHud {
     private static final int PAD_X = 5, PAD_Y = 3, GAP = 2;
     // How long what a key did is shown, in ticks.
     private static final int NOTICE_TICKS = 40;
+    // The panel's colours. Its words: the ones that say something, the speed's unit, and the ones that aren't lit.
+    private static final int WHITE = 0xFFFFFFFF, GREY = 0xFFA8A8A8, DIM = 0xFF686868;
+    // The throttle's rungs, lit and not, and the dynamic brake's.
+    private static final int THROTTLE = 0xFF55E065, THROTTLE_DIM = 0xFF1C3B20, BRAKE = 0xFFFFB02E, BRAKE_DIM = 0xFF45310F;
+    // The engine's lamp: off, being started, running, and out of what it runs on.
+    private static final int LAMP_OFF = 0xFF707070, LAMP_STARTING = 0xFFFFB02E, LAMP_RUNNING = 0xFF55E065, LAMP_OUT = 0xFFFF5555;
+    // A marker that's lit, and the word on it.
+    private static final int MARKER = 0xFFFFE04A, MARKER_WORD = 0xFF202020;
+    // Every word the engine's lamp has: the panel is wide enough for the widest.
+    private static final List<String> STATUSES = List.of("engine.off", "engine.starting", "engine.running", "out.fuel", "out.water", "out.coal", "out.power");
 
     // The locomotive being driven, the notice last seen from it, and when a new one stops being shown.
     private static int driven = -1, noticeSeen;
@@ -49,18 +69,24 @@ public final class StockHud {
 
     private static void render(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.player == null) {
+        // (None of it with the HUD hidden, as none of the game's own is.)
+        if (minecraft.player == null || minecraft.gui.hud.isHidden()) {
             return;
         }
         int bottom = graphics.guiHeight() - FROM_BOTTOM + minecraft.font.lineHeight;
-        Component controls = controls(minecraft);
-        if (controls != null) {
-            bottom = strip(graphics, minecraft, bottom, controls) - GAP;
+        if (minecraft.player.getVehicle() instanceof LocomotiveEntity locomotive) {
+            panel(graphics, minecraft, locomotive);
+            Component notice = notice(locomotive);
+            if (notice != null) {
+                bottom = strip(graphics, minecraft, bottom, notice) - GAP;
+            }
+        } else {
+            driven = -1;
         }
         StockTargets.Target target = StockTargets.aimed();
         if (target != null) {
-            // Its lines' middle is half way from the crosshair to the hotbar's top: nearer the crosshair when the
-            // driver's line would be in the way.
+            // Its lines' middle is half way from the crosshair to the hotbar's top: nearer the crosshair when a
+            // notice would be in the way.
             Component[] lines = target.state() == null ? new Component[] {target.name(), target.action()}
                     : new Component[] {target.name(), target.state(), target.action()};
             int height = lines.length * minecraft.font.lineHeight + lines.length - 1;
@@ -69,12 +95,88 @@ public final class StockHud {
         }
     }
 
-    // The driver's line, or null for someone who isn't driving.
-    private static @Nullable Component controls(Minecraft minecraft) {
-        if (!(minecraft.player.getVehicle() instanceof LocomotiveEntity locomotive)) {
-            driven = -1;
-            return null;
+    // The driver's panel.
+    private static void panel(GuiGraphicsExtractor graphics, Minecraft minecraft, LocomotiveEntity locomotive) {
+        Font font = minecraft.font;
+        Component throttle = word("panel.throttle"), brake = word("panel.brake"), reverser = word("panel.reverser"), unit = word("panel.kmh");
+        Component horn = word("panel.horn"), bell = word("panel.bell");
+        Component[] places = {word("panel.forward"), word("panel.neutral"), word("panel.reverse")};
+        String speed = Integer.toString(locomotive.speedKmh());
+        // What the engine is doing: what it's out of, before anything else.
+        String out = locomotive.outOf();
+        int engine = locomotive.engine();
+        String status = out != null ? "out." + out : engine == Vehicle.ENGINE_OFF ? "engine.off" : engine == Vehicle.ENGINE_STARTING ? "engine.starting" : "engine.running";
+        int lit = out != null ? LAMP_OUT : engine == Vehicle.ENGINE_OFF ? LAMP_OFF : engine == Vehicle.ENGINE_STARTING ? LAMP_STARTING : LAMP_RUNNING;
+        // The panel is as wide as its widest words would make it, whichever it has now, so that it keeps its size: the
+        // speed's number has room for three figures.
+        int placeWidth = 0, statusWidth = 0;
+        for (Component place : places) {
+            placeWidth = Math.max(placeWidth, font.width(place));
         }
+        for (String each : STATUSES) {
+            statusWidth = Math.max(statusWidth, font.width(word(each)));
+        }
+        DriverPanel.Layout layout = DriverPanel.layout(graphics.guiWidth(), graphics.guiHeight(), new DriverPanel.Words(font.lineHeight, font.width(throttle),
+                font.width(brake), font.width(reverser), placeWidth, DriverPanel.SPEED_SCALE * Math.max(font.width(speed), font.width("000")), font.width(unit),
+                statusWidth, font.width(horn), font.width(bell)));
+
+        DriverPanel.Box panel = layout.panel();
+        graphics.fill(panel.x(), panel.y(), panel.right(), panel.bottom(), ARGB.black(minecraft.options.textBackgroundOpacity().get().floatValue()));
+        ladder(graphics, font, layout, layout.throttle(), throttle, locomotive.throttle(), THROTTLE, THROTTLE_DIM, horn, locomotive.hornSounding());
+        ladder(graphics, font, layout, layout.brake(), brake, locomotive.brake(), BRAKE, BRAKE_DIM, bell, locomotive.bellRinging());
+        // The reverser: the place it's in boxed.
+        centred(graphics, font, reverser, layout.side(), layout.heads(), WHITE, true);
+        int row = DriverPanel.row(locomotive.reverser());
+        for (int i = 0; i < places.length; i++) {
+            DriverPanel.Box place = layout.place(i);
+            if (i == row) {
+                graphics.outline(place.x(), place.y(), place.width(), place.height(), WHITE);
+            }
+            centred(graphics, font, places[i], place, place.y() + 2, i == row ? WHITE : DIM, false);
+        }
+        // The speed, large, and its unit.
+        DriverPanel.Box number = layout.speed();
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(number.x() + (number.width() - DriverPanel.SPEED_SCALE * font.width(speed)) / 2, number.y());
+        graphics.pose().scale(DriverPanel.SPEED_SCALE, DriverPanel.SPEED_SCALE);
+        graphics.text(font, speed, 0, 0, WHITE, true);
+        graphics.pose().popMatrix();
+        centred(graphics, font, unit, layout.side(), layout.unit(), GREY, true);
+        // The engine's lamp and its word.
+        DriverPanel.Box lamp = layout.lamp();
+        graphics.fill(lamp.x(), lamp.y(), lamp.right(), lamp.bottom(), lit);
+        graphics.text(font, word(status), layout.statusX(), layout.statusY(), WHITE, true);
+    }
+
+    // One of the panel's ladders: its head, its rungs, lit up to the notch it's in, that notch's number, and the
+    // marker under it, lit or not.
+    private static void ladder(GuiGraphicsExtractor graphics, Font font, DriverPanel.Layout layout, DriverPanel.Box ladder, Component head, int set, int lit,
+            int dim, Component marked, boolean marking) {
+        centred(graphics, font, head, ladder, layout.heads(), lit, true);
+        for (int notch = 1; notch <= Vehicle.NOTCHES; notch++) {
+            DriverPanel.Box rung = layout.rung(ladder, notch);
+            graphics.fill(rung.x(), rung.y(), rung.right(), rung.bottom(), DriverPanel.lit(notch, set) ? lit : dim);
+        }
+        centred(graphics, font, Component.literal(Integer.toString(set)), ladder, layout.numbers(), WHITE, true);
+        DriverPanel.Box marker = layout.marker(ladder);
+        if (marking) {
+            graphics.fill(marker.x(), marker.y(), marker.right(), marker.bottom(), MARKER);
+        }
+        centred(graphics, font, marked, marker, layout.markers(), marking ? MARKER_WORD : DIM, false);
+    }
+
+    private static Component word(String key) {
+        return Component.translatable(PREFIX + key);
+    }
+
+    // A word in the middle of a box, across, its top at y.
+    private static void centred(GuiGraphicsExtractor graphics, Font font, Component word, DriverPanel.Box in, int y, int colour, boolean shadow) {
+        graphics.text(font, word, in.x() + (in.width() - font.width(word)) / 2, y, colour, shadow);
+    }
+
+    // What the couple key or the switch key last did, for a couple of seconds after it's pressed; null the rest of
+    // the time.
+    private static @Nullable Component notice(LocomotiveEntity locomotive) {
         long time = locomotive.level().getGameTime();
         int notice = locomotive.notice();
         if (driven != locomotive.getId()) {
@@ -86,13 +188,7 @@ public final class StockHud {
         }
         noticeSeen = notice;
         if (time >= noticeUntil) {
-            Component controls = Component.translatable(PREFIX + "controls", locomotive.throttle(),
-                    Component.translatable(PREFIX + (locomotive.reverser() > 0 ? "forward" : locomotive.reverser() < 0 ? "reverse" : "neutral")),
-                    locomotive.brake(), locomotive.speedKmh());
-            String out = locomotive.outOf();
-            String why = out != null ? "out." + out : locomotive.engine() == Vehicle.ENGINE_OFF ? "engine.off"
-                    : locomotive.engine() == Vehicle.ENGINE_STARTING ? "engine.starting" : null;
-            return why == null ? controls : Component.translatable(PREFIX + "controls_out", controls, Component.translatable(PREFIX + why));
+            return null;
         }
         int code = locomotive.noticeCode();
         if (code >= LocomotiveEntity.NOTICE_SWITCH) {

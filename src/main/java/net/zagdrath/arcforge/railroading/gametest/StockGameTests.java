@@ -66,6 +66,7 @@ import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
 import net.zagdrath.arcforge.railroading.registry.ModBlocks;
 import net.zagdrath.arcforge.railroading.registry.ModRegistries;
 import net.zagdrath.arcforge.railroading.stock.StockStoreMenu;
+import net.zagdrath.arcforge.railroading.stock.client.DriverPanel;
 import net.zagdrath.arcforge.railroading.stock.client.LeverAim;
 import net.zagdrath.arcforge.railroading.stock.LocomotiveEntity;
 import net.zagdrath.arcforge.railroading.stock.RollingStockEntity;
@@ -2284,6 +2285,95 @@ final class StockGameTests {
                         Component.literal("fans " + other + " and " + fan + " are out of step, by " + apart));
             }
         }
+        helper.succeed();
+    }
+
+    // The driver's panel stands in the bottom right corner of the screen, all of it on the screen and clear of the
+    // hotbar and what's beside and over it, whatever the window's size and the GUI's scale, and whatever the words on it
+    // measure; everything on it is inside it, in its own place; a ladder has a rung to a notch, lit from the bottom up
+    // to the notch it's in; and the reverser's place is forward at the top, reverse at the bottom.
+    static void driverPanel(GameTestHelper helper) {
+        // The panel's words as the game's font has them in English, and as long as another language might.
+        DriverPanel.Words english = new DriverPanel.Words(9, 17, 17, 17, 5, 34, 22, 52, 23, 23), wordy = new DriverPanel.Words(9, 48, 60, 44, 9, 34, 30, 110, 40, 44);
+        for (DriverPanel.Words words : List.of(english, wordy)) {
+            for (int[] window : new int[][] {{854, 480}, {640, 480}, {1280, 720}, {1366, 768}, {1920, 1080}, {2560, 1440}, {480, 854}, {320, 240}}) {
+                for (int asked = 1; asked <= 4; asked++) {
+                    // (The game brings the GUI's scale down until the screen is 320 by 240 of its px or more.)
+                    int scale = asked;
+                    while (scale > 1 && (window[0] / scale < 320 || window[1] / scale < 240)) {
+                        scale--;
+                    }
+                    int width = (window[0] + scale - 1) / scale, height = (window[1] + scale - 1) / scale;
+                    String on = " on a screen " + width + " by " + height;
+                    DriverPanel.Layout layout = DriverPanel.layout(width, height, words);
+                    DriverPanel.Box panel = layout.panel(), throttle = layout.throttle(), brake = layout.brake(), side = layout.side();
+                    helper.assertTrue(new DriverPanel.Box(4, 4, width - 8, height - 8).holds(panel), Component.literal("the panel is on the screen, in from its edges, at "
+                            + panel + on));
+                    helper.assertTrue(panel.right() == width - 4, Component.literal("on the right, at " + panel + on));
+                    DriverPanel.Box hotbar = new DriverPanel.Box(width / 2 - 91, height - 22, 182, 22), beside = new DriverPanel.Box(width / 2 - 120, height - 24, 240, 24);
+                    DriverPanel.Box bars = new DriverPanel.Box(width / 2 - 91, height - 50, 182, 50);
+                    helper.assertFalse(panel.meets(hotbar) || panel.meets(beside) || panel.meets(bars), Component.literal("clear of the hotbar and what's by it, at " + panel + on));
+                    helper.assertTrue(panel.bottom() == height - 4 || panel.x() < width / 2 + 122, Component.literal("at the foot of the screen where there's room, at "
+                            + panel + on));
+
+                    // Everything on it is inside it.
+                    for (DriverPanel.Box box : List.of(throttle, brake, side, layout.marker(throttle), layout.marker(brake), layout.place(0), layout.place(1), layout.place(2),
+                            layout.speed(), layout.lamp(), new DriverPanel.Box(layout.statusX(), layout.statusY(), words.status(), words.line()),
+                            new DriverPanel.Box(throttle.x(), layout.heads(), throttle.width(), words.line()),
+                            new DriverPanel.Box(side.x(), layout.unit(), side.width(), words.line()))) {
+                        helper.assertTrue(panel.holds(box) && box.width() > 0 && box.height() > 0, Component.literal(box + " is on the panel " + panel + on));
+                    }
+                    // The ladders stand side by side, the reverser's column beside them, each wide enough for its words.
+                    helper.assertTrue(throttle.right() < brake.x() && brake.right() < side.x() && throttle.y() == brake.y() && throttle.height() == brake.height()
+                            && throttle.width() == brake.width(), Component.literal("the ladders are side by side, at " + throttle + " and " + brake));
+                    helper.assertTrue(throttle.width() >= Math.max(Math.max(words.throttle(), words.brake()), Math.max(words.horn(), words.bell()))
+                            && side.width() >= Math.max(Math.max(words.reverser(), words.place()), Math.max(words.speed(), words.unit())),
+                            Component.literal("the columns are wide enough for their words"));
+                    // Down the ladders: head, rungs, number, marker. Down the column: head, places, speed, unit. Then the
+                    // engine, under both.
+                    DriverPanel.Box marker = layout.marker(throttle);
+                    helper.assertTrue(layout.heads() + words.line() <= throttle.y() && throttle.bottom() < layout.numbers() && layout.numbers() + words.line() - 1 <= marker.y()
+                            && marker.y() < layout.markers() && layout.markers() + words.line() - 1 <= marker.bottom() && marker.bottom() <= layout.statusY(),
+                            Component.literal("the ladders' rows are one under another"));
+                    helper.assertTrue(layout.heads() + words.line() <= layout.place(0).y() && layout.place(2).bottom() < layout.speed().y()
+                            && layout.speed().bottom() <= layout.unit() && layout.unit() + words.line() <= layout.statusY() && layout.lamp().y() >= layout.statusY()
+                            && layout.lamp().bottom() <= layout.statusY() + words.line() && layout.lamp().right() < layout.statusX(),
+                            Component.literal("the column's rows are one under another"));
+
+                    // A rung to a notch, the first at the ladder's foot and the last at its top, apart from each other.
+                    for (DriverPanel.Box ladder : List.of(throttle, brake)) {
+                        helper.assertTrue(layout.rung(ladder, 1).bottom() == ladder.bottom() && layout.rung(ladder, Vehicle.NOTCHES).y() == ladder.y(),
+                                Component.literal("a ladder's rungs fill it"));
+                        for (int notch = 1; notch <= Vehicle.NOTCHES; notch++) {
+                            DriverPanel.Box rung = layout.rung(ladder, notch);
+                            helper.assertTrue(ladder.holds(rung) && rung.width() == ladder.width() && rung.height() > 0
+                                    && (notch == 1 || rung.bottom() < layout.rung(ladder, notch - 1).y()), Component.literal("the rung for notch " + notch + " is over the one before"));
+                        }
+                    }
+                    // The reverser's places, one over another.
+                    helper.assertTrue(layout.place(0).bottom() <= layout.place(1).y() && layout.place(1).bottom() <= layout.place(2).y()
+                            && layout.place(0).width() >= words.place() + 2, Component.literal("the reverser's places are one over another"));
+                }
+            }
+        }
+        // On a screen with room beside the hotbar it's at the foot of the screen; on a narrower one, above the hotbar.
+        DriverPanel.Box roomy = DriverPanel.layout(854, 480, english).panel(), narrow = DriverPanel.layout(427, 240, english).panel();
+        helper.assertTrue(roomy.bottom() == 476 && narrow.bottom() <= 240 - 24 && narrow.y() >= 4, Component.literal("the panel is at " + roomy + " and " + narrow));
+        // A screen too small for it, which the game never has: what fits of it is on, from its top left.
+        DriverPanel.Box small = DriverPanel.layout(60, 40, english).panel();
+        helper.assertTrue(small.x() == 0 && small.y() == 0, Component.literal("on a screen too small for it the panel is at " + small));
+
+        // The rungs lit: those up to the notch the control is in.
+        for (int set = 0; set <= Vehicle.NOTCHES; set++) {
+            int lit = 0;
+            for (int notch = 1; notch <= Vehicle.NOTCHES; notch++) {
+                helper.assertTrue(DriverPanel.lit(notch, set) == (notch <= set), Component.literal("rung " + notch + " in notch " + set));
+                lit += DriverPanel.lit(notch, set) ? 1 : 0;
+            }
+            helper.assertTrue(lit == set, Component.literal("in notch " + set + " that many rungs are lit, got " + lit));
+        }
+        // And the reverser's place: forward at the top, neutral in the middle, reverse at the bottom.
+        helper.assertTrue(DriverPanel.row(1) == 0 && DriverPanel.row(0) == 1 && DriverPanel.row(-1) == 2, Component.literal("the reverser's places"));
         helper.succeed();
     }
 

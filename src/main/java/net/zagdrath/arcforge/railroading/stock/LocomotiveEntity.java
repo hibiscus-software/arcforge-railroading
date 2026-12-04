@@ -61,7 +61,7 @@ import net.zagdrath.arcforge.railroading.train.Vehicle;
 // told of both, and plays them (StockEffects).
 //
 // What its engine is doing is synced to every client, for the screens of its stores (StockStoreMenu) and the driver's
-// line. Each client turns its fans' rotors by it, where its model has them (StockDefinition.Fan): they spin while the
+// panel. Each client turns its fans' rotors by it, where its model has them (StockDefinition.Fan): they spin while the
 // engine runs, faster as it's opened up.
 public class LocomotiveEntity extends StockEntity {
     // How many ticks a held key takes to move its handle another notch.
