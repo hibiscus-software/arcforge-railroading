@@ -533,6 +533,9 @@ final class StockGameTests {
                 && box.minY() > 59 * px && box.maxY() < 72.5 * px && box.minZ() > 118.5 * px && box.maxZ() < 131.5 * px && box.maxZ() - box.minZ() < 2.5 * px),
                 Component.literal("the slanted handrail by the rear door is solid, a short length at a time"));
 
+        // It has no fan on its roof to turn: the radiator's is inside the hood, behind the radiator.
+        helper.assertTrue(mp15dc(helper).fans().isEmpty(), Component.literal("the MP15DC has no roof fans, got " + mp15dc(helper).fans()));
+
         // The tank car: its tank is solid, though the model has it as shells open at their ends, and round, so its
         // sides stop a player lower down than its top holds them up; its top walkways are solid; and it has a ladder
         // up each side.
@@ -808,8 +811,8 @@ final class StockGameTests {
 
     // The GP38-2 is a second diesel-electric, a road engine longer and stronger than the MP15DC, and fitted out as it
     // is: a cab that's a room, with a door in its front wall on the left and one in its back wall on the right, the
-    // engineer's chair and the control stand with its three handles; a diesel tank under its frame; two exhaust stacks;
-    // and a deck, steps and walkways to walk on.
+    // engineer's chair and the control stand with its five handles; a diesel tank under its frame; two exhaust stacks;
+    // the dynamic brake's fan and two radiator fans on its roof; and a deck, steps and walkways to walk on.
     static void gp38(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         double px = StockDefinition.PX, halfWidth = StockCollision.HALF_WIDTH, height = 1.8;
@@ -824,11 +827,15 @@ final class StockGameTests {
         helper.assertTrue(definition.holds(diesel) && !definition.holds(Fluids.WATER) && near(Train.pull(engine, Vehicle.NOTCHES, 0), 278000),
                 Component.literal("it burns diesel, and pulls 278 kN from a stand"));
         StockDefinition.Cab cab = definition.cab().get();
-        helper.assertTrue(definition.doors().size() == 2 && cab.chair().isPresent() && cab.levers().size() == 3 && cab.exit().isPresent(),
-                Component.literal("two doors, a chair and three handles, got " + definition.doors() + " and " + cab));
+        helper.assertTrue(definition.doors().size() == 2 && cab.chair().isPresent() && cab.levers().size() == 5 && cab.exit().isPresent(),
+                Component.literal("two doors, a chair and five handles, got " + definition.doors() + " and " + cab));
+        helper.assertTrue(cab.levers().stream().map(lever -> lever.group()).toList().equals(List.of("lever_throttle", "lever_reverser", "lever_brake", "lever_horn", "lever_bell")),
+                Component.literal("the throttle, the reverser, the dynamic brake, the horn and the bell, got " + cab.levers()));
+        helper.assertTrue(definition.fans().stream().map(fan -> fan.group()).toList().equals(List.of("fan_dynamic_brake", "fan_radiator_0", "fan_radiator_1")),
+                Component.literal("the dynamic brake's fan and two radiator fans, got " + definition.fans()));
 
         // Its model has them, each a piece on its own: the doors in their walls, the chair on the floor about its post,
-        // the handles out of the stand's angled face; and glass in its windows.
+        // the handles out of the stand's faces, the fans' rotors in their shrouds; and glass in its windows.
         StockModel model = model(helper, definition);
         StockCollision.Box front = model.doors().get(0).bounds(), rear = model.doors().get(1).bounds(), chair = model.chair().bounds();
         helper.assertTrue(front != null && near(front.minX(), -32 * px) && near(front.maxX(), -20 * px) && near(front.minY(), 49.5 * px)
@@ -837,8 +844,23 @@ final class StockGameTests {
                 Component.literal("the rear door, got " + rear));
         helper.assertTrue(chair != null && near(chair.minY(), 49.5 * px) && chair.minX() < 24 * px && chair.maxX() > 24 * px && chair.minZ() < -107 * px
                 && chair.maxZ() > -107 * px, Component.literal("the chair stands on the floor about its post, got " + chair));
-        helper.assertTrue(model.levers().size() == 3 && model.levers().stream().allMatch(lever -> lever.bounds() != null && lever.bounds().minX() > 8 * px
-                && lever.bounds().maxX() < 20 * px && lever.bounds().maxZ() < -114 * px), Component.literal("the three handles are on the stand's front half"));
+        // The throttle, the reverser and the dynamic brake are on the controller, the stand's front two thirds; the horn
+        // and the bell on the face of the tall box behind it, the horn over the bell.
+        helper.assertTrue(model.levers().size() == 5 && model.levers().stream().allMatch(lever -> lever.bounds() != null && lever.bounds().minX() > 8 * px
+                && lever.bounds().maxX() < 20 * px), Component.literal("the five handles are out of the stand's faces"));
+        helper.assertTrue(model.levers().subList(0, 3).stream().allMatch(lever -> lever.bounds().maxZ() < -111 * px),
+                Component.literal("the throttle, the reverser and the dynamic brake are on the controller"));
+        StockCollision.Box horn = model.levers().get(3).bounds(), bell = model.levers().get(4).bounds();
+        helper.assertTrue(horn.minZ() > -111 * px && horn.maxZ() < -104 * px && bell.minZ() > -111 * px && bell.maxZ() < -104 * px && horn.minY() > bell.maxY() + 8 * px,
+                Component.literal("the horn over the bell on the tall box's face, got " + horn + " and " + bell));
+        // Each fan's rotor is about the upright it's spun on, down in its shroud under the guard.
+        helper.assertTrue(model.fans().size() == 3, Component.literal("three fans in the model, got " + model.fans().size()));
+        for (int fan = 0; fan < 3; fan++) {
+            StockCollision.Box rotor = model.fans().get(fan).bounds();
+            helper.assertTrue(rotor != null && near((rotor.minX() + rotor.maxX()) / 2, 0) && near((rotor.minZ() + rotor.maxZ()) / 2, new double[] {20, 110, 140}[fan] * px)
+                    && rotor.maxX() - rotor.minX() > 20 * px && rotor.minY() > 94 * px && rotor.maxY() < 97.4 * px,
+                    Component.literal("the rotor " + definition.fans().get(fan).group() + " about its hub, under its guard, got " + rotor));
+        }
         helper.assertTrue(model.body().open().quads() > 0 && model.doors().get(0).open().quads() > 0 && model.doors().get(1).open().quads() > 0,
                 Component.literal("the windows have their glass, the doors' too"));
 
@@ -874,6 +896,15 @@ final class StockGameTests {
         helper.assertTrue(up.blockedUp() && near(up.moved().y(), 33 * px - height), Component.literal("the ceiling is 33 px over the floor, got " + up));
         StockCollision.Move stand = StockCollision.move(shut, new Vec3d(-8 * px, 49.5 * px, -115 * px), halfWidth, height, new Vec3d(1, -0.08, 0), true);
         helper.assertTrue(stand.blockedX() && near(stand.moved().x(), 8 * px - halfWidth) && near(stand.moved().y(), 0), Component.literal("the control stand is in the way, got " + stand));
+        // On the long hood's roof the fans are walked over on their guards as the roof is: up onto the first radiator
+        // fan, on across the second; and onto the dynamic brake's. None of them is a ladder: the GP38-2 has none.
+        Vec3d overFan = walk(shut, new Vec3d(7 * px, 99 * px, 85 * px), new Vec3d(0, -0.08, 0.1), 16, halfWidth, height);
+        helper.assertTrue(near(overFan.y(), 98 * px) && near(overFan.z(), 110.6 * px), Component.literal("over the first radiator fan on its guard, at " + overFan));
+        Vec3d overFans = walk(shut, new Vec3d(7 * px, 99 * px, 85 * px), new Vec3d(0, -0.08, 0.1), 34, halfWidth, height);
+        helper.assertTrue(near(overFans.y(), 98 * px) && near(overFans.z(), 139.4 * px), Component.literal("on over the second radiator fan, at " + overFans));
+        Vec3d overBrake = walk(shut, new Vec3d(7 * px, 99 * px, 0), new Vec3d(0, -0.08, 0.1), 12, halfWidth, height);
+        helper.assertTrue(near(overBrake.y(), 98 * px) && near(overBrake.z(), 18.7 * px), Component.literal("over the dynamic brake's fan on its guard, at " + overBrake));
+        helper.assertValueEqual(model.body().ladders().size(), 0, Component.literal("the GP38-2's ladders"));
         // The throttle is looked at from the chair with nothing in the way, and not through the side wall or its window.
         List<StockCollision.Box> walls = new ArrayList<>(model.body().boxes());
         model.doors().forEach(door -> walls.addAll(door.boxes()));
@@ -928,8 +959,12 @@ final class StockGameTests {
         helper.assertTrue(definition.holds(diesel) && near(Train.pull(engine, Vehicle.NOTCHES, 0), 823000), Component.literal("it burns diesel, and pulls 823 kN from a stand"));
         StockDefinition.Cab cab = definition.cab().get();
         helper.assertTrue(definition.doors().size() == 2 && definition.doors().get(0).name().equals("rear_cab_door") && definition.doors().get(1).name().equals("nose_door")
-                && cab.chair().isPresent() && cab.levers().size() == 3 && cab.exit().isPresent(),
-                Component.literal("the cab's back door and the nose's, a chair and three handles, got " + definition.doors() + " and " + cab));
+                && cab.chair().isPresent() && cab.levers().size() == 5 && cab.exit().isPresent(),
+                Component.literal("the cab's back door and the nose's, a chair and five handles, got " + definition.doors() + " and " + cab));
+        helper.assertTrue(cab.levers().stream().map(lever -> lever.group()).toList().equals(List.of("lever_throttle", "lever_reverser", "lever_brake", "lever_horn", "lever_bell")),
+                Component.literal("the throttle, the reverser, the dynamic brake, the horn and the bell, got " + cab.levers()));
+        helper.assertTrue(definition.fans().stream().map(fan -> fan.group()).toList().equals(List.of("fan_radiator_0", "fan_radiator_1", "fan_radiator_2", "fan_dynamic_brake")),
+                Component.literal("three radiator fans and the dynamic brake's, got " + definition.fans()));
 
         // Its model has them, each a piece on its own, and its six wheelsets; and glass in its windows and windshield.
         StockModel model = model(helper, definition);
@@ -944,8 +979,26 @@ final class StockGameTests {
                 Component.literal("the nose's door, got " + nose));
         helper.assertTrue(chair != null && near(chair.minY(), 54.8 * px) && chair.minX() < 20 * px && chair.maxX() > 20 * px && chair.minZ() < -187.5 * px
                 && chair.maxZ() > -187.5 * px, Component.literal("the chair stands on the floor about its post, got " + chair));
-        helper.assertTrue(model.levers().size() == 3 && model.levers().stream().allMatch(lever -> lever.bounds() != null && lever.bounds().minX() > -2 * px
-                && lever.bounds().maxX() < 13 * px && lever.bounds().maxZ() < -194 * px), Component.literal("the three handles are on the stand's front half"));
+        helper.assertTrue(model.levers().size() == 5 && model.levers().stream().allMatch(lever -> lever.bounds() != null),
+                Component.literal("each of the five handles is a piece of the model"));
+        // The throttle, the reverser and the dynamic brake are on the controller, the front 14 px of the stand's 21:
+        // the dynamic brake over the throttle and nearer the engineer, the reverser under the throttle. The horn's lever
+        // and the bell's knob are on the face of the tall box by the engineer, its last 7 px, the horn over the bell.
+        List<StockCollision.Box> handles = model.levers().stream().map(lever -> lever.bounds()).toList();
+        helper.assertTrue(handles.subList(0, 3).stream().allMatch(handle -> handle.minX() > -2 * px && handle.maxX() < 13 * px && handle.maxZ() < -191.9 * px)
+                && handles.get(2).minY() > handles.get(0).maxY() && handles.get(2).minZ() > handles.get(0).maxZ() && handles.get(1).maxY() < handles.get(0).minY(),
+                Component.literal("the three handles are on the controller, the dynamic brake up and towards the engineer, got " + handles));
+        helper.assertTrue(handles.subList(3, 5).stream().allMatch(handle -> handle.minX() > 1 * px && handle.maxX() < 6 * px && handle.minZ() > -191.9 * px
+                && handle.maxZ() < -184.9 * px) && handles.get(3).minY() > handles.get(4).maxY(), Component.literal("the horn over the bell on the tall box's face, got " + handles));
+        // Each fan's rotor is a piece too, about the upright the definition gives it, under its grille: three over
+        // the radiators and one over the dynamic brake.
+        double[] fans = {105.85, 138.45, 170.9, 212.2};
+        helper.assertTrue(model.fans().size() == 4, Component.literal("four fans in the model, got " + model.fans().size()));
+        for (int fan = 0; fan < 4; fan++) {
+            StockCollision.Box rotor = model.fans().get(fan).bounds();
+            helper.assertTrue(rotor != null && near((rotor.minX() + rotor.maxX()) / 2, 0) && near((rotor.minZ() + rotor.maxZ()) / 2, fans[fan] * px)
+                    && rotor.maxX() - rotor.minX() > 23 * px && rotor.maxY() < 100.2 * px, Component.literal("fan " + fan + "'s rotor about its hub, got " + rotor));
+        }
         helper.assertTrue(model.front().axles().size() == 3 && model.rear().axles().size() == 3 && model.front().axles().stream().allMatch(axle -> axle.bounds() != null),
                 Component.literal("three wheelsets to a truck"));
         helper.assertTrue(model.body().open().quads() > 0 && model.doors().get(0).open().quads() > 0, Component.literal("the windows have their glass, the door's too"));
@@ -990,6 +1043,12 @@ final class StockGameTests {
         // Along the left walkway and up its two steps onto the raised walk there.
         Vec3d raised = walk(shut, new Vec3d(-27.6 * px, 39.9 * px, -30 * px), new Vec3d(0, -0.08, -0.1), 40, halfWidth, height);
         helper.assertTrue(near(raised.y(), 60 * px) && raised.z() < -80 * px, Component.literal("up the left walkway's steps, at " + raised));
+        // Along the radiators' top and over its three fans, and over the dynamic brake's: a fan's grille is walked on
+        // as the roof is, and nobody goes down the well under it, where the rotor turns.
+        Vec3d overFans = walk(shut, new Vec3d(7 * px, 97.98 * px, 86 * px), new Vec3d(0, -0.08, 0.1), 60, halfWidth, height);
+        helper.assertTrue(near(overFans.y(), 100.8 * px) && overFans.z() > 180 * px, Component.literal("over the radiators' fans on their grilles, at " + overFans));
+        Vec3d overBrake = walk(shut, new Vec3d(7 * px, 100 * px, 195 * px), new Vec3d(0, -0.08, 0.1), 18, halfWidth, height);
+        helper.assertTrue(near(overBrake.y(), 100.8 * px) && overBrake.z() > 220 * px, Component.literal("over the dynamic brake's fan on its grille, at " + overBrake));
         // The nose's door, from the platform before it. Shut, it stops them at its face; open, they walk in through
         // the nose, up its two steps and the one out of the stairwell onto the cab's floor, and on between the
         // control stand and the chair. And back the same way, down and out onto the platform.
@@ -1068,8 +1127,11 @@ final class StockGameTests {
         helper.assertTrue(definition.holds(diesel) && near(Train.pull(engine, Vehicle.NOTCHES, 0), 439000), Component.literal("it burns diesel, and pulls 439 kN from a stand"));
         StockDefinition.Cab cab = definition.cab().get();
         helper.assertTrue(definition.doors().size() == 2 && definition.doors().get(0).name().equals("rear_cab_door") && definition.doors().get(1).name().equals("nose_door")
-                && cab.chair().isPresent() && cab.levers().size() == 3 && cab.exit().isPresent(),
-                Component.literal("the cab's back door and the nose's, a chair and three handles, got " + definition.doors() + " and " + cab));
+                && cab.chair().isPresent() && cab.levers().size() == 5 && cab.exit().isPresent(),
+                Component.literal("the cab's back door and the nose's, a chair and five handles, got " + definition.doors() + " and " + cab));
+        // Its four fans: the dynamic brake's behind the cab, and the radiators' three in a row at the rear.
+        helper.assertTrue(definition.fans().size() == 4 && definition.fans().get(0).group().equals("fan_dynamic_brake")
+                && definition.fans().get(3).group().equals("fan_radiator_2"), Component.literal("four fans, got " + definition.fans()));
         // It couples to the others: its couplers are at their height, and its length over their faces is the real
         // one's 71 ft 2 in.
         StockDefinition other = ModRegistries.stock(level.registryAccess(), SD9043MAC);
@@ -1090,10 +1152,21 @@ final class StockGameTests {
                 && about(nose.minZ(), -207.47) && about(nose.maxZ(), -203.06), Component.literal("the nose's door, got " + nose));
         helper.assertTrue(chair != null && about(chair.minY(), 48.4) && chair.minX() < 20 * px && chair.maxX() > 20 * px && chair.minZ() < -159.5 * px
                 && chair.maxZ() > -159.5 * px, Component.literal("the chair stands on the floor about its post, got " + chair));
-        helper.assertTrue(model.levers().size() == 3 && model.levers().stream().allMatch(lever -> lever.bounds() != null && lever.bounds().minX() > 3 * px
-                && lever.bounds().maxX() < 19 * px && lever.bounds().minZ() > -186 * px && lever.bounds().maxZ() < -166.5 * px),
-                Component.literal("the three handles are on the stand, ahead of the chair and left of it, got "
+        // (The throttle, the reverser and the dynamic brake on the stand's wing; the horn's lever and the bell's knob
+        // on the face of its tall box, beside the chair.)
+        helper.assertTrue(model.levers().size() == 5 && model.levers().stream().allMatch(lever -> lever.bounds() != null && lever.bounds().minX() > 3 * px
+                && lever.bounds().maxX() < 19 * px && lever.bounds().minZ() > -186 * px && lever.bounds().maxZ() < -159.5 * px),
+                Component.literal("the five handles are on the stand, ahead of the chair's post and left of it, got "
                         + model.levers().stream().map(lever -> lever.bounds()).toList()));
+        // Each fan's rotor is a piece of the model on its own, in the hood's top, about the upright it's spun on.
+        helper.assertTrue(model.fans().size() == 4, Component.literal("four rotors in the model, got " + model.fans().size()));
+        double[] uprights = {-85.3, 109.25, 138.55, 167.75};
+        for (int fan = 0; fan < 4; fan++) {
+            StockCollision.Box rotor = model.fans().get(fan).bounds();
+            helper.assertTrue(rotor != null && rotor.minY() > 93.25 * px && rotor.maxY() < 97.75 * px && about((rotor.minX() + rotor.maxX()) / 2, 0)
+                    && about((rotor.minZ() + rotor.maxZ()) / 2, uprights[fan]) && rotor.maxX() - rotor.minX() > 18 * px,
+                    Component.literal("the rotor " + definition.fans().get(fan).group() + " in its shroud about its upright, got " + rotor));
+        }
         helper.assertTrue(model.front().axles().size() == 3 && model.rear().axles().size() == 3 && model.front().axles().stream().allMatch(axle -> axle.bounds() != null),
                 Component.literal("three wheelsets to a truck"));
         helper.assertTrue(model.body().open().quads() > 0 && model.doors().get(0).open().quads() > 0, Component.literal("the windows have their glass, the door's too"));
@@ -1497,9 +1570,20 @@ final class StockGameTests {
         // up onto.
         StockCollision.Move stand = StockCollision.move(shut, new Vec3d(-8 * px, 51 * px, 85 * px), halfWidth, height, new Vec3d(1, -0.08, 0), true);
         helper.assertTrue(stand.blockedX() && near(stand.moved().x(), 8 * px - halfWidth) && near(stand.moved().y(), 0), Component.literal("the control stand is in the way, got " + stand));
-        // Its three handles, each a piece of the model on its own shaft, out of the face of the stand's front half
-        // towards the engineer: the brake above the throttle above the reverser.
-        helper.assertTrue(cab.levers().size() == 3 && model.levers().size() == 3, Component.literal("the stand's three handles, got " + cab.levers()));
+        // Its five handles, each a piece of the model on its own. Three are on their shafts, out of the face of the
+        // controller (the stand's front two thirds) towards the engineer: the dynamic brake, set to the left, above the
+        // throttle above the reverser.
+        helper.assertTrue(cab.levers().size() == 5 && model.levers().size() == 5, Component.literal("the stand's five handles, got " + cab.levers()));
+        helper.assertTrue(cab.levers().stream().map(lever -> lever.group()).toList().equals(List.of("lever_throttle", "lever_reverser", "lever_brake", "lever_horn", "lever_bell")),
+                Component.literal("the throttle, the reverser, the dynamic brake, the horn and the bell, got " + cab.levers()));
+        helper.assertTrue(cab.lever(StockDefinition.Control.BRAKE).orElseThrow().pivotZ() > cab.lever(StockDefinition.Control.THROTTLE).orElseThrow().pivotZ() + 5,
+                Component.literal("the dynamic brake's shaft is left of the throttle's as the engineer looks at them"));
+        // The other two are on the face of the tall box behind the controller: the horn's lever at the top, the bell's
+        // knob at the bottom.
+        StockCollision.Box horn = model.levers().get(3).bounds(), bell = model.levers().get(4).bounds();
+        helper.assertTrue(horn != null && bell != null && horn.minX() > 10 * px && horn.maxX() < 15 * px && bell.minX() > 10 * px && bell.maxX() < 15 * px
+                && horn.minZ() > 89 * px && horn.maxZ() < 96 * px && bell.minZ() > 89 * px && bell.maxZ() < 96 * px && horn.minY() > bell.maxY() + 8 * px,
+                Component.literal("the horn over the bell on the tall box's face, got " + horn + " and " + bell));
         double below = Double.NEGATIVE_INFINITY;
         for (StockDefinition.Control control : List.of(StockDefinition.Control.REVERSER, StockDefinition.Control.THROTTLE, StockDefinition.Control.BRAKE)) {
             StockDefinition.Lever lever = cab.lever(control).orElseThrow();
@@ -1507,7 +1591,7 @@ final class StockGameTests {
             // The face it's on is turned a little to the engineer, and the handle stands square out of it: out across
             // the cab and a little back.
             helper.assertTrue(handle != null && handle.minX() <= lever.pivotX() * px && handle.minX() > (lever.pivotX() - 1) * px && handle.maxX() > 15 * px
-                    && handle.maxX() < 20 * px && handle.minZ() < lever.pivotZ() * px && handle.maxZ() > (lever.pivotZ() + 2) * px && handle.maxZ() < 86 * px
+                    && handle.maxX() < 20 * px && handle.minZ() < lever.pivotZ() * px && handle.maxZ() > (lever.pivotZ() + 2) * px && handle.maxZ() < 89 * px
                     && handle.minY() > below,
                     Component.literal("the " + lever.name() + "'s handle stands out of the face from its shaft, got " + handle));
             below = handle.maxY();

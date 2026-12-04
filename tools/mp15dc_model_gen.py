@@ -59,6 +59,8 @@ BLACK = [(20, 0x141414), (26, 0x1A1A1A), (40, 0x282828), (60, 0x3C3C3C)]
 LINING = [(70, 0x4E5246), (110, 0x767B69), (150, 0x9A9F8A), (175, 0xB3B8A2), (205, 0xD0D4C0)]
 FLOOR = [(20, 0x161616), (40, 0x2A2B2C), (60, 0x3D3E40), (80, 0x515356), (110, 0x6E7074)]
 CLOTH = [(15, 0x101012), (30, 0x1C1C1F), (45, 0x2A2A2E), (65, 0x3E3E44), (90, 0x58585F)]
+BRIGHT = [(60, 0x4A5058), (100, 0x767D86), (140, 0xA2A9B2), (180, 0xC8CED6), (215, 0xE6EAEE)]
+BRASS = [(40, 0x2E2208), (70, 0x5E4716), (105, 0x8F6E28), (135, 0xB48E3A), (165, 0xD2AE58), (200, 0xECD08A)]
 MATS = {
     "steel": dict(ramp=STEEL, field=[63, 66, 69, 72], edges=(84, 54, 37), round=[50, 57, 64, 71, 78, 85, 92]),
     "shade": dict(ramp=STEEL, field=[40, 43, 46, 49], edges=(56, 34, 27), round=[32, 36, 40, 44, 48, 52, 56]),
@@ -78,6 +80,9 @@ MATS = {
     "lining": dict(ramp=LINING, field=[160, 164, 168, 172], edges=(188, 140, 114), round=[136, 144, 152, 160, 168, 176, 184]),
     "floor": dict(ramp=FLOOR, field=[50, 53, 56, 59], edges=(70, 42, 32), round=[38, 43, 48, 53, 58, 63, 68]),
     "seat": dict(ramp=CLOTH, field=[30, 33, 36, 39], edges=(52, 24, 17), round=[22, 26, 30, 34, 38, 42, 46]),
+    # On the control stand: the bright metal of the horn's ball, and the brass of the bell's knob.
+    "bright": dict(ramp=BRIGHT, field=[166, 172, 178, 184], edges=(206, 140, 112), round=[120, 134, 148, 162, 176, 190, 204]),
+    "brass": dict(ramp=BRASS, field=[128, 133, 138, 143], edges=(166, 104, 80), round=[96, 108, 120, 132, 144, 156, 168]),
 }
 GLASS = (0x16212B, 0x1D2B36, 0x6F93A6)
 LENS = (0xF4F0D0, 0x9AA0A8)
@@ -132,15 +137,30 @@ def wound(verts, n):
     return verts if np.dot(a, n) > 0 else verts[::-1]
 
 
+ASKEW = 0.3                     # how far off square a lengthwise face's rows may be laid to its columns (the sine of the angle)
+
+
 def planar(verts, n, mat, tag, paint="plate", along=None, **spec):
     n = n / np.linalg.norm(n)
     # Across a face is to the right seen from outside (a block face's own way round), down it is down.
     u = V(1, 0, 0) if abs(n[1]) > 0.9999 else np.cross(V(0, 1, 0), n)
     u = u / np.linalg.norm(u)
-    if along is not None and abs(n[0]) > 1e-6 and abs(along @ n) < 0.999:
-        lay = along - (along @ n) * n
-        u = -math.copysign(1, n[0]) * lay / np.linalg.norm(lay)
     v = np.cross(u, n)
+    if along is not None and abs(n[0]) > 1e-6 and abs(along @ n) < 0.999:
+        # A face of a part that runs along the locomotive (`along`: a roof, seen from above with both its sides at
+        # once) is laid so the texels of all the part's faces make one grid seen from above. Across it is the way of
+        # `along` on both sides of the ridge, not to the right on each, so the side that looks right is laid
+        # mirrored; and each column is at one place along. Down it is away from the ridge, each row at one place
+        # across: on a face that climbs along the part that's a little off square to its columns, and it's done only
+        # up to ASKEW off. So a line painted across one side of a roof meets its other half across the ridge, and
+        # one painted along an edge stays on that edge.
+        lay = along - (along @ n) * n
+        u = lay / np.linalg.norm(lay)
+        v = np.cross(-math.copysign(1, n[0]) * u, n)
+        out = np.cross(V(0, 1, 0), along)
+        out = math.copysign(1, n[0]) * (out - (out @ n) * n)
+        if np.linalg.norm(out) > 1e-6 and abs(out @ u) < ASKEW * np.linalg.norm(out):
+            v = out / np.linalg.norm(out)
     verts = wound(verts, n)
     us, vs = [float(p @ u) for p in verts], [float(p @ v) for p in verts]
     region = Region(max(us) - min(us), max(vs) - min(vs), mat, paint, **spec)
@@ -499,6 +519,11 @@ LIGHTS = []
 DOORS = {}
 LEVERS = {}
 STAND = (0, 11, 75, 96)         # the control stand's foot on the cab floor: across, and along from the front wall back
+CONTROLLER = 14                 # how much of the stand's length, from its front end back, is the controller: the tall box is the rest
+HANDLE_SWING = 38               # how far the brake's and the throttle's handles swing either side of square to the controller's face, in degrees
+REVERSER_SWING = 30             # and the reverser's, whose plate is narrower
+HORN_SWING = 35                 # how far round the horn's handle is pulled to sound it
+BELL_PUSH = 1                   # how far in the bell's knob is pushed
 
 
 # A Blomberg B, measured off three side-on photographs of the truck (9 ft between the axles gives their scale).
@@ -752,9 +777,9 @@ def build():
     lengthwise = V(0, 0, 1)
     prism("radiator_top", hood, "steel", roof_profile(RADIATOR_TOP), NOSE, RADIATOR, decals=rad, along=lengthwise)
     # One plate seam round the long level run, at the same place on every face of it (a face's seam is the last texel
-    # before the cut, and the two sides of the roof count their texels from opposite ends).
-    right, left = {"z": [-30]}, {"z": [-29]}
-    seam = {"east": right, "side2": right, "side3": right, "side4": right, "side5": left, "side6": left, "side7": left, "west": left}
+    # before the cut, and both sides of the roof count their texels from the front).
+    cut = {"z": [-29]}
+    seam = {"east": cut, "sides": cut, "west": cut}
     for i, ((z0, y0), (z1, y1)) in enumerate(zip(ROOF_LINE, ROOF_LINE[1:])):
         loft(f"hood_roof_{i}", hood, "steel", roof_profile(y0), z0, roof_profile(y1), z1, splits=seam if i == 0 else None, along=lengthwise)
     box("roof_grab", hood, "steel", 11.5, 12.5, ROOF_AT_CAB + 2.2, ROOF_AT_CAB + 3.2, 60, 70)
@@ -885,17 +910,18 @@ def build():
         box(f"arm_bracket_{s}", chair, "gen", *sorted((cx + side * 4.5, cx + side * 5.3)), SEAT - 1.5, SEAT + 3.6, cz + 1.5, cz + 3.5)
 
     # The control stand, an AAR one, its shape laid out as a block model: on the floor right of the cab's middle,
-    # between it and the engineer's platform, its end a pixel off the front wall. It stands side on to the cab, its
-    # face looking across at the engineer, who sits beside its back end. It's in two halves of one width. Along the
-    # face, a pedestal the stand's whole length. On it at the back end, by the engineer, a tall box (its gauges still
-    # to come). On it at the front end the wing, the controller: a lower box whose face is turned a little to the
-    # engineer, standing further out over the pedestal the nearer the front wall, with the three handles on it, at the
-    # engineer's left hand as they sit; and on the wing the gauge panel, set back a little from its face and leaning
-    # back from there up to the tall box's height, solid behind. And behind them all, against the pedestal's back, a
-    # box higher than the pedestal (and than a player steps up) that stands out a little past the tall box's end.
-    # Black, as most of them are.
+    # between it and the engineer's platform, its end a pixel off the front wall. It stands side on to the cab, its face
+    # looking across at the engineer, who sits beside its back end. It's in two parts of one width, the front one twice
+    # the other's length. Along the face, a pedestal the stand's whole length. On it at the back end, by the engineer, a
+    # tall box (its gauges still to come). On it at the front end the wing, the controller: a lower box whose face is
+    # turned a little to the engineer, standing further out over the pedestal the nearer the front wall, with the three
+    # handles on it, at the engineer's left hand as they sit; and on the wing the gauge panel, set back a little from
+    # its face and leaning back from there up to the tall box's height, solid behind. On the tall box's face the horn's
+    # handle near its top and the bell's knob near its foot. And behind them all, against the pedestal's back, a box
+    # higher than the pedestal (and than a player steps up) that stands out a little past the tall box's end. Black, as
+    # most of them are.
     sx0, sx1, sz0, sz1 = STAND
-    deck, face, behind, split = y0 + 8.5, sx1, sx1 - 6, (sz0 + sz1) / 2     # the pedestal's top, the stand's face and its back, and where the tall box starts
+    deck, face, behind, split = y0 + 8.5, sx1, sx1 - 6, sz0 + CONTROLLER    # the pedestal's top, the stand's face and its back, and where the tall box starts
     top, low = deck + 17, deck + 13                                     # the tall box's top, and the wing's
     out, shelf, lean = 3, 2, 2                                          # how far out the wing's face is at the front wall; how far back from it the panel's foot is, and its top from its foot
     box("stand_pedestal", cab, "shade", behind, face, y0, deck, sz0, sz1)
@@ -910,21 +936,21 @@ def build():
         [V(face + out - shelf, low, sz0), V(face - shelf, low, split), V(sx0, low, split), V(sx0, low, sz0)],
         [V(face + out - shelf, low, sz0), V(face + out - shelf - lean, top, sz0), V(sx0, top, sz0), V(sx0, low, sz0)],
         [V(face - shelf, low, split), V(face - shelf - lean, top, split), V(sx0, top, split), V(sx0, low, split)]])
-    # The controller's face, as EMD made it: three units one above the other, each a plate with a slot across it that
-    # its handle swings in. Top, the brake, its slot towards the engineer's end of the face; middle, the throttle, its
-    # slot towards the far end; bottom, the reverser, smaller, in the middle. The face is the wing's, which isn't
-    # square to the stand: places on it are so far along it from its middle (towards the engineer) and so far out
-    # from it.
+    # The controller's face, as EMD made it: three units, each a plate with a slot across it that its handle swings
+    # in. Top, the dynamic brake, well towards the engineer's end of the face (the left, as they look at it); under it
+    # and to the right, towards the far end, the power throttle; under the throttle the reverser, smaller. The face is
+    # the wing's, which isn't square to the stand: places on it are so far along it from its middle (towards the
+    # engineer) and so far out from it.
     length = math.hypot(out, split - sz0)
     run, square = ((-out) / length, (split - sz0) / length), ((split - sz0) / length, out / length)
     on = lambda far, off: (face + out / 2 + run[0] * far + square[0] * off, (sz0 + split) / 2 + run[1] * far + square[1] * off)
-    units = dict(brake=(deck + 10.5, 1.2, 7, 1.5), throttle=(deck + 6.5, -1.2, 7, 1.5), reverser=(deck + 2.5, 0, 6, 1.4))
+    units = dict(brake=(deck + 10.5, 2.9, 7, 1.5), throttle=(deck + 6.5, -2.9, 7, 1.5), reverser=(deck + 2.5, -2.9, 6, 1.4))
     for name, (y, far, wide, half) in units.items():
         prism(f"stand_plate_{name}", cab, "gen", [on(far - wide / 2, 0), on(far + wide / 2, 0), on(far + wide / 2, 0.3), on(far - wide / 2, 0.3)], y - half, y + half, axis="y")
         prism(f"stand_slot_{name}", cab, "seat", [on(far - wide / 2 + 0.7, 0.3), on(far + wide / 2 - 0.7, 0.3), on(far + wide / 2 - 0.7, 0.45), on(far - wide / 2 + 0.7, 0.45)],
               y - 0.5, y + 0.5, axis="y")
 
-    # The three handles, each a group of its own that turns about an upright through its shaft, which stands inside
+    # Their three handles, each a group of its own that turns about an upright through its shaft, which stands inside
     # the wing behind the middle of its slot. As it stands in the model each points straight out of the face, the
     # middle of its swing: a flat arm out through the slot, a collar, and the grip, a round black handle thin at the
     # arm and thick at its end. (It's made pointing across the cab and then turned to the face.)
@@ -951,10 +977,27 @@ def build():
 
     # The brake swings from the engineer's end of its slot (released) to the far end (full on); the throttle from the
     # far end (idle) back towards the engineer (the last notch); the reverser from the engineer's end (reverse) through
-    # the middle (neutral) to the far end (forward), the way the locomotive goes.
-    LEVERS.update(throttle=dict(group="lever_throttle", pivot=handle("lever_throttle", units["throttle"][0], units["throttle"][1], 1.3, 4.6, 0.95), swing=[38, -38]),
-                  reverser=dict(group="lever_reverser", pivot=handle("lever_reverser", units["reverser"][0], units["reverser"][1], 1.0, 2.8, 0.75), swing=[-30, 30]),
-                  brake=dict(group="lever_brake", pivot=handle("lever_brake", units["brake"][0], units["brake"][1], 1.3, 4.6, 0.95), swing=[-38, 38]))
+    # the middle (neutral) to the far end (forward), the way the locomotive goes. The brake and the throttle swing
+    # HANDLE_SWING either way and the reverser REVERSER_SWING, which takes each one's arm to the end of its slot.
+    swing = HANDLE_SWING
+    LEVERS.update(throttle=dict(group="lever_throttle", pivot=handle("lever_throttle", units["throttle"][0], units["throttle"][1], 1.3, 4.6, 0.95), swing=[swing, -swing]),
+                  reverser=dict(group="lever_reverser", pivot=handle("lever_reverser", units["reverser"][0], units["reverser"][1], 1.0, 2.8, 0.75), swing=[-REVERSER_SWING, REVERSER_SWING]),
+                  brake=dict(group="lever_brake", pivot=handle("lever_brake", units["brake"][0], units["brake"][1], 1.3, 4.6, 0.95), swing=[-swing, swing]))
+
+    # On the middle of the tall box's face, by the engineer, a group each as the handles are. Near its top the horn: a
+    # thin arm straight out of the face from an upright shaft just inside it, a ball of bright metal on its end; it's
+    # pulled towards the engineer to sound, HORN_SWING round its shaft. Near its foot the bell: a brass knob on a stem,
+    # pushed in BELL_PUSH to ring it. Behind each a small plate, as the units have.
+    along, horn, bell = split + 3.5, deck + 14.5, deck + 3
+    box("stand_plate_horn", cab, "gen", face, face + 0.3, horn - 1.5, horn + 1.5, along - 1.5, along + 1.5)
+    box("stand_plate_bell", cab, "gen", face, face + 0.3, bell - 1.3, bell + 1.3, along - 1.3, along + 1.3)
+    PIVOTS["lever_horn"], PIVOTS["lever_bell"] = (face - 0.5, horn, along), (face, bell, along)
+    box("arm", "lever_horn", "gen", face - 0.5, face + 2.5, horn - 0.3, horn + 0.3, along - 0.3, along + 0.3)
+    cylinder("ball", "lever_horn", "bright", "x", (face + 1.8, horn, along), 1.4, 0.7, 8)
+    box("stem", "lever_bell", "gen", face, face + 1.6, bell - 0.3, bell + 0.3, along - 0.3, along + 0.3)
+    cylinder("knob", "lever_bell", "brass", "x", (face + 1.6, bell, along), 0.9, 0.65, 8)
+    LEVERS.update(horn=dict(group="lever_horn", pivot=[face - 0.5, along], swing=[0, -HORN_SWING]),
+                  bell=dict(group="lever_bell", pivot=[face, along], swing=[0, 0], slide=[-BELL_PUSH, 0, 0]))
 
     # The roof: arched across from eave to eave over the cab, whose end walls run up under it as gables (the back
     # one carries the twin lights and a number board each side of them). Past each end wall the roof carries on as a
@@ -969,7 +1012,7 @@ def build():
                 return y0 + (y1 - y0) * (a - x0) / (x1 - x0)
         return CAB_EAVE
 
-    prism("cab_roof", cab, "steel", arch + [(-a, b) for a, b in arch[-2::-1]], *CAB, mats={"down": "lining"})
+    prism("cab_roof", cab, "steel", arch + [(-a, b) for a, b in arch[-2::-1]], *CAB, mats={"down": "lining"}, along=lengthwise)
     # The rear light housing, taken from the second reference model: a black box on the back gable, tucked up under the
     # roof's overhang, 5 px out in the middle with its ends cut back to the wall. On its face the twin headlight and a
     # number board each side of it. Its top follows the underside of the roof sheet.

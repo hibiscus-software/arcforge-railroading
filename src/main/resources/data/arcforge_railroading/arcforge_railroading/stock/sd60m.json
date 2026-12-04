@@ -85,25 +85,46 @@
         "control": "throttle",
         "name": "throttle",
         "group": "lever_throttle",
-        "pivot": [6.695, -175.228],
-        "swing": [38, -38]
+        "pivot": [6.924, -174.964],
+        "swing": [24, -38]
       },
       {
         "control": "reverser",
         "name": "reverser",
         "group": "lever_reverser",
-        "pivot": [6.365, -174.074],
+        "pivot": [6.924, -174.964],
         "swing": [-30, 30]
       },
       {
         "control": "brake",
         "name": "brake",
         "group": "lever_brake",
-        "pivot": [6.036, -172.92],
+        "pivot": [5.709, -169.293],
         "swing": [-38, 38]
+      },
+      {
+        "control": "horn",
+        "name": "horn",
+        "group": "lever_horn",
+        "pivot": [7.25, -161.0],
+        "swing": [0, -35]
+      },
+      {
+        "control": "bell",
+        "name": "bell",
+        "group": "lever_bell",
+        "pivot": [7.75, -161.0],
+        "swing": [0, 0],
+        "slide": [-1, 0, 0]
       }
     ]
   },
+  "fans": [
+    {"group": "fan_dynamic_brake", "pivot": [0, -85.3]},
+    {"group": "fan_radiator_0", "pivot": [0, 109.25]},
+    {"group": "fan_radiator_1", "pivot": [0, 138.55]},
+    {"group": "fan_radiator_2", "pivot": [0, 167.75]}
+  ],
   "doors": [
     {
       "name": "rear_cab_door",

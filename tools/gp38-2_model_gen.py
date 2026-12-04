@@ -71,6 +71,8 @@ SMALL = {"0": ["###", "#.#", "#.#", "#.#", "###"], "1": [".#.", "##.", ".#.", ".
 LINING = [(70, 0x4E5246), (110, 0x767B69), (150, 0x9A9F8A), (175, 0xB3B8A2), (205, 0xD0D4C0)]
 FLOOR = [(20, 0x161616), (40, 0x2A2B2C), (60, 0x3D3E40), (80, 0x515356), (110, 0x6E7074)]
 CLOTH = [(15, 0x101012), (30, 0x1C1C1F), (45, 0x2A2A2E), (65, 0x3E3E44), (90, 0x58585F)]
+BRIGHT = [(60, 0x4A5058), (100, 0x767D86), (140, 0xA2A9B2), (180, 0xC8CED6), (215, 0xE6EAEE)]
+BRASS = [(40, 0x2E2208), (70, 0x5E4716), (105, 0x8F6E28), (135, 0xB48E3A), (165, 0xD2AE58), (200, 0xECD08A)]
 YELLOW = [(40, 0x2E2206), (70, 0x5A420C), (120, 0x9E7A16), (150, 0xC2961C), (172, 0xE0B020), (200, 0xF2CC54)]
 BLACK = [(20, 0x141414), (26, 0x1A1A1A), (40, 0x282828), (60, 0x3C3C3C)]
 MATS = {
@@ -92,6 +94,9 @@ MATS = {
     "lining": dict(ramp=LINING, field=[160, 164, 168, 172], edges=(188, 140, 114), round=[136, 144, 152, 160, 168, 176, 184]),
     "floor": dict(ramp=FLOOR, field=[50, 53, 56, 59], edges=(70, 42, 32), round=[38, 43, 48, 53, 58, 63, 68]),
     "seat": dict(ramp=CLOTH, field=[30, 33, 36, 39], edges=(52, 24, 17), round=[22, 26, 30, 34, 38, 42, 46]),
+    # On the control stand: the bright metal of the horn's ball, and the brass of the bell's knob.
+    "bright": dict(ramp=BRIGHT, field=[166, 172, 178, 184], edges=(206, 140, 112), round=[120, 134, 148, 162, 176, 190, 204]),
+    "brass": dict(ramp=BRASS, field=[128, 133, 138, 143], edges=(166, 104, 80), round=[96, 108, 120, 132, 144, 156, 168]),
 }
 GLASS = (0x16212B, 0x1D2B36, 0x6F93A6)
 # The railroad's name and its emblem, painted by hand on the sheet this generator first made and kept from it: each
@@ -161,15 +166,30 @@ def wound(verts, n):
     return verts if np.dot(a, n) > 0 else verts[::-1]
 
 
+ASKEW = 0.3                     # how far off square a lengthwise face's rows may be laid to its columns (the sine of the angle)
+
+
 def planar(verts, n, mat, tag, paint="plate", along=None, **spec):
     n = n / np.linalg.norm(n)
     # Across a face is to the right seen from outside (a block face's own way round), down it is down.
     u = V(1, 0, 0) if abs(n[1]) > 0.9999 else np.cross(V(0, 1, 0), n)
     u = u / np.linalg.norm(u)
-    if along is not None and abs(n[0]) > 1e-6 and abs(along @ n) < 0.999:
-        lay = along - (along @ n) * n
-        u = -math.copysign(1, n[0]) * lay / np.linalg.norm(lay)
     v = np.cross(u, n)
+    if along is not None and abs(n[0]) > 1e-6 and abs(along @ n) < 0.999:
+        # A face of a part that runs along the locomotive (`along`: a roof, seen from above with both its sides at
+        # once) is laid so the texels of all the part's faces make one grid seen from above. Across it is the way of
+        # `along` on both sides of the ridge, not to the right on each, so the side that looks right is laid
+        # mirrored; and each column is at one place along. Down it is away from the ridge, each row at one place
+        # across: on a face that climbs along the part that's a little off square to its columns, and it's done only
+        # up to ASKEW off. So a line painted across one side of a roof meets its other half across the ridge, and
+        # one painted along an edge stays on that edge.
+        lay = along - (along @ n) * n
+        u = lay / np.linalg.norm(lay)
+        v = np.cross(-math.copysign(1, n[0]) * u, n)
+        out = np.cross(V(0, 1, 0), along)
+        out = math.copysign(1, n[0]) * (out - (out @ n) * n)
+        if np.linalg.norm(out) > 1e-6 and abs(out @ u) < ASKEW * np.linalg.norm(out):
+            v = out / np.linalg.norm(out)
     verts = wound(verts, n)
     us, vs = [float(p @ u) for p in verts], [float(p @ v) for p in verts]
     region = Region(max(us) - min(us), max(vs) - min(vs), mat, paint, **spec)
@@ -327,7 +347,8 @@ def model_splits(face, splits):
 
 
 # A solid from its faces' corners: convex, or with `hints` (roughly which way each face looks). Each face is tagged by the way it looks (east, up, ...) or side<i>; a
-# four-cornered face that isn't flat is laid as two triangles of bare grain.
+# four-cornered face that isn't flat is laid as two triangles of bare grain. `along` (see planar) is for all its faces,
+# or as {tag: along} for those named.
 def solid(name, group, mat, polys, decals=None, splits=None, mats=None, hints=None, cast=False, along=None):
     centre = np.mean([p for poly in polys for p in poly], 0)
     faces = []
@@ -349,7 +370,7 @@ def solid(name, group, mat, polys, decals=None, splits=None, mats=None, hints=No
             if (n @ hints[i] if hints else n @ (np.mean(part, 0) - centre)) < 0:
                 n = -n
             tag = NAMES.get(tuple(int(round(c)) for c in n) if max(abs(n)) > 0.9999 else None, "side%d" % i)
-            face = planar(part, n, (mats or {}).get(tag, mat), tag, along=along)
+            face = planar(part, n, (mats or {}).get(tag, mat), tag, along=along.get(tag) if isinstance(along, dict) else along)
             face.region.spec["splits"] = model_splits(face, (splits or {}).get(tag, (splits or {}).get("sides") if tag.startswith("side") else None))
             face.region.spec["edges"] = len(parts) == 1 and not cast
             if cast and len(part) > 4:
@@ -479,6 +500,104 @@ def cylinder(name, group, mat, axis, start, length, radius, sides=8, caps=("plai
     element(name, group, "mesh", faces, None)
 
 
+# A face from its corners and their texels, turned round together if need be so the corners run anticlockwise seen
+# from the way it looks.
+def facing(verts, uvl, n, region, tag):
+    area = sum((np.cross(verts[i], verts[(i + 1) % len(verts)]) for i in range(len(verts))), V(0, 0, 0))
+    if np.dot(area, n) < 0:
+        verts, uvl = verts[::-1], uvl[::-1]
+    return Face(list(verts), n / np.linalg.norm(n), region, list(uvl), tag)
+
+
+# A ring about an upright through x, z: `sides` straight lengths, r0 to r1 across (to their flats, which look square
+# along and across the locomotive) and y0 to y1 high, shut all round. Its outside and its inside are each one unrolled
+# strip of the sheet; its top shows its own part of `lid`, a square region as big as a disc of radius `reach` (to its
+# corners) that everything level with a fan's mouth is painted in, as it's seen from above.
+def ring(name, group, mat, x, z, r0, r1, y0, y1, lid, reach, sides, inner_mat=None):
+    def corner(r, i, y):
+        turn = math.pi / sides + 2 * math.pi * i / sides
+        return V(x + r / math.cos(math.pi / sides) * math.cos(turn), y, z + r / math.cos(math.pi / sides) * math.sin(turn))
+
+    wide0, wide1, high = 2 * r0 * math.tan(math.pi / sides), 2 * r1 * math.tan(math.pi / sides), y1 - y0
+    outside = Region(sides * wide1, high, mat, "round", facet=wide1, band=True)
+    inside = Region(sides * wide0, high, inner_mat or mat, "round", facet=wide0, band=True)
+    under = Region(sides * wide1, r1 - r0, mat, "round", facet=wide1, band=True)
+    seen = lambda p: (reach + p[0] - x, reach + p[2] - z)
+    faces = []
+    for i in range(sides):
+        out = V(math.cos(2 * math.pi * (i + 1) / sides), 0, math.sin(2 * math.pi * (i + 1) / sides))
+        strip = lambda wide, tall: [(i * wide, 0), ((i + 1) * wide, 0), ((i + 1) * wide, tall), (i * wide, tall)]
+        wall = lambda r: [corner(r, i, y1), corner(r, i + 1, y1), corner(r, i + 1, y0), corner(r, i, y0)]
+        flat = lambda y: [corner(r1, i, y), corner(r1, i + 1, y), corner(r0, i + 1, y), corner(r0, i, y)]
+        faces.append(facing(wall(r1), strip(wide1, high), out, outside, "side"))
+        faces.append(facing(wall(r0), strip(wide0, high), -out, inside, "inside"))
+        faces.append(facing(flat(y1), [seen(p) for p in flat(y1)], V(0, 1, 0), lid, "up"))
+        faces.append(facing(flat(y0), strip(wide1, r1 - r0), V(0, -1, 0), under, "down"))
+    element(name, group, "mesh", faces, None)
+
+
+# A roof fan, about an upright through x, z. The shroud, a ring standing from `foot` to `top`, `radius` to its outside.
+# Over its mouth a guard to be seen through: a bar across each way and two rings, level with the shroud's top. In it a
+# dark floor, at `floor`. And between the floor and the guard the rotor: a hub and FAN_BLADES blades, each a flat sheet
+# set at a pitch, wider at its tip than at the hub. The rotor is a group of its own, fan_<name>, which the entity code
+# spins about the upright through its hub while the engine runs: it's the same every 1/FAN_BLADES of a turn, and as it
+# stands its blades are between the guard's bars. What the definition is given for it goes in FAN_PIVOTS.
+FAN_SIDES = 16                  # the shroud's and the guard's rings, in straight lengths
+FAN_WALL = 1.5                  # the shroud, through
+FAN_GUARD = 0.6                 # the guard's bars, deep (they're 1 px wide)
+FAN_RINGS = (0.36, 0.7)         # the guard's rings, as shares of the mouth's radius, each FAN_RING wide
+FAN_RING = 0.8
+FAN_HUB = 2.2                   # the hub's radius
+FAN_BLADES = 8
+FAN_BLADE = 0.55                # how much of the circle the blades fill, the rest being the gaps between them
+FAN_PIVOTS = []
+
+
+def fan(name, group, mat, x, z, foot, floor, top, radius, lid_mat=None, bar_mat=None):
+    mouth, reach = radius - FAN_WALL, radius / math.cos(math.pi / FAN_SIDES)
+    lid = Region(2 * reach, 2 * reach, lid_mat or mat, "cap", style="guard", radius=radius)
+    ring(f"shroud_{name}", group, mat, x, z, mouth, radius, foot, top, lid, reach, FAN_SIDES, inner_mat="shade")
+    # The floor, a sheet: all of it dark.
+    well = Region(2 * mouth / math.cos(math.pi / FAN_SIDES), 2 * mouth / math.cos(math.pi / FAN_SIDES), "shade", "cap", style="well", radius=mouth)
+    rim = [V(x + mouth / math.cos(math.pi / FAN_SIDES) * math.cos(math.pi / FAN_SIDES + 2 * math.pi * i / FAN_SIDES), floor,
+             z + mouth / math.cos(math.pi / FAN_SIDES) * math.sin(math.pi / FAN_SIDES + 2 * math.pi * i / FAN_SIDES)) for i in range(FAN_SIDES)]
+    on_well = lambda p: (well.w / 2 + p[0] - x, well.h / 2 + p[2] - z)
+    centre = V(x, floor, z)
+    sheet = [[centre, rim[i], rim[(i + 1) % FAN_SIDES]] for i in range(FAN_SIDES)]
+    element(f"well_{name}", group, "mesh", [facing(tri, [on_well(p) for p in tri], V(0, 1, 0), well, "up") for tri in sheet], None)
+    # The guard: the bar across the locomotive whole, the one along it in two lengths either side of that; the rings a
+    # little under the bars' tops, so no two faces lie in one plane.
+    bars = bar_mat or lid_mat or mat
+    box(f"guard_{name}_across", group, bars, x - mouth - 0.3, x + mouth + 0.3, top - FAN_GUARD, top, z - 0.5, z + 0.5)
+    for i, end in enumerate((-1, 1)):
+        box(f"guard_{name}_along_{i}", group, bars, x - 0.5, x + 0.5, top - FAN_GUARD, top, *sorted((z + end * 0.5, z + end * (mouth + 0.3))))
+    for i, share in enumerate(FAN_RINGS):
+        ring(f"guard_{name}_ring_{i}", group, bars, x, z, mouth * share - FAN_RING / 2, mouth * share + FAN_RING / 2, top - FAN_GUARD, top - 0.15, lid, reach, FAN_SIDES)
+    # The rotor. Each blade lies in the plane through its own middle line (out from the hub) and a line across it that
+    # rises from its trailing edge to its leading one, so it's flat; and they all show the same part of the sheet.
+    rotor = f"fan_{name}"
+    PIVOTS[rotor] = (x, floor, z)
+    low, high = floor + 0.5, top - FAN_GUARD - 0.5
+    cylinder("hub", rotor, "gen", "y", (x, floor, z), top - FAN_GUARD - 0.2 - floor, FAN_HUB, 8, caps=(None, "plain"))
+    r0, r1 = FAN_HUB * 0.9, mouth - 0.7
+    half = lambda r: FAN_BLADE * math.pi * r / FAN_BLADES       # half a blade's width at a radius, seen from above
+    pitch = (high - low) / 2 / half(r1)                         # what it rises for each px across
+    slant = math.hypot(1, pitch)
+    span, wide, neck = r1 - r0, 2 * half(r1) * slant, half(r0) * slant
+    region = Region(span, wide, "gen", "plate")
+    faces = []
+    for i in range(FAN_BLADES):
+        turn = 2 * math.pi * (i + 0.5) / FAN_BLADES
+        out, across = V(math.cos(turn), 0, math.sin(turn)), V(-math.sin(turn), pitch, math.cos(turn))
+        at = lambda r, side: V(x, (low + high) / 2, z) + out * r + across * side * half(r)
+        n = np.cross(across, out)
+        blade = [at(r0, -1), at(r1, -1), at(r1, 1), at(r0, 1)]
+        texels = [(0, wide / 2 - neck), (span, 0), (span, wide), (0, wide / 2 + neck)]
+        faces.append(facing(blade, texels, n, region, "blade"))
+    element("blades", rotor, "mesh", faces, None)
+    FAN_PIVOTS.append(dict(group=rotor, pivot=[x, z]))
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # The locomotive: an EMD GP38-2. Sizes in px. Laid out from a reference model (a GP38-2 as an .obj in metres: 20.906
 # px per metre), with a second model (a .glb) to check it against, and set to the builder's figures where they are
@@ -535,7 +654,8 @@ DUCT_END = 96                   # where it ends
 RAIL_Y = 54.5                   # handrails, 0.96 m over the walkway
 RAIL_DUCT = 60                  # the left one over the duct
 RAIL_CAB = 69                   # and where they meet the cab
-FANS = (20, 110, 140)           # the dynamic brake fan and the two radiator fans, along the roof
+FANS = (("dynamic_brake", 20), ("radiator_0", 110), ("radiator_1", 140))     # the dynamic brake's fan and the two radiator fans, along the roof
+FAN_R = 12.5                    # a fan's shroud, to its outside: 48 in fans
 FAN_TOP = 98                    # 15 ft 4 in
 COUPLER_Y = 18.3                # the coupler's centre line, 34 1/2 in above the rail
 COUPLER_REACH = 13              # from a pilot plate's face to the coupler's pulling face
@@ -543,6 +663,11 @@ ROAD_NUMBER = "363"
 SEAT = 63                       # the top of the engineer's seat, where they sit: their eyes are level with the windshields' middle
 CHAIR = (24, -107)              # its post, across and along
 STAND = (0, 11, -125, -104)     # the control stand's foot on the cab floor: across, and along from the front wall back
+CONTROLLER = 14                 # how much of the stand's length, from its front end back, is the controller: the tall box is the rest
+HANDLE_SWING = 38               # how far the brake's and the throttle's handles swing either side of square to the controller's face, in degrees
+REVERSER_SWING = 30             # and the reverser's, whose plate is narrower
+HORN_SWING = 35                 # how far round the horn's handle is pulled to sound it
+BELL_PUSH = 1                   # how far in the bell's knob is pushed
 
 PIVOTS = {}
 LIGHTS = []
@@ -689,8 +814,10 @@ def inset(poly, by):
 # A hood's peaked end, or the whole short hood: walls up from the plan `foot` (its corners x, z), and over them the
 # top edge rounded to `radius` in three flats, each a ring further in, up to the flat top. `flat` says which of the
 # plan's edges stand against something and are not rounded. Faces: the walls in the order of the plan's edges, then
-# the rings over them.
-def peaked(name, group, mat, foot, flat, y0, top, radius, **kw):
+# the rings over them. With `along`, the rings' flats over the plan's edges that run that way are laid as a roof's
+# faces are (see planar), so both sides of the top count their texels from the same end as the top does; the walls
+# are not, each being a sheet read from outside.
+def peaked(name, group, mat, foot, flat, y0, top, radius, along=None, **kw):
     k = len(foot)
     rings = []
     for step in range(4):
@@ -701,7 +828,8 @@ def peaked(name, group, mat, foot, flat, y0, top, radius, **kw):
     polys = [[low[i], low[(i + 1) % k], rings[0][(i + 1) % k], rings[0][i]] for i in range(k)]
     for under, over in zip(rings, rings[1:]):
         polys += [[under[i], under[(i + 1) % k], over[(i + 1) % k], over[i]] for i in range(k)]
-    solid(name, group, mat, polys + [rings[-1], low], **kw)
+    runs = [i for i in range(k) if along is not None and abs((foot[(i + 1) % k][0] - foot[i][0]) * along[2] - (foot[(i + 1) % k][1] - foot[i][1]) * along[0]) < 1e-9]
+    solid(name, group, mat, polys + [rings[-1], low], along={f"side{k * step + i}": along for step in (1, 2, 3) for i in runs}, **kw)
     # The rounding and the top are one surface: no plate's edge is drawn along the flats that make the curve.
     for face in ELEMENTS[-1]["faces"]:
         if face.tag == "up" or face.tag.startswith("side") and int(face.tag[4:]) >= k:
@@ -832,8 +960,12 @@ def build():
         tag = "side1" if side < 0 else "side3"
         ends += [(tag, "coat:orange", (side * HOOD_W, DECK, zr(HOOD_W)), (side * 3, LINE, zr(3)))]
         ends += [(tag, "board_num:" + ROAD_NUMBER, (side * 16.5, 79.5, zr(16.5)), (side * 5.5, 72.5, zr(5.5)))]
+    # Its top is cut into four plates, at the same places across the flat of it and the rounding each side (a face's
+    # seam is the last texel before the cut): left to itself each face would cut its own length into four.
+    lengthwise = V(0, 0, 1)
+    cuts = {"z": [-23, 39, 101]}
     peaked("hood", hood, "black", [(-HOOD_W, HOOD[0]), (-HOOD_W, HOOD[1]), (-3, HOOD[1] + PEAK), (3, HOOD[1] + PEAK), (HOOD_W, HOOD[1]), (HOOD_W, HOOD[0])],
-           [False] * 5 + [True], DECK, ROOF, ROUND, decals=walls + ends)
+           [False] * 5 + [True], DECK, ROOF, ROUND, along=lengthwise, decals=walls + ends, splits={"up": cuts, "sides": cuts})
     for face in ELEMENTS[-1]["faces"]:
         face.region.spec["whole"] = face.tag in ("east", "west")       # the sides are not cut into plates: the doors do that
     box("headlight_rear", hood, "steel", -5, 5, 80.5, 85.5, HOOD[1] + PEAK - 1.5, HOOD[1] + PEAK + 1.5, decals=[("south", "lens", (-5, 80.5, 0), (5, 85.5, 0))])
@@ -859,7 +991,7 @@ def build():
     prism("filter_housing", hood, "black", [(-18, DUCT), (-24, DUCT), (-24, 72), (-18, 79.2)], -72, -46, decals=[("west", "coat:orange", (0, DUCT, -72), (0, LINE, -46))])
     low = [V(-17, ROOF - 0.5, -76), V(17, ROOF - 0.5, -76), V(17, ROOF - 0.5, -44), V(-17, ROOF - 0.5, -44)]
     top = [V(-12, 97.5, -70), V(12, 97.5, -70), V(12, 97.5, -44), V(-12, 97.5, -44)]
-    solid("intake_hatch", hood, "black", [low, top] + [[low[k], low[(k + 1) % 4], top[(k + 1) % 4], top[k]] for k in range(4)])
+    solid("intake_hatch", hood, "black", [low, top] + [[low[k], low[(k + 1) % 4], top[(k + 1) % 4], top[k]] for k in range(4)], along=lengthwise)
     box("roof_hatch", hood, "black", -HOOD_W, HOOD_W, ROOF - ROUND, 97, -42, -18)
     # The dynamic brake: a blister along each side of the roof, its underside sloped out from the hood's side and
     # screened, each end cut back on a slant to the hood; its fan between them, an exhaust stack before and behind.
@@ -875,8 +1007,10 @@ def build():
     for i, zc in enumerate((-5, 45)):
         box(f"exhaust_stack_{i}", hood, "steel", -4, 4, ROOF - 0.5, 97.5, zc - 2.5, zc + 2.5, decals=[("up", "dot", (-3, 0, zc - 1.5), (3, 0, zc + 1.5))])
         EXHAUSTS.append([0, 97.9, zc])
-    for i, zc in enumerate(FANS):
-        cylinder(f"fan_{i}", hood, "black", "y", (0, ROOF - 0.5, zc), FAN_TOP - ROOF + 0.5, 12.5, 12, caps=(None, "fan"), cap_mat="steel")
+    # The fans, each standing on the roof: its shroud black, its rim and its guard bare steel, its floor just over the
+    # roof's sheet.
+    for name, zc in FANS:
+        fan(name, hood, "black", 0, zc, ROOF - 0.5, ROOF + 0.2, FAN_TOP, FAN_R, lid_mat="steel")
     # The duct along the left walkway, from the cab to the radiators: the walkway is its top.
     box("duct", hood, "orange", -HALF, -HOOD_W, DECK, DUCT, HOOD[0], DUCT_END)
 
@@ -939,7 +1073,7 @@ def build():
     PIVOTS["door_front"], PIVOTS["door_rear"] = (front_door[0] + 1, y0, c0 + 1), (rear_door[1] - 1, y0, c1 - 1)
     DOORS.update(front_cab_door=dict(group="door_front", hinge=[front_door[0] + 1, c0 + 1], swing=-90),
                  rear_cab_door=dict(group="door_rear", hinge=[rear_door[1] - 1, c1 - 1], swing=-90))
-    prism("cab_roof", cab, "black", [(-CAB_W, y1), (CAB_W, y1), (ROOF_W, ROOF), (-ROOF_W, ROOF)], c0, c1, mats={"down": "lining"})
+    prism("cab_roof", cab, "black", [(-CAB_W, y1), (CAB_W, y1), (ROOF_W, ROOF), (-ROOF_W, ROOF)], c0, c1, mats={"down": "lining"}, along=lengthwise)
     # The sunshade over each side's windows: a sheet sloping out and down from the eave, narrower at its outer edge so
     # both its ends slant.
     for side, s in ((-1, "l"), (1, "r")):
@@ -964,18 +1098,18 @@ def build():
         box(f"arm_{s}", chair, "seat", *sorted((cx + side * 4, cx + side * 5.5)), SEAT + 3.6, SEAT + 5, cz - 3, cz + 5.5)
         box(f"arm_bracket_{s}", chair, "gen", *sorted((cx + side * 4.5, cx + side * 5.3)), SEAT - 1.5, SEAT + 3.6, cz + 1.5, cz + 3.5)
 
-    # The control stand, an AAR one, the MP15DC's: on the floor right of the cab's middle, between it and the
-    # engineer's chair, its end a pixel off the front wall. It stands side on to the cab, its
-    # face looking across at the engineer, who sits beside its back end. It's in two halves of one width. Along the
-    # face, a pedestal the stand's whole length. On it at the back end, by the engineer, a tall box (its gauges still
-    # to come). On it at the front end the wing, the controller: a lower box whose face is turned a little to the
-    # engineer, standing further out over the pedestal the nearer the front wall, with the three handles on it, at the
-    # engineer's left hand as they sit; and on the wing the gauge panel, set back a little from its face and leaning
-    # back from there up to the tall box's height, solid behind. And behind them all, against the pedestal's back, a
-    # box higher than the pedestal (and than a player steps up) that stands out a little past the tall box's end.
-    # Black, as most of them are.
+    # The control stand, an AAR one, the MP15DC's: on the floor right of the cab's middle, between it and the engineer's
+    # chair, its end a pixel off the front wall. It stands side on to the cab, its face looking across at the engineer,
+    # who sits beside its back end. It's in two parts of one width, the front one twice the other's length. Along the
+    # face, a pedestal the stand's whole length. On it at the back end, by the engineer, a tall box (its gauges still to
+    # come). On it at the front end the wing, the controller: a lower box whose face is turned a little to the engineer,
+    # standing further out over the pedestal the nearer the front wall, with the three handles on it, at the engineer's
+    # left hand as they sit; and on the wing the gauge panel, set back a little from its face and leaning back from
+    # there up to the tall box's height, solid behind. On the tall box's face the horn's handle near its top and the
+    # bell's knob near its foot. And behind them all, against the pedestal's back, a box higher than the pedestal (and
+    # than a player steps up) that stands out a little past the tall box's end. Black, as most of them are.
     sx0, sx1, sz0, sz1 = STAND
-    deck, face, behind, split = y0 + 8.5, sx1, sx1 - 6, (sz0 + sz1) / 2     # the pedestal's top, the stand's face and its back, and where the tall box starts
+    deck, face, behind, split = y0 + 8.5, sx1, sx1 - 6, sz0 + CONTROLLER    # the pedestal's top, the stand's face and its back, and where the tall box starts
     top, low = deck + 17, deck + 13                                     # the tall box's top, and the wing's
     out, shelf, lean = 3, 2, 2                                          # how far out the wing's face is at the front wall; how far back from it the panel's foot is, and its top from its foot
     box("stand_pedestal", cab, "shade", behind, face, y0, deck, sz0, sz1)
@@ -990,21 +1124,21 @@ def build():
         [V(face + out - shelf, low, sz0), V(face - shelf, low, split), V(sx0, low, split), V(sx0, low, sz0)],
         [V(face + out - shelf, low, sz0), V(face + out - shelf - lean, top, sz0), V(sx0, top, sz0), V(sx0, low, sz0)],
         [V(face - shelf, low, split), V(face - shelf - lean, top, split), V(sx0, top, split), V(sx0, low, split)]])
-    # The controller's face, as EMD made it: three units one above the other, each a plate with a slot across it that
-    # its handle swings in. Top, the brake, its slot towards the engineer's end of the face; middle, the throttle, its
-    # slot towards the far end; bottom, the reverser, smaller, in the middle. The face is the wing's, which isn't
-    # square to the stand: places on it are so far along it from its middle (towards the engineer) and so far out
-    # from it.
+    # The controller's face, as EMD made it: three units, each a plate with a slot across it that its handle swings
+    # in. Top, the dynamic brake, well towards the engineer's end of the face (the left, as they look at it); under it
+    # and to the right, towards the far end, the power throttle; under the throttle the reverser, smaller. The face is
+    # the wing's, which isn't square to the stand: places on it are so far along it from its middle (towards the
+    # engineer) and so far out from it.
     length = math.hypot(out, split - sz0)
     run, square = ((-out) / length, (split - sz0) / length), ((split - sz0) / length, out / length)
     on = lambda far, off: (face + out / 2 + run[0] * far + square[0] * off, (sz0 + split) / 2 + run[1] * far + square[1] * off)
-    units = dict(brake=(deck + 10.5, 1.2, 7, 1.5), throttle=(deck + 6.5, -1.2, 7, 1.5), reverser=(deck + 2.5, 0, 6, 1.4))
+    units = dict(brake=(deck + 10.5, 2.9, 7, 1.5), throttle=(deck + 6.5, -2.9, 7, 1.5), reverser=(deck + 2.5, -2.9, 6, 1.4))
     for name, (y, far, wide, half) in units.items():
         prism(f"stand_plate_{name}", cab, "gen", [on(far - wide / 2, 0), on(far + wide / 2, 0), on(far + wide / 2, 0.3), on(far - wide / 2, 0.3)], y - half, y + half, axis="y")
         prism(f"stand_slot_{name}", cab, "seat", [on(far - wide / 2 + 0.7, 0.3), on(far + wide / 2 - 0.7, 0.3), on(far + wide / 2 - 0.7, 0.45), on(far - wide / 2 + 0.7, 0.45)],
               y - 0.5, y + 0.5, axis="y")
 
-    # The three handles, each a group of its own that turns about an upright through its shaft, which stands inside
+    # Their three handles, each a group of its own that turns about an upright through its shaft, which stands inside
     # the wing behind the middle of its slot. As it stands in the model each points straight out of the face, the
     # middle of its swing: a flat arm out through the slot, a collar, and the grip, a round black handle thin at the
     # arm and thick at its end. (It's made pointing across the cab and then turned to the face.)
@@ -1031,10 +1165,27 @@ def build():
 
     # The brake swings from the engineer's end of its slot (released) to the far end (full on); the throttle from the
     # far end (idle) back towards the engineer (the last notch); the reverser from the engineer's end (reverse) through
-    # the middle (neutral) to the far end (forward), the way the locomotive goes.
-    LEVERS.update(throttle=dict(group="lever_throttle", pivot=handle("lever_throttle", units["throttle"][0], units["throttle"][1], 1.3, 4.6, 0.95), swing=[38, -38]),
-                  reverser=dict(group="lever_reverser", pivot=handle("lever_reverser", units["reverser"][0], units["reverser"][1], 1.0, 2.8, 0.75), swing=[-30, 30]),
-                  brake=dict(group="lever_brake", pivot=handle("lever_brake", units["brake"][0], units["brake"][1], 1.3, 4.6, 0.95), swing=[-38, 38]))
+    # the middle (neutral) to the far end (forward), the way the locomotive goes. The brake and the throttle swing
+    # HANDLE_SWING either way and the reverser REVERSER_SWING, which takes each one's arm to the end of its slot.
+    swing = HANDLE_SWING
+    LEVERS.update(throttle=dict(group="lever_throttle", pivot=handle("lever_throttle", units["throttle"][0], units["throttle"][1], 1.3, 4.6, 0.95), swing=[swing, -swing]),
+                  reverser=dict(group="lever_reverser", pivot=handle("lever_reverser", units["reverser"][0], units["reverser"][1], 1.0, 2.8, 0.75), swing=[-REVERSER_SWING, REVERSER_SWING]),
+                  brake=dict(group="lever_brake", pivot=handle("lever_brake", units["brake"][0], units["brake"][1], 1.3, 4.6, 0.95), swing=[-swing, swing]))
+
+    # On the middle of the tall box's face, by the engineer, a group each as the handles are. Near its top the horn: a
+    # thin arm straight out of the face from an upright shaft just inside it, a ball of bright metal on its end; it's
+    # pulled towards the engineer to sound, HORN_SWING round its shaft. Near its foot the bell: a brass knob on a stem,
+    # pushed in BELL_PUSH to ring it. Behind each a small plate, as the units have.
+    along, horn, bell = split + 3.5, deck + 14.5, deck + 3
+    box("stand_plate_horn", cab, "gen", face, face + 0.3, horn - 1.5, horn + 1.5, along - 1.5, along + 1.5)
+    box("stand_plate_bell", cab, "gen", face, face + 0.3, bell - 1.3, bell + 1.3, along - 1.3, along + 1.3)
+    PIVOTS["lever_horn"], PIVOTS["lever_bell"] = (face - 0.5, horn, along), (face, bell, along)
+    box("arm", "lever_horn", "gen", face - 0.5, face + 2.5, horn - 0.3, horn + 0.3, along - 0.3, along + 0.3)
+    cylinder("ball", "lever_horn", "bright", "x", (face + 1.8, horn, along), 1.4, 0.7, 8)
+    box("stem", "lever_bell", "gen", face, face + 1.6, bell - 0.3, bell + 0.3, along - 0.3, along + 0.3)
+    cylinder("knob", "lever_bell", "brass", "x", (face + 1.6, bell, along), 0.9, 0.65, 8)
+    LEVERS.update(horn=dict(group="lever_horn", pivot=[face - 0.5, along], swing=[0, -HORN_SWING]),
+                  bell=dict(group="lever_bell", pivot=[face, along], swing=[0, 0], slide=[-BELL_PUSH, 0, 0]))
 
     # The number board housing over the windshields, peaked like the hoods: a board on each slanted face, and in the
     # narrow front between them the twin headlight, one lamp over the other.
@@ -1294,6 +1445,12 @@ def paint(sheet, grain, region):
                         put(x, y, STEEL, 72)
                     else:
                         put(x, y, STEEL, 60 if int(dist) % 2 == 0 else 30)
+                elif style == "guard":
+                    # Everything level with a fan's mouth, seen from above: the shroud's rim, and inside it the tone
+                    # of the guard's rings.
+                    grained(x, y, 84 if dist > r - FAN_WALL - 0.1 else 72)
+                elif style == "well":
+                    put(x, y, STEEL, 24 + 3 * (g[y, x] % 2))
                 elif style == "bearing":
                     # A roller bearing's end cap: its rim, the ring of bolts dark inside it, the hub.
                     if dist < 1.2:
@@ -1596,7 +1753,7 @@ def write_spec(size):
                 truck=dict(centres_z=[-BOLSTER_Z, BOLSTER_Z], axles_from_centre=[-AXLE_Z, AXLE_Z]),
                 pivots={k: list(v) for k, v in PIVOTS.items()},
                 coupler=dict(pulling_faces_z=[-END[-1] - COUPLER_REACH, END[1] + COUPLER_REACH], centre_height=COUPLER_Y, pivots_z=[-END[-1], END[1]]),
-                doors=DOORS, levers=LEVERS, seat=[CHAIR[0], SEAT, CHAIR[1]], cab_floor=CAB_FLOOR, exhausts=EXHAUSTS,
+                doors=DOORS, levers=LEVERS, fans=FAN_PIVOTS, seat=[CHAIR[0], SEAT, CHAIR[1]], cab_floor=CAB_FLOOR, exhausts=EXHAUSTS,
                 deck_height=DECK, lights=LIGHTS, road_number=ROAD_NUMBER,
                 faces=sum(len(e["faces"]) for e in ELEMENTS), elements=len(ELEMENTS))
     json.dump(spec, open(f"{OUT}/{NAME}.json", "w"), indent=2)

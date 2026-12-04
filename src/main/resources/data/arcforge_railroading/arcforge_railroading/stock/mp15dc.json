@@ -84,22 +84,37 @@
         "control": "throttle",
         "name": "throttle",
         "group": "lever_throttle",
-        "pivot": [9.945, 78.272],
+        "pivot": [10.174, 78.536],
         "swing": [38, -38]
       },
       {
         "control": "reverser",
         "name": "reverser",
         "group": "lever_reverser",
-        "pivot": [9.615, 79.426],
+        "pivot": [10.174, 78.536],
         "swing": [-30, 30]
       },
       {
         "control": "brake",
         "name": "brake",
         "group": "lever_brake",
-        "pivot": [9.286, 80.58],
+        "pivot": [8.959, 84.207],
         "swing": [-38, 38]
+      },
+      {
+        "control": "horn",
+        "name": "horn",
+        "group": "lever_horn",
+        "pivot": [10.5, 92.5],
+        "swing": [0, -35]
+      },
+      {
+        "control": "bell",
+        "name": "bell",
+        "group": "lever_bell",
+        "pivot": [11, 92.5],
+        "swing": [0, 0],
+        "slide": [-1, 0, 0]
       }
     ]
   },

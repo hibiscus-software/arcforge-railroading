@@ -8,7 +8,7 @@
 #   python3 tools/sd60m_model_gen.py [out_dir]
 #
 # Writes sd60m.bbmodel (Blockbench, generic model, texture embedded), sd60m.obj + sd60m.mtl, sd60m.png (the sheet),
-# sd60m.json (pivots, the doors, handles, lights and sizes for the entity code) and preview_*.png.
+# sd60m.json (pivots, the doors, handles, fans, lights and sizes for the entity code) and preview_*.png.
 # Shares its framework, its coupler and its cab's fittings with the MP15DC's generator, and its three-axle HTCR-II
 # trucks and the way its cab and nose are made a room and a passage with the SD9043MAC's; rounded edges, rails bent in
 # three dimensions and the paint's bands are its own.
@@ -93,6 +93,7 @@ FLOOR = [(20, 0x161616), (40, 0x2A2B2C), (60, 0x3D3E40), (80, 0x515356), (110, 0
 CLOTH = [(15, 0x101012), (30, 0x1C1C1F), (45, 0x2A2A2E), (65, 0x3E3E44), (90, 0x58585F)]
 YELLOW =[(40, 0x2E2206), (70, 0x5A420C), (120, 0x9E7A16), (150, 0xC2961C), (172, 0xE0B020), (200, 0xF2CC54)]
 BLACK = [(20, 0x141414), (26, 0x1A1A1A), (40, 0x282828), (60, 0x3C3C3C)]
+BRASS = [(50, 0x3A2A10), (80, 0x6B5020), (110, 0x94742E), (140, 0xB8943E), (170, 0xD6B45A), (200, 0xEAD08A)]
 MATS = {
     "steel": dict(ramp=STEEL, field=[63, 66, 69, 72], edges=(84, 54, 37), round=[50, 57, 64, 71, 78, 85, 92]),
     "shade": dict(ramp=STEEL, field=[40, 43, 46, 49], edges=(56, 34, 27), round=[32, 36, 40, 44, 48, 52, 56]),
@@ -119,6 +120,12 @@ MATS = {
     "lining": dict(ramp=LINING, field=[160, 164, 168, 172], edges=(188, 140, 114), round=[136, 144, 152, 160, 168, 176, 184]),
     "floor": dict(ramp=FLOOR, field=[50, 53, 56, 59], edges=(70, 42, 32), round=[38, 43, 48, 53, 58, 63, 68]),
     "seat": dict(ramp=CLOTH, field=[30, 33, 36, 39], edges=(52, 24, 17), round=[22, 26, 30, 34, 38, 42, 46]),
+    # A fan's blades, lighter than the grille over them and the well under them.
+    "blade": dict(ramp=GEN, field=[104, 108, 112, 116], edges=(134, 90, 72), round=[86, 94, 102, 110, 118, 126, 134]),
+    # On the control stand: the horn lever's bright metal ball, and the bell knob's brass. The sliding windows' frame
+    # is the bright metal too, bare aluminium, the tones a painted window's frame has.
+    "bright": dict(ramp=GEN, field=[132, 138, 144, 150], edges=(160, 112, 92), round=[104, 114, 124, 134, 144, 152, 160]),
+    "brass": dict(ramp=BRASS, field=[124, 130, 136, 142], edges=(164, 104, 84), round=[98, 108, 118, 128, 138, 148, 158]),
 }
 GLASS = (0x16212B, 0x1D2B36, 0x6F93A6)
 LENS = (0xF4F0D0, 0x9AA0A8)
@@ -193,6 +200,12 @@ def planar(verts, n, mat, tag, paint="plate", along=None, **spec):
 NAMES = {(1, 0, 0): "east", (-1, 0, 0): "west", (0, 1, 0): "up", (0, -1, 0): "down", (0, 0, 1): "south", (0, 0, -1): "north"}
 
 
+# A pane that's deeper at one end ("sash:<drop>:<level>", see drooped) is given by its top corner at the shallow end
+# and its bottom corner at the deep end: which end of its box that is as it's painted, Left or Right, goes on its name.
+def deep_end(kind, a, b):
+    return kind + (":R" if a[0] < b[0] else ":L") if kind.startswith("sash:") and kind.count(":") == 2 else kind
+
+
 def element(name, group, kind, faces, decals, **extra):
     for face_tag, dkind, p0, p1 in decals or []:
         for face in faces:
@@ -204,7 +217,7 @@ def element(name, group, kind, faces, decals, **extra):
                 box_ = [max(0, box_[0]), max(0, box_[1]), min(r.tw, box_[2]), min(r.th, box_[3])]
                 if dkind.startswith("tri:"):
                     dkind += ":" + ("L" if a[0] < b[0] else "R") + ("T" if a[1] < b[1] else "B")
-                face.region.decals.append((dkind, box_))
+                face.region.decals.append((deep_end(dkind, a, b), box_))
     ELEMENTS.append(dict(name=name, group=group, kind=kind, faces=faces, **extra))
 
 
@@ -240,7 +253,7 @@ class Skin:
             at = [round(min(a[0], b[0])), round(min(a[1], b[1])), round(max(a[0], b[0])), round(max(a[1], b[1]))]
             if kind.startswith("coat:"):
                 at = [math.floor(min(a[0], b[0]) + 1e-6), math.floor(min(a[1], b[1]) + 1e-6), math.ceil(max(a[0], b[0]) - 1e-6), math.ceil(max(a[1], b[1]) - 1e-6)]
-            self.region.decals.append((kind, [max(0, at[0]), max(0, at[1]), min(self.region.tw, at[2]), min(self.region.th, at[3])]))
+            self.region.decals.append((deep_end(kind, a, b), [max(0, at[0]), max(0, at[1]), min(self.region.tw, at[2]), min(self.region.th, at[3])]))
 
     def face(self, verts, tag):
         u, v, u0, v0 = self.frame
@@ -541,6 +554,50 @@ def cylinder(name, group, mat, axis, start, length, radius, sides=8, caps=("plai
     element(name, group, "mesh", faces, None)
 
 
+# A ring standing upright on `foot` (the middle of its underside): `sides` flats round, from `inner` to `outer` across
+# (both to the flats), `height` high. Its outside and its inside are an unrolled region each, banded as a round part
+# is; its top is one square region, seen from above. With `floor` it's a cup: shut underneath, and inside it a floor
+# that far above its foot, painted as the dark down an opening. `mats` paints its "inside" or its "top" another
+# material.
+def ring(name, group, mat, foot, height, inner, outer, sides=12, mats=None, floor=None):
+    foot, mats = V(*foot), mats or {}
+    reach = lambda r: r / math.cos(math.pi / sides)
+    rim = lambda r, y: [foot + V(reach(r) * math.sin(a), y, reach(r) * math.cos(a)) for a in (math.pi / sides + 2 * math.pi * i / sides for i in range(sides))]
+    faces = []
+
+    def face(corners, n, region, texels, tag):
+        if sum((np.cross(corners[i], corners[(i + 1) % len(corners)]) for i in range(len(corners))), V(0, 0, 0)) @ n < 0:
+            corners, texels = corners[::-1], texels[::-1]
+        faces.append(Face(corners, n / np.linalg.norm(n), region, texels, tag))
+
+    # The walls: the outside, and the inside from the rim down to the floor.
+    for r, way, low, tag in ((outer, 1, 0, "outside"), (inner, -1, floor or 0, "inside")):
+        width, deep = 2 * reach(r) * math.sin(math.pi / sides), height - low
+        wall = Region(sides * width, deep, mats.get(tag, mat), "round", facet=width, band=True)
+        under, over = rim(r, low), rim(r, height)
+        for i in range(sides):
+            j = (i + 1) % sides
+            face([under[i], under[j], over[j], over[i]], way * ((under[i] + under[j]) / 2 - foot - V(0, low, 0)), wall,
+                 [(i * width, deep), ((i + 1) * width, deep), ((i + 1) * width, 0), (i * width, 0)], tag)
+    # The top and what's underneath: each corner shows the texel it's over, in a square about the middle.
+    over_ = lambda square, scale=1.0: (lambda p: (square.w / 2 + float(p[0] - foot[0]) * scale, square.h / 2 + float(p[2] - foot[2]) * scale))
+    top = Region(2 * reach(outer), 2 * reach(outer), mats.get("top", mat), "cap", style="lit", radius=outer)
+    a, b, c, d = rim(outer, height), rim(inner, height), rim(outer, 0), rim(inner, 0)
+    for i in range(sides):
+        j = (i + 1) % sides
+        face([a[i], a[j], b[j], b[i]], V(0, 1, 0), top, [over_(top)(p) for p in (a[i], a[j], b[j], b[i])], "top")
+        if floor is None:
+            face([c[i], c[j], d[j], d[i]], V(0, -1, 0), top, [over_(top)(p) for p in (c[i], c[j], d[j], d[i])], "under")
+    if floor is not None:
+        pit = Region(2 * reach(inner), 2 * reach(inner), "shade", "cap", style="pit", radius=inner)
+        e, middle = rim(inner, floor), foot + V(0, floor, 0)
+        for i in range(sides):
+            j = (i + 1) % sides
+            face([middle, e[i], e[j]], V(0, 1, 0), pit, [over_(pit)(p) for p in (middle, e[i], e[j])], "floor")
+            face([foot, c[i], c[j]], V(0, -1, 0), pit, [over_(pit, inner / outer)(p) for p in (foot, c[i], c[j])], "under")
+    element(name, group, "mesh", faces, None)
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # The locomotive: an EMD SD60M of the early kind, with the three-pane windshield, as BNSF 1409. Laid out from the
 # published figures (71 ft 2 in over the couplers' pulling faces, 67 ft 0 in over the end plates, 45 ft 10 in between
@@ -552,12 +609,15 @@ def cylinder(name, group, mat, axis, start, length, radius, sides=8, caps=("plai
 # The cab end is the front, at -z. From the front: a plow on the pilot, a ditch light each side on the deck's end;
 # the nose, the full width, coming to a blunt point in plan, its top flat down the middle and sloping off each side,
 # the twin headlight on its ridge and a number board on each face, a door in its left face; the cab, its front a V in plan like the nose's but
-# cut flat across the middle for the small centre pane, a larger pane each side of it on the V's faces, a row of four
-# windows in each side under an awning, a roof flat down the middle and sloping off each side (the nose's and the
+# cut flat across the middle for the small centre pane, a larger pane each side of it on the V's faces, its foot
+# running down towards the cab's corner; in each side under an awning a fixed pane, two sliding panes in one frame
+# that stands proud of the wall, and another fixed pane; a roof flat down the middle and sloping off each side (the
+# nose's and the
 # cab's front corners, the nose's shoulders and both fronts' top edges are rounded, three flats each); the hood, 6 ft wide
 # with a walkway each side: the electrical cabinet, then a section a little taller with the air intake's screens,
 # the dynamic brake's grilles high in its sides and on its top the brake's fan, a hatch and the exhaust, then the
-# engine's row of doors, then the radiators (two screens high in each side, three fans in the top); its back end
+# engine's row of doors, then the radiators (two screens high in each side, three fans in the top); every fan a
+# rotor that turns, seen through the grille over it; its back end
 # comes to a point in plan as well, and the top edges of its engine and radiator length are rounded. On the left a
 # duct raises the walkway from the cab back to the radiators, and the blower's housing leans against the hood.
 # Between the trucks the fuel tank and an air reservoir each side.
@@ -610,6 +670,15 @@ STAND = (-3.25, 7.75, -178.5, -157.5)   # the control stand's foot on the cab fl
 PASSAGE = (-14.25, -4.25)       # the way through the nose from its door to the cab, across: left of the middle, where the nose's door is
 STAIRWELL = -170.5              # how far back into the cab's floor the passage's step comes
 NOSE_STEP = 41.3                # that step: half way up from the walkway to the cab's floor
+DROOP = (4, 3)                  # an outer windshield pane's foot: how far it runs down by the cab's corner, and how far from its inner end it's level first
+SASH = 1.0                      # how far the sliding windows' frame stands proud of the cab's side, and how wide its bars are
+# How far the stand's handles swing, in degrees, in their first place and their last (seen from above with the front
+# at the top, positive is anticlockwise: towards the cab's front). They'd all swing 38 either way, the reverser 30,
+# as on the other locomotives; but this cab's front is a V, which comes back towards the stand on this side, and
+# the throttle's grip, the longest and the nearest it, meets the windshield at 25.
+SWINGS = dict(throttle=[24, -38], reverser=[-30, 30], brake=[-38, 38])
+FAN_WALL = 1.2                  # how thick a fan's shroud is
+FAN_BLADES = 8
 # The nose's front: how high the foot band and the stripe over it stand above the deck, this far across from the
 # ridge (the painter reads this).
 BIB = dict(cos=HALF / math.hypot(HALF, NOSE[1] - NOSE[0]), paints=("black", "gold"), x=[0, 1.5, 3.25, 5.05, 7.0, 9.05, 11.2, 13.35, 15.6, 40],
@@ -623,6 +692,8 @@ SPEC = {}
 DOORS = {}
 LEVERS = {}
 EXHAUSTS = []
+# And the fans' rotors: the group each is, and where the upright it's spun about stands, across and along.
+FANS = []
 
 
 # The SD9043MAC's truck, piece for piece the same builder with the same wheels and axle spacing (an HTCR-II radial
@@ -897,6 +968,43 @@ def tube(name, group, mat, points, thick=1.0, caps=(True, True)):
         ring = nxt
 
 
+# A fan in the hood's top, as EMD's are: a shroud, a ring standing on the roof with a dark floor inside it; in it the
+# rotor, a hub and blades set at a pitch; and over that, level with the shroud's rim, a grille the rotor is seen
+# through: two rings of wire lying on a cross of flat bars, a cap over the hub. The rotor is a group of its own,
+# fan_<name>, the same every turn of one blade about the upright through its hub, which the entity code spins it about
+# (FANS) and leaves out of what's solid. The shroud and the grille are walked over as the roof is.
+def fan(name, group, x, y0, z, height, radius):
+    rotor, top, bore = "fan_" + name, y0 + height, radius - FAN_WALL
+    floor, under = 0.15, top - 0.7                  # the floor above the roof; the grille's underside
+    ring(f"{name}_fan_shroud", group, "black", (x, y0, z), height, bore, radius, mats={"top": "steel", "inside": "shade"}, floor=floor)
+    # The bars run into the shroud's wall; the one along the hood is in two, either side of the one across it.
+    box(f"{name}_fan_bar_x", group, "steel", x - bore - 0.3, x + bore + 0.3, under, under + 0.4, z - 0.5, z + 0.5)
+    for i, end in enumerate((-1, 1)):
+        box(f"{name}_fan_bar_z{i}", group, "steel", x - 0.5, x + 0.5, under, under + 0.4, *sorted((z + end * 0.5, z + end * (bore + 0.3))))
+    for i, share in enumerate((0.38, 0.7)):
+        ring(f"{name}_fan_wire_{i}", group, "steel", (x, top - 0.4, z), 0.4, bore * share - 0.4, bore * share + 0.4)
+    cylinder(f"{name}_fan_cap", group, "steel", "y", (x, top - 0.5, z), 0.5, 2.2, FAN_BLADES)
+    # The rotor has the room between the floor and the grille, less a little: its blades are as steep as that lets
+    # them be. Each is a flat sheet, wider at its tip, its leading edge up; its root is inside the hub.
+    low, high = y0 + floor + 0.1, under - 0.1
+    root, tip = 2.3, bore - 0.6
+    chord = lambda r: 1.0 + 0.36 * r
+    pitch = min(0.4, (high - low) / chord(tip))
+    middle = V(x, (low + high) / 2, z)
+    PIVOTS[rotor] = tuple(middle)
+    FANS.append(dict(group=rotor, pivot=[x, z]))
+    cylinder("hub", rotor, "gen", "y", (x, low, z), high - low, 2.6, FAN_BLADES)
+    blades = []
+    for i in range(FAN_BLADES):
+        turn = 2 * math.pi * i / FAN_BLADES
+        out, on = V(math.sin(turn), 0, math.cos(turn)), V(math.cos(turn), 0, -math.sin(turn))
+        corner = lambda r, edge: middle + out * r + (on + V(0, pitch, 0)) * (edge * chord(r) / 2)
+        blade = planar([corner(root, 1), corner(root, -1), corner(tip, -1), corner(tip, 1)], V(0, 1, 0) - on * pitch, "blade", "blade")
+        blade.region.spec["edges"] = False
+        blades.append(blade)
+    element("blades", rotor, "mesh", blades, None)
+
+
 def build():
     frame, hood, cab, nose, rails = "body/frame", "body/hood", "body/cab", "body/nose", "body/handrails"
     E, w1 = END, END - 1.6
@@ -1096,13 +1204,17 @@ def build():
         tube("shoulder_grab_" + lr(side), rails, "orange", [V(*a), V(*a) + up + V(0, 0, -1.6), V(*b) + up + V(0, 0, 1.6), V(*b)], 0.9, caps=(False, False))
 
     # ---- the cab, a room on its raised floor. Its side and back walls are upright and a pixel through, with their
-    # windows cut in them and glass in the windows: four in a row in each side wall, the number under them, and one
-    # each side in the back wall, the right one in the door. The door is the back wall from the hood to the cab's right
+    # windows cut in them and glass in the windows: in each side wall a fixed pane, two sliding panes and a fixed
+    # pane, the number under them, and one each side in the back wall, the right one in the door. The sliding panes
+    # are a pair in one frame of bare aluminium, which stands proud of the wall, a pixel of wall between it and the
+    # fixed pane either side; the fixed panes' frames are painted on the wall. The door is the back wall from the
+    # hood to the cab's right
     # corner, a group of its own that swings in on its hinge at the corner: outside it are the two steps up from the
     # walkway. The front is a V in plan, cut flat across the middle from the nose's top up to the brow for the centre
-    # pane, a larger pane on each of the V's faces: a slab for each of the three, a pixel through, its pane clear in
-    # both its faces; the front corners are rounded, a post in each. Under the panes the front is three slabs more,
-    # which stand each side of the way in from the nose and leave it open; the nose's step comes up through the floor
+    # pane, a larger pane on each of the V's faces, whose foot runs down towards the cab's corner as the nose's
+    # shoulder under it does: a slab for each of the three, a pixel through, its pane clear in both its faces; the
+    # front corners are rounded, a post in each. Under the middle pane and beside it the front is slabs more, which
+    # stand each side of the way in from the nose and leave it open; the nose's step comes up through the floor
     # behind it. From the brow up the front runs on to its point, rounded into the roof, which is flat down the middle
     # and slopes off each side; inside the ceiling is flat at the brow. The walls and ceiling are lined a light grey
     # green, the floor dark.
@@ -1115,16 +1227,22 @@ def build():
         rounds += [(("wall", side), ("vee", side), ROUND)]
     polys, hints, names = hull(planes, rounds)
     # The openings, each (from, to, foot, head) as it's painted: along the cab on the side walls, across it on the back wall.
-    side_windows = [((0, 83.4, a), (0, 66.3, b)) for a, b in ((-168.7, -159.3), (-159.3, -148.8), (-148.8, -138.3), (-138.3, -128.9))]
+    # In a side, front to back: a fixed pane 9 wide, a pixel of wall, the sliding pair's frame (a bar, a pane 8 wide, a
+    # bar, a pane, a bar), a pixel of wall, a fixed pane. All of them 17 high.
+    fixed_windows = [((0, 83.5, a), (0, 66.5, b)) for a, b in ((-168.3, -159.3), (-138.3, -129.3))]
+    sliding_windows = [((0, 83.5 - SASH, a), (0, 66.5 + SASH, b)) for a, b in ((-157.3, -149.3), (-148.3, -140.3))]
+    # An outer windshield pane: its top corner at its inner end, at the passage's edge, and its foot's at the corner.
+    drooped_pane = lambda side, off=V(0, 0, 0): (f"sash:{DROOP[0]}:{DROOP[1]}", tuple(V(-side * p0, 83.25, cz(p0)) + off),
+                                                 tuple(V(side * (15.2 - p0), 72.75 - DROOP[0], cz(15.2 - p0)) + off))
     rear_door = (HALF - 13.2, HALF, y0, BROW)
     rear_door_window, rear_window = ((22.2, 77.7, c1), (29.7, 64.8, c1)), ((-29.7, 83.5, c1), (-22.2, 71, c1))
     crosswise = lambda h, z: ((h[0], h[2], z), (h[1], h[3], z))     # an opening's corners on an end wall
     glass = [("north", "sash", (-8.9, 83.25, zn), (8.9, 74.5, zn))]
     for side in (-1, 1):
         wall_ = names["wall", side]
-        glass += [(names["vee", side], "sash", (side * 13.4, 83.25, cz(13.4)), (side * 28.6, 72.75, cz(28.6)))]
+        glass += [(names["vee", side],) + drooped_pane(side)]
         glass += foot(wall_, c0, c1)
-        glass += [(wall_, "sash") + h for h in side_windows]
+        glass += [(wall_, "sash") + h for h in fixed_windows] + [(wall_, "pane") + h for h in sliding_windows]
         glass += [(wall_, f"numbig:black:{ROAD_NUMBER}", (0, 64, -162.5), (0, 54, -132.5))]
     glass += [("south", "coat:black", (-HALF, g0, c1), (HALF, DECK, c1)), ("south", "coat:gold", (-HALF, g1, c1), (HALF, g0, c1)),
               ("south", "panel") + crosswise(rear_door, c1), ("south", "sash") + rear_door_window, ("south", "sash") + rear_window]
@@ -1143,15 +1261,21 @@ def build():
             if face.tag == "floor":
                 face.region.spec["edges"] = False
     # The side walls, from behind the rounded corners back; an opening is where its window is painted.
-    opening = lambda painting, h, way: tuple(sorted(q[way] for q in painted(painting, *h))) + tuple(sorted(q[1] for q in painted(painting, *h))) + ("round",)
+    opening = lambda painting, h, way, style="round": tuple(sorted(q[way] for q in painted(painting, *h))) + tuple(sorted(q[1] for q in painted(painting, *h))) + (style,)
     side_skins = {}
     for side, facing in ((-1, "west"), (1, "east")):
         x = side * HALF
         start = min(q[2] for q in shape["wall", side])
         side_skins[x] = skin["wall", side]
         inside = Skin([V(x - side, y0, start), V(x - side, y0, c1 - 1), V(x - side, BROW, c1 - 1), V(x - side, BROW, start)], (-side, 0, 0), "lining")
+        panes = [opening(skin["wall", side], h, 2, "square") for h in sliding_windows]
         shell_wall("x", x, -side, skin["wall", side], inside,
-                   [dict(name=f"cab_wall_{facing}", group=cab, rect=(start, c1 - 1, y0, BROW), holes=[opening(skin["wall", side], h, 2) for h in side_windows])])
+                   [dict(name=f"cab_wall_{facing}", group=cab, rect=(start, c1 - 1, y0, BROW), holes=[opening(skin["wall", side], h, 2) for h in fixed_windows] + panes)])
+        # The sliding panes' frame, on the wall round their two openings: a bar over them, one under, and three uprights.
+        (a0, a1, sill, lintel), (b0, b1) = panes[0][:4], panes[1][:2]
+        for name, z0, z1, low, high in (("head", a0 - SASH, b1 + SASH, lintel, lintel + SASH), ("sill", a0 - SASH, b1 + SASH, sill - SASH, sill),
+                                        ("front", a0 - SASH, a0, sill, lintel), ("middle", a1, b0, sill, lintel), ("rear", b1, b1 + SASH, sill, lintel)):
+            box(f"sliding_window_{name}_{lr(side)}", cab, "bright", *span(side, HALF, HALF + SASH), low, high, z0, z1)
     # The back wall: the wall from the left corner to the door, and the door, hung at the right corner.
     end_corners = lambda z: [V(-HALF, y0, z), V(HALF, y0, z), V(HALF, BROW, z), V(-HALF, BROW, z)]
     shell_wall("z", c1, -1, skin["back"], Skin(end_corners(c1 - 1), (0, 0, -1), "lining", decals=[("panel",) + crosswise(rear_door, c1 - 1)]),
@@ -1160,8 +1284,10 @@ def build():
     PIVOTS["door_rear"] = (rear_door[1] - 1, y0, c1 - 1)
     DOORS.update(rear_cab_door=dict(group="door_rear", hinge=[rear_door[1] - 1, c1 - 1], swing=-90), nose_door=NOSE_DOOR)
     # The front, from the floor up: what of the cab's shape is within a pixel of each of its three faces, the two on the
-    # V between the middle pane's edge and the rounded corner. Above the passage's ceiling each is a windshield, its
-    # pane painted clear inside as it is outside; below, a slab that stops at the passage. And a post in each corner:
+    # V between the middle pane's edge and the rounded corner. Each of those two is cut where the passage's outer
+    # edge is (and as far across on the right). Outside there it's a windshield, one piece from the floor to the brow,
+    # so its pane can come down past the passage's ceiling: painted clear inside as it is outside. Inside there, a
+    # jamb beside the middle pane: on the left only what's above the passage's ceiling. And a post in each corner:
     # what's ahead of the side wall's end and outside the V's face's.
     room = cut(whole_cab, (0, -1, 0), -y0, "lining")
     for side in (-1, 1):
@@ -1171,10 +1297,9 @@ def build():
         end = max(float(run @ q) for q in shape["vee", side])   # where it ends at the rounded corner
         carved(f"cab_post_{s}", cab, cut(cut(room, (0, 0, 1), min(q[2] for q in shape["wall", side]), "lining"), -run, -end, "lining"))
         slab = cut(cut(cut(room, -n, -(d - 1), "lining", key="inner"), run, end, "lining"), (-side, 0, 0), -PANE, "lining")
-        carved(f"windshield_{s}", cab, cut(slab, (0, -1, 0), -ceiling, "lining"),
-               decals=[("inner", "sash", tuple(V(side * 13.4, 83.25, cz(13.4)) - n), tuple(V(side * 28.6, 72.75, cz(28.6)) - n))])
-        slab = cut(slab, (0, 1, 0), ceiling, "lining")
-        carved(f"cab_dash_{s}", cab, cut(slab, (1, 0, 0), p0, "lining") if side < 0 else slab)
+        carved(f"windshield_{s}", cab, cut(slab, (-side, 0, 0), p0, "lining"), decals=[("inner",) + drooped_pane(side, -n)])
+        jamb = cut(slab, (side, 0, 0), -p0, "lining")
+        carved(f"cab_jamb_{s}", cab, cut(jamb, (0, -1, 0), -ceiling, "lining") if side < 0 else jamb)
     slab = cut(cut(cut(room, (0, 0, 1), zn + 1, "lining", key="inner"), (1, 0, 0), PANE, "lining"), (-1, 0, 0), PANE, "lining")
     carved("windshield_m", cab, cut(slab, (0, -1, 0), -ceiling, "lining"), decals=[("inner", "sash", (-8.9, 83.25, zn + 1), (8.9, 74.5, zn + 1))])
     carved("cab_dash_m", cab, cut(cut(slab, (0, 1, 0), ceiling, "lining"), (-1, 0, 0), -p1, "lining"))
@@ -1217,16 +1342,18 @@ def build():
 
     # The control stand, the MP15DC's: on the floor right of the stairwell, between it and the engineer's chair, its
     # end a pixel off the front wall. It stands side on to the cab, its
-    # face looking across at the engineer, who sits beside its back end. It's in two halves of one width. Along the
-    # face, a pedestal the stand's whole length. On it at the back end, by the engineer, a tall box (its gauges still
-    # to come). On it at the front end the wing, the controller: a lower box whose face is turned a little to the
+    # face looking across at the engineer, who sits beside its back end. It's in two parts of one width, the front
+    # one twice as long as the back one. Along the face, a pedestal the stand's whole length. On it at the back end,
+    # by the engineer, a tall box (its gauges still to come). On it at the front end the wing, the controller: a
+    # lower box whose face is turned a little to the
     # engineer, standing further out over the pedestal the nearer the front wall, with the three handles on it, at the
-    # engineer's left hand as they sit; and on the wing the gauge panel, set back a little from its face and leaning
+    # engineer's left hand as they sit (the horn's lever and the bell's knob are on the tall box's face, nearer
+    # still); and on the wing the gauge panel, set back a little from its face and leaning
     # back from there up to the tall box's height, solid behind. And behind them all, against the pedestal's back, a
     # box higher than the pedestal (and than a player steps up) that stands out a little past the tall box's end.
     # Black, as most of them are.
     sx0, sx1, sz0, sz1 = STAND
-    deck, face, behind, split = y0 + 8.5, sx1, sx1 - 6, (sz0 + sz1) / 2     # the pedestal's top, the stand's face and its back, and where the tall box starts
+    deck, face, behind, split = y0 + 8.5, sx1, sx1 - 6, sz0 + 14     # the pedestal's top, the stand's face and its back, and where the tall box starts
     top, low = deck + 17, deck + 13                                     # the tall box's top, and the wing's
     out, shelf, lean = 3, 2, 2                                          # how far out the wing's face is at the front wall; how far back from it the panel's foot is, and its top from its foot
     box("stand_pedestal", cab, "shade", behind, face, y0, deck, sz0, sz1)
@@ -1241,15 +1368,15 @@ def build():
         [V(face + out - shelf, low, sz0), V(face - shelf, low, split), V(sx0, low, split), V(sx0, low, sz0)],
         [V(face + out - shelf, low, sz0), V(face + out - shelf - lean, top, sz0), V(sx0, top, sz0), V(sx0, low, sz0)],
         [V(face - shelf, low, split), V(face - shelf - lean, top, split), V(sx0, top, split), V(sx0, low, split)]])
-    # The controller's face, as EMD made it: three units one above the other, each a plate with a slot across it that
-    # its handle swings in. Top, the brake, its slot towards the engineer's end of the face; middle, the throttle, its
-    # slot towards the far end; bottom, the reverser, smaller, in the middle. The face is the wing's, which isn't
-    # square to the stand: places on it are so far along it from its middle (towards the engineer) and so far out
-    # from it.
+    # The controller's face, as EMD made it: three units, each a plate with a slot across it that its handle swings
+    # in. Top, the dynamic brake, well towards the engineer's end of the face (the left, looking at it); under it and
+    # towards the far end, the throttle; under the throttle, the reverser, smaller. The face is the wing's, which
+    # isn't square to the stand: places on it are so far along it from its middle (towards the engineer) and so far
+    # out from it.
     length = math.hypot(out, split - sz0)
     run, square = ((-out) / length, (split - sz0) / length), ((split - sz0) / length, out / length)
     on = lambda far, off: (face + out / 2 + run[0] * far + square[0] * off, (sz0 + split) / 2 + run[1] * far + square[1] * off)
-    units = dict(brake=(deck + 10.5, 1.2, 7, 1.5), throttle=(deck + 6.5, -1.2, 7, 1.5), reverser=(deck + 2.5, 0, 6, 1.4))
+    units = dict(brake=(deck + 10.5, 2.9, 7, 1.5), throttle=(deck + 6.5, -2.9, 7, 1.5), reverser=(deck + 2.5, -2.9, 6, 1.4))
     for name, (y, far, wide, half) in units.items():
         prism(f"stand_plate_{name}", cab, "gen", [on(far - wide / 2, 0), on(far + wide / 2, 0), on(far + wide / 2, 0.3), on(far - wide / 2, 0.3)], y - half, y + half, axis="y")
         prism(f"stand_slot_{name}", cab, "seat", [on(far - wide / 2 + 0.7, 0.3), on(far + wide / 2 - 0.7, 0.3), on(far + wide / 2 - 0.7, 0.45), on(far - wide / 2 + 0.7, 0.45)],
@@ -1280,12 +1407,28 @@ def build():
                 part_face.n = V(n[0] * cos - n[2] * sin, n[1], n[0] * sin + n[2] * cos)
         return [round(shaft, 3), round(z, 3)]
 
-    # The brake swings from the engineer's end of its slot (released) to the far end (full on); the throttle from the
-    # far end (idle) back towards the engineer (the last notch); the reverser from the engineer's end (reverse) through
-    # the middle (neutral) to the far end (forward), the way the locomotive goes.
-    LEVERS.update(throttle=dict(group="lever_throttle", pivot=handle("lever_throttle", units["throttle"][0], units["throttle"][1], 1.3, 4.6, 0.95), swing=[38, -38]),
-                  reverser=dict(group="lever_reverser", pivot=handle("lever_reverser", units["reverser"][0], units["reverser"][1], 1.0, 2.8, 0.75), swing=[-30, 30]),
-                  brake=dict(group="lever_brake", pivot=handle("lever_brake", units["brake"][0], units["brake"][1], 1.3, 4.6, 0.95), swing=[-38, 38]))
+    # The dynamic brake swings from the engineer's end of its slot (off) to the far end (full on); the throttle from
+    # the far end (idle) back towards the engineer (the last notch); the reverser from the engineer's end (reverse)
+    # through the middle (neutral) to the far end (forward), the way the locomotive goes.
+    LEVERS.update(throttle=dict(group="lever_throttle", pivot=handle("lever_throttle", units["throttle"][0], units["throttle"][1], 1.3, 4.6, 0.95), swing=SWINGS["throttle"]),
+                  reverser=dict(group="lever_reverser", pivot=handle("lever_reverser", units["reverser"][0], units["reverser"][1], 1.0, 2.8, 0.75), swing=SWINGS["reverser"]),
+                  brake=dict(group="lever_brake", pivot=handle("lever_brake", units["brake"][0], units["brake"][1], 1.3, 4.6, 0.95), swing=SWINGS["brake"]))
+
+    # On the tall box's face, by the engineer: the horn's lever near its top, a thin arm straight out of the face with
+    # a bright ball on its end, on an upright shaft just inside the face, pulled towards the engineer to sound it; and
+    # the bell's knob near its bottom, brass, on a stem, pushed in to ring it. A small plate behind each.
+    along = split + 3.5
+    box("stand_plate_horn", cab, "gen", face, face + 0.3, deck + 13.2, deck + 15.8, along - 1.3, along + 1.3)
+    PIVOTS["lever_horn"] = (face - 0.5, deck + 14.5, along)
+    box("arm", "lever_horn", "gen", face - 0.5, face + 2.2, deck + 14.2, deck + 14.8, along - 0.3, along + 0.3)
+    cylinder("ball_near", "lever_horn", "bright", "x", (face + 1.9, deck + 14.5, along), 0.7, 0.4, 8, radius_end=0.7)
+    cylinder("ball_far", "lever_horn", "bright", "x", (face + 2.6, deck + 14.5, along), 0.7, 0.7, 8, radius_end=0.4)
+    box("stand_plate_bell", cab, "gen", face, face + 0.3, deck + 1.8, deck + 4.2, along - 1.2, along + 1.2)
+    PIVOTS["lever_bell"] = (face, deck + 3, along)
+    cylinder("stem", "lever_bell", "gen", "x", (face - 0.4, deck + 3, along), 2.0, 0.3, 8)
+    cylinder("knob", "lever_bell", "brass", "x", (face + 1.6, deck + 3, along), 0.9, 0.65, 8)
+    LEVERS.update(horn=dict(group="lever_horn", pivot=[round(face - 0.5, 3), round(along, 3)], swing=[0, -35]),
+                  bell=dict(group="lever_bell", pivot=[round(face, 3), round(along, 3)], swing=[0, 0], slide=[-1, 0, 0]))
 
     # ---- the hood, in three lengths: the electrical cabinet, the taller section behind it, and the engine's and
     # radiators' hood, whose top edges are rounded and whose back end comes to a point in plan. Black, with the
@@ -1349,8 +1492,8 @@ def build():
         whole(wall_)
     cylinder("hand_brake", hood, "black", "x", (HOOD_W, 59.8, 159.3), 2.4, 5.3, 12, caps=(None, "wheel"), cap_mat="steel")
     # On its top: the dynamic brake's fan, the hatch behind it (its sides and its front sloping) and the exhaust on
-    # the taller section; the horns; the radiators' three fans.
-    cylinder("brake_fan", hood, "black", "y", (0, ktop, -85.3), 1.7, 11.3, 12, caps=(None, "fan"), cap_mat="steel")
+    # the taller section; the horns; the radiators' three fans. Each fan's rotor is a group of its own (see fan).
+    fan("dynamic_brake", hood, 0, ktop, -85.3, 1.7, 11.3)
     planes = {"down": ((0, -1, 0), -ktop), "top": ((0, 1, 0), 98.2), "back": ((0, 0, 1), -35.5), "front": ((0, 3.7, -3.3), 3.7 * ktop + 3.3 * 68.7)}
     for side in (-1, 1):
         planes["side", side] = ((side * 3.3, 3.4, 0), 3.3 * 13.4 + 3.4 * ktop)
@@ -1363,7 +1506,7 @@ def build():
         wide = ("hole", None) if z1 < z0 else (None, "hole")
         cylinder(f"horn_{i}", hood, "black", "z", (a, HOOD_TOP + 3.6, min(z0, z1)), abs(z1 - z0), 1.6 if z1 < z0 else 0.7, 8, caps=wide, radius_end=0.7 if z1 < z0 else 1.6)
     for i, zc in enumerate((109.25, 138.55, 167.75)):
-        cylinder(f"fan_{i}", hood, "black", "y", (0, HOOD_TOP, zc), 4.5, 12.6, 12, caps=(None, "fan"), cap_mat="steel")
+        fan(f"radiator_{i}", hood, 0, HOOD_TOP, zc, 4.5, 12.6)
 
     # Beside the hood. On the left a duct raises the walkway from the cab back to the radiators; on it a box and a
     # step behind the cab, and further back the blower's housing leaning against the hood, a shelf on two brackets
@@ -1478,6 +1621,35 @@ def brushed(w, h, seed, runs=(1, 2)):
 def ramp_tone(tones, p, i):
     t = (i + 0.5) / p
     return tones[max(0, min(6, round((1 - abs(t - 0.42) / 0.58) * 6)))]
+
+
+# A pane like a sash's whose foot runs down towards one end, as the outer panes of this windshield do: `wide` by `high`
+# texels at its deep end (the Left or the Right, as named), `drop` fewer high at its shallow end, its foot level for
+# `level` texels from there and then running down, a texel at a time in steps as near as can be of one width. What
+# each texel is, row by row: None where the wall is left (outside it, and its four corners, which are rounded as a
+# sash's are), "glass", or the tone of its frame, which is one texel wide: lit along the top and the left, dark along
+# the foot and the right.
+def drooped(wide, high, drop, level, deep):
+    def depth(i):
+        along = i if deep == "R" else wide - 1 - i
+        return high - drop + (0 if along < level else (along - level) * drop // (wide - level) + 1)
+    ends = {0: depth(0), wide - 1: depth(wide - 1)}
+    rows = []
+    for j in range(high):
+        row = []
+        for i in range(wide):
+            if j >= depth(i) or (i in ends and j in (0, ends[i] - 1)):
+                row.append(None)
+                continue
+            # The frame: the top row, the end columns, the last texel down each column and the risers of the foot's
+            # steps; and it turns each corner one texel in.
+            foot = j == depth(i) - 1 or j >= min(depth(max(i - 1, 0)), depth(min(i + 1, wide - 1)))
+            tl = j == 0 or i == 0 or (i == 1 and j == 1)
+            br = foot or i == wide - 1 or (i == wide - 2 and j == ends[wide - 1] - 2)
+            turned = (i == wide - 2 and j == 1) or (i == 1 and j == ends[0] - 2)
+            row.append(140 if (tl and br) or turned else 160 if tl else 118 if br else "glass")
+        rows.append(row)
+    return rows
 
 
 def paint(sheet, grain, region):
@@ -1620,15 +1792,12 @@ def paint_region(sheet, grain, region):
                         grained(x, y, 86, 2, GEN)
                     else:
                         put(x, y, STEEL, MATS["steel"]["field"][g[y, x]])
-                elif style == "fan":
-                    if dist > r - 1.6:
-                        grained(x, y, 84)
-                    elif dist < 2.6:
-                        grained(x, y, 75)
-                    elif abs(dx) < 0.8 or abs(dy) < 0.8:
-                        put(x, y, STEEL, 72)
-                    else:
-                        put(x, y, STEEL, 60 if int(dist) % 2 == 0 else 30)
+                elif style == "lit":
+                    # A rim or a wire seen from above: the material's lit tone.
+                    grained(x, y, m["edges"][0])
+                elif style == "pit":
+                    # The dark down inside an opening.
+                    put(x, y, STEEL, 24 + 3 * (g[y, x] % 2))
                 elif style == "bearing":
                     # A roller bearing's end cap: its rim, the ring of bolts dark inside it, the hub.
                     if dist < 1.2:
@@ -1647,6 +1816,7 @@ def paint_region(sheet, grain, region):
     for kind, (a, c, b, d) in region.decals:
         if kind.startswith(("coat:", "tri:", "bib:")):
             continue
+        shape = drooped(b - a, d - c, int(kind.split(":")[1]), int(kind.split(":")[2]), kind.split(":")[3]) if kind.startswith("sash:") else None
         for y in range(c, d):
             for x in range(a, b):
                 # Whatever is painted here takes the tones of the paint it lies on.
@@ -1761,6 +1931,18 @@ def paint_region(sheet, grain, region):
                         # The glass itself is clear: only its glints show.
                         if not glint:
                             CLEAR.append((y0 + y, x0 + x))
+                elif kind.startswith("sash:") or kind == "pane":
+                    # A pane that's deeper at one end, its frame as a sash's (see drooped); or a pane of glass with no
+                    # frame painted round it, for a window whose frame is made.
+                    part = shape[y - c][x - a] if shape else "glass"
+                    if part == "glass":
+                        i, j = x - a, y - c
+                        glint = (i + j == 4 and 1 <= i <= 3) or (i + j == 7 and 3 <= i <= 4)
+                        put(x, y, None, GLASS[2] if glint else GLASS[g[y, x] // 2])
+                        if not glint:
+                            CLEAR.append((y0 + y, x0 + x))
+                    elif part:
+                        put(x, y, GEN, part)
                 elif kind == "disc":
                     # A blank white disc filling its box.
                     if math.hypot(x + 0.5 - (a + b) / 2, y + 0.5 - (c + d) / 2) <= min(b - a, d - c) / 2:
@@ -1973,7 +2155,7 @@ def write_spec(size):
                 mm_per_px=round(MM_PER_PX, 3), bounds=dict(min=[float(c) for c in lo], max=[float(c) for c in hi]),
                 size_blocks=[round(float(c) / 16, 3) for c in hi - lo], texture=list(size), **SPEC,
                 pivots={k: [round(float(c), 3) for c in v] for k, v in PIVOTS.items()},
-                doors=DOORS, levers=LEVERS, seat=[CHAIR[0], SEAT, CHAIR[1]], cab_floor=CAB_FLOOR, exhausts=EXHAUSTS,
+                doors=DOORS, levers=LEVERS, fans=FANS, seat=[CHAIR[0], SEAT, CHAIR[1]], cab_floor=CAB_FLOOR, exhausts=EXHAUSTS,
                 lights=LIGHTS, road_number=ROAD_NUMBER,
                 faces=sum(len(e["faces"]) for e in ELEMENTS), elements=len(ELEMENTS))
     json.dump(spec, open(f"{OUT}/{NAME}.json", "w", newline="\n"), indent=2)

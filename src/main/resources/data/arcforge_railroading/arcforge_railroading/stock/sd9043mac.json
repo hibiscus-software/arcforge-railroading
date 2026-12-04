@@ -85,22 +85,37 @@
         "control": "throttle",
         "name": "throttle",
         "group": "lever_throttle",
-        "pivot": [0.945, -202.628],
+        "pivot": [1.174, -202.364],
         "swing": [38, -38]
       },
       {
         "control": "reverser",
         "name": "reverser",
         "group": "lever_reverser",
-        "pivot": [0.615, -201.474],
+        "pivot": [1.174, -202.364],
         "swing": [-30, 30]
       },
       {
         "control": "brake",
         "name": "brake",
         "group": "lever_brake",
-        "pivot": [0.286, -200.32],
+        "pivot": [-0.041, -196.693],
         "swing": [-38, 38]
+      },
+      {
+        "control": "horn",
+        "name": "horn",
+        "group": "lever_horn",
+        "pivot": [1.5, -188.4],
+        "swing": [0, -35]
+      },
+      {
+        "control": "bell",
+        "name": "bell",
+        "group": "lever_bell",
+        "pivot": [2, -188.4],
+        "swing": [0, 0],
+        "slide": [-1, 0, 0]
       }
     ]
   },
@@ -117,5 +132,11 @@
       "hinge": [17.15, -229.637],
       "swing": 108.96
     }
+  ],
+  "fans": [
+    {"group": "fan_radiator_0", "pivot": [0, 105.85]},
+    {"group": "fan_radiator_1", "pivot": [0, 138.45]},
+    {"group": "fan_radiator_2", "pivot": [0, 170.9]},
+    {"group": "fan_dynamic_brake", "pivot": [0, 212.2]}
   ]
 }

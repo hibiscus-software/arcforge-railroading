@@ -185,8 +185,10 @@ middle as you look round, and the **scroll wheel** brings it in and takes it out
 off, and stays where you leave it. The engine is as loud to its driver from out there as from the seat.
 
 The same three controls have handles on the **control stand**, which stands right of the cab's middle with its face to
-the engineer. They're on its front half, whose face is turned a little towards the chair: the **Dynamic Brake** at the top,
-the **Throttle** under it and the **Reverser** at the bottom, each swinging in its own slot. They stand where the controls are set, however they were moved, so the keys move the handles too. Look
+the engineer. They're on its front two thirds, whose face is turned a little towards the chair: the **Dynamic Brake**
+at the top and to the left, the **Throttle** under it to the right and the **Reverser** under the throttle, each
+swinging in its own slot. They stand where the controls are set, however they were moved, so the keys move the handles
+too. Look
 at a handle, from the chair or standing by the stand, and the strip names it, shows its places with the one it's in
 picked out in green, and says how to move it:
 
@@ -213,7 +215,8 @@ the horn from as far off as the locomotive is seen from (160 blocks), fainter wi
 blocks. The horn stops when whoever's sounding it lets go, gets up or leaves; the bell rings on after its driver has
 got out, as the controls stay as they're left, until someone turns it off.
 
-A control stand can have handles for the two as well. Look at the **Horn** and the strip says
+The control stand has handles for the two as well, on the box at its back end, by the engineer: the **Horn**, a lever
+with a bright ball, at the top, and the **Bell**, a brass knob, at the bottom. Look at the Horn and the strip says
 `Hold [Right Click] to Sound`: it sounds while the use key is held. Look at the **Bell** and it says
 `[Right Click] to Ring`, or `to Silence`: each use turns it on or off. Their places are `Off / On`. Like the other
 handles they're worked by anyone in the cab, not only the driver, and move as they're worked, whoever works them and
