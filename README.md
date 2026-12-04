@@ -138,12 +138,12 @@ stairs up from its nose come through the floor between the two; in the SD60M, to
 The MP15DC is driven from the **Engineer Chair** in its cab, on the raised platform along its right side. The cab is a room: open one of its doors
 (see below), walk in, look at the chair and use it to sit down, and sneak to get up again, onto the floor behind the control stand.
 The chair swivels: it turns with you as you look round the cab, and you turn with the locomotive as it goes round a curve. From the seat your movement keys work the locomotive's
-controls, shown above the hotbar with its speed (`Throttle 3 - Forward - Brake 0 - 38 km/h`):
+controls, shown above the hotbar with its speed (`Throttle 3 - Forward - Dynamic Brake 0 - 38 km/h`):
 
 | Key | |
 |---|---|
-| Forward | Lets the brake off, a notch at a time while held, and then opens the throttle, to notch 8 |
-| Back | Closes the throttle, then puts the brake on |
+| Forward | Lets the dynamic brake off, a notch at a time while held, and then opens the throttle, to notch 8 |
+| Back | Closes the throttle, then puts the dynamic brake on |
 | Left, Right | Move the reverser a step towards reverse or towards forward. Only with the throttle closed |
 
 With the reverser in neutral, which is where it starts, the throttle still opens: the engine speeds up, louder and
@@ -155,7 +155,7 @@ middle as you look round, and the **scroll wheel** brings it in and takes it out
 off, and stays where you leave it. The engine is as loud to its driver from out there as from the seat.
 
 The same three controls have handles on the **control stand**, which stands right of the cab's middle with its face to
-the engineer. They're on its front half, whose face is turned a little towards the chair: the **Brake** at the top,
+the engineer. They're on its front half, whose face is turned a little towards the chair: the **Dynamic Brake** at the top,
 the **Throttle** under it and the **Reverser** at the bottom, each swinging in its own slot. They stand where the controls are set, however they were moved, so the keys move the handles too. Look
 at a handle, from the chair or standing by the stand, and the strip names it, shows its places with the one it's in
 picked out in green, and says how to move it:
@@ -286,7 +286,7 @@ car is 87 tonnes heavier than its 29.5 empty, and the train pulls away, climbs a
 
 Run a locomotive into other stock and the two couple where they meet: the couplers' knuckles swing shut, the stock
 rocks on its springs, and it's part of your train. It goes where the locomotive goes, pulled or pushed, either way
-round, and the locomotive's brake works the whole train's. What the locomotive was doing when it met the stock is
+round, and the locomotive's dynamic brake works the whole train's brakes. What the locomotive was doing when it met the stock is
 shared with it: run in fast and the train rolls on.
 
 Coupled stock is held by its couplers, not by a length of track: each coupler swings on its pivot to point at the one
