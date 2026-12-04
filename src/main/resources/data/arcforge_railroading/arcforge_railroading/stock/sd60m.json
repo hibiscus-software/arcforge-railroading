@@ -1,0 +1,121 @@
+{
+  "kind": "locomotive",
+  "model": "arcforge_railroading:models/stock/sd60m.obj",
+  "texture": "arcforge_railroading:textures/entity/stock/sd60m.png",
+  "bounds": {
+    "min": [-38.3, -1, -228.55],
+    "max": [38.3, 98.45, 228.55]
+  },
+  "body_width": 65.2,
+  "wheel_radius": 12,
+  "trucks": {
+    "front": {
+      "group": "truck_front",
+      "pivot": -146,
+      "axles": [
+        {"group": "truck_front.wheelset_front", "z": -189.25},
+        {"group": "truck_front.wheelset_middle", "z": -147},
+        {"group": "truck_front.wheelset_rear", "z": -102.75}
+      ]
+    },
+    "rear": {
+      "group": "truck_rear",
+      "pivot": 146,
+      "axles": [
+        {"group": "truck_rear.wheelset_front", "z": 102.75},
+        {"group": "truck_rear.wheelset_middle", "z": 147},
+        {"group": "truck_rear.wheelset_rear", "z": 189.25}
+      ]
+    }
+  },
+  "couplers": {
+    "front": {
+      "group": "coupler_front",
+      "pivot": [0, 18.3, -213.75],
+      "face": -226.75,
+      "knuckle": {
+        "groups": ["coupler_front.knuckle", "coupler_front.knuckle_nose"],
+        "pin": [2.8, -225.25]
+      }
+    },
+    "rear": {
+      "group": "coupler_rear",
+      "pivot": [0, 18.3, 213.75],
+      "face": 226.75,
+      "knuckle": {
+        "groups": ["coupler_rear.knuckle", "coupler_rear.knuckle_nose"],
+        "pin": [-2.8, 225.25]
+      }
+    }
+  },
+  "mass": 179200,
+  "engine": {
+    "power": 2834000,
+    "tractive_effort": 439000,
+    "max_speed": 31.3,
+    "diesel": {
+      "tank": {
+        "name": "diesel_tank",
+        "box": {
+          "min": [-31.6, 4.2, -60.8],
+          "max": [31.6, 25.7, 73.6]
+        },
+        "capacity": 18927
+      },
+      "fuel": "#arcforge_railroading:locomotive_diesel",
+      "idle": 19,
+      "full": 697,
+      "rpm": [269, 904],
+      "start": 3
+    },
+    "exhausts": [
+      [0, 97.4, -20.9]
+    ]
+  },
+  "cab": {
+    "seat": [20, 62, -159.5],
+    "exit": [9, 48.4, -148],
+    "chair": {
+      "name": "engineer_chair",
+      "group": "chair_engineer",
+      "pivot": [20, -159.5]
+    },
+    "levers": [
+      {
+        "control": "throttle",
+        "name": "throttle",
+        "group": "lever_throttle",
+        "pivot": [6.695, -175.228],
+        "swing": [38, -38]
+      },
+      {
+        "control": "reverser",
+        "name": "reverser",
+        "group": "lever_reverser",
+        "pivot": [6.365, -174.074],
+        "swing": [-30, 30]
+      },
+      {
+        "control": "brake",
+        "name": "brake",
+        "group": "lever_brake",
+        "pivot": [6.036, -172.92],
+        "swing": [-38, 38]
+      }
+    ]
+  },
+  "doors": [
+    {
+      "name": "rear_cab_door",
+      "group": "door_rear",
+      "hinge": [31.6, -122.3],
+      "swing": -90
+    },
+    {
+      "name": "nose_door",
+      "group": "door_nose",
+      "hinge": [-14.0, -203.059],
+      "swing": -108.57
+    }
+  ]
+}
