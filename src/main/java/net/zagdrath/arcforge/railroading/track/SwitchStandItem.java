@@ -105,6 +105,13 @@ public class SwitchStandItem extends BlockItem {
         return placed;
     }
 
+    // Whether a use of this stack at a curve the player aims at is the stand's (CurveTargeting), to select the switch
+    // there, and not left to the block behind the curve: sneaking or not, as on a turnout's track block, but that
+    // sneaking with a switch selected clears the selection.
+    public static boolean usedOnCurve(ItemStack stack, boolean sneaking) {
+        return stack.getItem() instanceof SwitchStandItem && !(sneaking && selection(stack) != null);
+    }
+
     // Used on a curve the player aims at, along blocks from its first node (TrackJoints.useByPlayer): selects the
     // switch of the turnout there (TrackTurnouts.on), as using it on a turnout's track block does. A joint's turnout
     // has no block to click.

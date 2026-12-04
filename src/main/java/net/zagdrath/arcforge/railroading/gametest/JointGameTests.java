@@ -633,6 +633,51 @@ final class JointGameTests {
         helper.succeed();
     }
 
+    // Who takes a click. A turnout's track block takes one from an empty hand (to say where its switch is thrown), and
+    // leaves one from a hand with a switch stand or track in it to the item, sneaking or not. At a curve a switch stand
+    // is used sneaking or not, as on a block, but that sneaking with a switch selected is left to clear the selection;
+    // and track only with no start selected and not sneaking. A stand used on a curve by a sneaking player selects.
+    static void uses(GameTestHelper helper) {
+        floor(helper, 0, 0, 24, 36);
+        for (int z = 0; z <= 30; z++) {
+            block(helper, new BlockPos(2, 2, z), TrackShape.NORTH_SOUTH);
+        }
+        TrackConnection curve = build(helper, node(helper, new BlockPos(2, 2, 14), Dir8.SOUTH), node(helper, new BlockPos(20, 2, 32), Dir8.EAST), CurveFit.Size.WIDE)
+                .connection();
+        ServerLevel level = helper.getLevel();
+        BlockPos pos = helper.absolutePos(new BlockPos(2, 2, 14));
+        helper.assertTrue(TrackTurnouts.at(level, pos, Dir8.SOUTH) != null, Component.literal("a turnout at the line's block"));
+        ServerPlayer player = FakePlayerFactory.getMinecraft(level);
+        player.setGameMode(GameType.SURVIVAL);
+        player.setShiftKeyDown(false);
+        player.getInventory().clearContent();
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
+        BlockState state = level.getBlockState(pos);
+        helper.assertTrue(state.useWithoutItem(level, player, hit).consumesAction(), Component.literal("an empty hand's click is the block's"));
+        ItemStack stand = new ItemStack(ModItems.SWITCH_STAND.get()), track = new ItemStack(ModItems.TRACK.get());
+        player.setItemInHand(InteractionHand.MAIN_HAND, stand);
+        helper.assertFalse(state.useWithoutItem(level, player, hit).consumesAction(), Component.literal("a switch stand's click is left to the stand"));
+        player.setItemInHand(InteractionHand.MAIN_HAND, track);
+        helper.assertFalse(state.useWithoutItem(level, player, hit).consumesAction(), Component.literal("track's click is left to the track"));
+
+        TrackSelection selection = new TrackSelection(pos, Dir8.SOUTH, level.dimension());
+        helper.assertTrue(SwitchStandItem.usedOnCurve(stand, false) && SwitchStandItem.usedOnCurve(stand, true), Component.literal("a stand is used on a curve, sneaking or not"));
+        helper.assertTrue(TrackItem.usedOnCurve(track, false) && !TrackItem.usedOnCurve(track, true), Component.literal("track is, but not sneaking"));
+        helper.assertTrue(!SwitchStandItem.usedOnCurve(track, false) && !TrackItem.usedOnCurve(stand, false) && !TrackItem.usedOnCurve(ItemStack.EMPTY, false)
+                && !SwitchStandItem.usedOnCurve(ItemStack.EMPTY, false), Component.literal("each only its own"));
+
+        player.setItemInHand(InteractionHand.MAIN_HAND, stand);
+        player.setShiftKeyDown(true);
+        helper.assertTrue(SwitchStandItem.selectOnCurve(player, stand, curve, 2) && selection.equals(SwitchStandItem.selection(stand)),
+                Component.literal("a sneaking player's stand selects the switch from its curve, got " + SwitchStandItem.selection(stand)));
+        player.setShiftKeyDown(false);
+        helper.assertTrue(SwitchStandItem.usedOnCurve(stand, false) && !SwitchStandItem.usedOnCurve(stand, true),
+                Component.literal("with a switch selected, a sneaking use is left to clear it"));
+        track.set(ModDataComponents.TRACK_SELECTION.get(), selection);
+        helper.assertFalse(TrackItem.usedOnCurve(track, false), Component.literal("with a start selected, track's use builds"));
+        helper.succeed();
+    }
+
     // A second track from the same joint: aimed at the joint, the track starts from it, cutting nothing, and its
     // turnout has three routes, the curve still the one the others leave. Its switch goes round all three, and track is
     // followed to the end of each.

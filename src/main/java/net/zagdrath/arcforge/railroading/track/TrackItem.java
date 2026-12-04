@@ -91,6 +91,13 @@ public class TrackItem extends BlockItem {
         return player.isSecondaryUseActive() ? clear(level, player, stack) : confirm(level);
     }
 
+    // Whether a use of this stack at a curve the player aims at is the track's (CurveTargeting), to select a start on
+    // the curve: with no start selected yet (with one, using it builds what the ghost shows), and not sneaking, which
+    // lays a block of track.
+    public static boolean usedOnCurve(ItemStack stack, boolean sneaking) {
+        return stack.getItem() instanceof TrackItem && selection(stack) == null && !sneaking;
+    }
+
     // Used on a curve the player aims at, along blocks from its first node (TrackJoints.useByPlayer): selects a start
     // on the curve, taken to somewhere tidy along it (TrackJoints.snap) and leaving the way the player looks, where a
     // joint will be made; or, aimed near a joint at the curve's end, that joint. Where no joint can be made, says why.

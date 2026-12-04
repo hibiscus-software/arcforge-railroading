@@ -130,6 +130,7 @@ public final class RailroadingGameTests {
         TESTS.put("joint_snap", JointGameTests::snap);
         TESTS.put("joint_select", JointGameTests::select);
         TESTS.put("joint_stand", JointGameTests::stand);
+        TESTS.put("joint_uses", JointGameTests::uses);
         TESTS.put("joint_refusals", JointGameTests::refusals);
         TESTS.put("joint_saves", JointGameTests::saves);
         TESTS.put("joint_structure_copy", JointGameTests::structureCopy);

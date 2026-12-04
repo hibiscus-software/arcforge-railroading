@@ -258,16 +258,17 @@ public final class CurveTargeting {
         }
     }
 
-    // Uses what's in a hand on the aimed curve (UseCurvePayload), when that's track with no start selected yet (with
-    // one, using it builds what the ghost shows) or a switch stand; the server selects the start, or the switch. Not
-    // while sneaking, which clears a selection. Says whether it did.
+    // Uses what's in a hand on the aimed curve (UseCurvePayload), when that's track with no start selected yet or a
+    // switch stand (TrackItem.usedOnCurve, SwitchStandItem.usedOnCurve); the server selects the start, or the switch.
+    // Says whether it did.
     private static boolean use(Target target, InteractionHand hand) {
         LocalPlayer player = Minecraft.getInstance().player;
-        if (player == null || player.isSecondaryUseActive()) {
+        if (player == null) {
             return false;
         }
         ItemStack stack = player.getItemInHand(hand);
-        if (!(stack.is(ModItems.TRACK.get()) && TrackItem.selection(stack) == null) && !(stack.getItem() instanceof SwitchStandItem)) {
+        boolean sneaking = player.isSecondaryUseActive();
+        if (!TrackItem.usedOnCurve(stack, sneaking) && !SwitchStandItem.usedOnCurve(stack, sneaking)) {
             return false;
         }
         TrackConnection connection = target.connection();

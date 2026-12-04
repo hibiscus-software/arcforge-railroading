@@ -146,9 +146,14 @@ public class TrackBlock extends BaseEntityBlock implements SimpleWaterloggedBloc
         }
     }
 
-    // Using a turnout with an empty hand flips its switch.
+    // Using a turnout says where its switch is thrown. Not with track or a switch stand in the hand, which are used on
+    // the track themselves (TrackItem, SwitchStandItem): the game asks the block first, and a block that took the click
+    // would leave them only a sneaking one.
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+        if (player.getMainHandItem().getItem() instanceof TrackItem || player.getMainHandItem().getItem() instanceof SwitchStandItem) {
+            return InteractionResult.PASS;
+        }
         if (!(level instanceof ServerLevel serverLevel)) {
             return state.getValue(TURNOUT) || TrackNodes.nodeAt(level, pos) instanceof TrackBlockEntity node && node.hasConnections()
                     ? InteractionResult.SUCCESS : InteractionResult.PASS;
