@@ -65,10 +65,62 @@ final class CurveFitGameTests {
         helper.succeed();
     }
 
-    // An S-bend 6 across over 24 along is two arcs of radius (24^2 + 6^2) / 24 = 25.5.
+    // An S-bend 6 across over 24 along is drawn from two arcs of radius (24^2 + 6^2) / 24 = 25.5, but part way round
+    // each it's tighter than they are: its radius is the tightest it really gets, just under 20.
     static void sBend(GameTestHelper helper) {
         Curve curve = curve(helper, CurveFit.fit(ORIGIN, SOUTH, new Vec3d(6, 0, 24), SOUTH, CurveFit.Limits.DEFAULT));
-        near(helper, curve.radius(), 25.5, 1e-9, "radius");
+        near(helper, curve.radius(), 19.983, 1e-3, "radius");
+        near(helper, curve.radius(), CurveFit.tightest(curve.bezier()), 1e-9, "radius measured on the curve");
+        helper.succeed();
+    }
+
+    // Two parallel tracks far apart sideways and hardly any way along: the arcs' radius would pass (27 across is two
+    // arcs of radius 6.75 or more whatever the run), but the curve would leave its end, turn square across and turn
+    // square again. It needs the run to make those turns at the minimum radius.
+    static void sBendNoKink(GameTestHelper helper) {
+        for (CurveFit.Size size : CurveFit.Size.values()) {
+            for (int along = 1; along <= 20; along++) {
+                Result result = CurveFit.fit(ORIGIN, SOUTH, new Vec3d(27, 0, along), SOUTH, CurveFit.Limits.DEFAULT, size);
+                invalid(helper, result, Reason.TOO_SHARP);
+                helper.assertTrue(((Invalid) result).value() < 6, Component.literal("the radius it reports is the curve's, got " + result));
+            }
+            Curve curve = curve(helper, CurveFit.fit(ORIGIN, SOUTH, new Vec3d(27, 0, 22), SOUTH, CurveFit.Limits.DEFAULT, size));
+            helper.assertTrue(CurveFit.tightest(curve.bezier()) >= 6, Component.literal("22 along is enough, got " + curve.radius()));
+        }
+        helper.succeed();
+    }
+
+    // Whatever the two ends, either size: nothing the fit allows turns tighter than the minimum radius anywhere along
+    // its centre line (measured finer than the fit itself measures).
+    static void neverUnderMinimum(GameTestHelper helper) {
+        double limit = CurveFit.Limits.DEFAULT.minRadius();
+        int curves = 0;
+        for (Dir8 from : Dir8.values()) {
+            for (Dir8 to : Dir8.values()) {
+                for (CurveFit.Size size : CurveFit.Size.values()) {
+                    for (int x = -20; x <= 20; x++) {
+                        for (int z = -20; z <= 20; z++) {
+                            Result result = CurveFit.fit(new Vec3d(0.5, 0, 0.5), from.unit(), from.stepLength() / 2, new Vec3d(x + 0.5, 0, z + 0.5),
+                                    to.unit(), to.stepLength() / 2, CurveFit.Limits.DEFAULT, size);
+                            if (!(result instanceof Curve curve)) {
+                                continue;
+                            }
+                            curves++;
+                            double tightest = Double.POSITIVE_INFINITY;
+                            for (int i = 0; i <= 400; i++) {
+                                tightest = Math.min(tightest, curve.bezier().radiusAt(i / 400.0));
+                            }
+                            helper.assertTrue(tightest >= limit * 0.999, Component.literal(from + " to " + to + " at " + x + ", " + z + " " + size
+                                    + " turns at radius " + tightest));
+                            helper.assertTrue(curve.radius() >= limit - 1e-6 && tightest >= curve.radius() * 0.99,
+                                    Component.literal(from + " to " + to + " at " + x + ", " + z + " " + size + " says radius " + curve.radius()
+                                            + " and turns at " + tightest));
+                        }
+                    }
+                }
+            }
+        }
+        helper.assertTrue(curves > 10000, Component.literal("expected thousands of curves, got " + curves));
         helper.succeed();
     }
 
@@ -140,12 +192,13 @@ final class CurveFitGameTests {
         helper.succeed();
     }
 
-    // Tight, an S-bend 6 across needs a run of at least 10.4 for radius 6, so 13 of its 24 blocks are straight: 7 before
-    // (the odd one) and 6 after, leaving a run of 11.
+    // Tight, an S-bend 6 across needs a run of 11.7 to turn no tighter than radius 6 anywhere (a run of 11 gets down to
+    // 5.4, though the arcs it's drawn from are radius 6.5), so 12 of its 24 blocks are straight, 6 before and 6 after,
+    // leaving a run of 12.
     static void tightSBend(GameTestHelper helper) {
         Curve curve = curve(helper, CurveFit.fit(ORIGIN, SOUTH, new Vec3d(6, 0, 24), SOUTH, CurveFit.Limits.DEFAULT, CurveFit.Size.TIGHT));
-        helper.assertValueEqual(curve.extension(), new CurveFit.Extension(7, 6), Component.literal("extension"));
-        near(helper, curve.radius(), (11 * 11 + 6 * 6) / 24.0, 1e-9, "radius");
+        helper.assertValueEqual(curve.extension(), new CurveFit.Extension(6, 6), Component.literal("extension"));
+        near(helper, curve.radius(), 6.2549, 1e-3, "radius");
         helper.succeed();
     }
 

@@ -19,10 +19,17 @@ import org.jspecify.annotations.Nullable;
 //   steepest grade), with the rest of both legs laid as extension. Like Create's standard curve sizes, it makes curves
 //   of the same turn look alike.
 // Whole blocks only: on a diagonal the excess isn't always a whole number of block steps, so the leftover goes to that
-// end's handle, which keeps the curve smooth and tangent at both ends, and only slightly off a true arc. A level S-bend
-// or straight climb works the same way, its run along the track standing in for the legs.
+// end's handle, which keeps the curve smooth and tangent at both ends. A level S-bend or straight climb works the same
+// way, its run along the track standing in for the legs.
+//
+// The minimum radius is held on the curve itself, not on the arcs it's drawn from (see radius): no fit, of either size,
+// between any two ends, turns tighter than the limit anywhere along its centre line.
 public final class CurveFit {
     private static final double EPSILON = 1e-6;
+    // How far below its arc's radius a Bezier fitted to a circular arc gets: a 90 degree turn dips 0.8% under.
+    private static final double ARC_TOLERANCE = 0.01;
+    // How finely a curve's radius is measured along it.
+    private static final int RADIUS_SAMPLES = 96;
 
     private CurveFit() {}
 
@@ -41,8 +48,9 @@ public final class CurveFit {
     // it's laid as track blocks.
     public record Straight(double length) implements Result {}
 
-    // A curve, measured by arc length, with an optional straight run before or after it. radius is the arc's (the
-    // tighter end's when the handles differ), infinite for a curve that only climbs; angle is the turn in degrees.
+    // A curve, measured by arc length, with an optional straight run before or after it. radius is the tightest its
+    // centre line turns anywhere along it (see CurveFit.radius), infinite for a curve that only climbs; angle is the
+    // turn in degrees.
     public record Curve(BezierPath path, double radius, double angle, @Nullable Extension extension) implements Result {
         public Bezier bezier() {
             return path.bezier();
@@ -150,8 +158,7 @@ public final class CurveFit {
             }
             // The shortest run that keeps to the minimum radius and the steepest grade; the rest is split between the
             // ends, the start taking the odd block.
-            double radiusRun = Math.abs(side) < EPSILON ? 0 : Math.sqrt(Math.max(0, 4 * limits.minRadius() * Math.abs(side) - side * side));
-            double run = Math.max(radiusRun, gradeRun(rise, limits));
+            double run = Math.max(bendRun(Math.abs(side), along, limits.minRadius()), gradeRun(rise, limits));
             int excess = Math.max(0, (int) Math.floor((along - run) / stepLength(d0) + EPSILON));
             for (int e = excess; e > 0; e--) {
                 Result tight = parallel(p0, d0, p3, along, side, (e + 1) / 2, e / 2, limits);
@@ -213,11 +220,11 @@ public final class CurveFit {
         double startRadius = (t - startLength) / halfTan, endRadius = (s - endLength) / halfTan;
         double handle = 4.0 / 3.0 * Math.tan(theta / 4);
         Bezier bezier = new Bezier(a, a.offsetXZ(d0, handle * startRadius), b.offsetXZ(d3, -handle * endRadius), b);
-        return check(new Curve(new BezierPath(bezier), Math.min(startRadius, endRadius), Math.toDegrees(theta), extension(start, end)),
-                startLength + endLength, limits);
+        return check(new Curve(new BezierPath(bezier), radius(bezier, Math.min(startRadius, endRadius)), Math.toDegrees(theta),
+                extension(start, end)), startLength + endLength, limits);
     }
 
-    // An S-bend (two equal and opposite arcs, each handle half the run) or, with no sideways offset, a straight climb
+    // An S-bend (drawn from two equal and opposite arcs, each handle half the run) or, with no sideways offset, a straight climb
     // (track blocks can't climb, so a straight that changes height is a curve), after start blocks of extension out of
     // p0 and end blocks into p3.
     private static Result parallel(Vec3d p0, Vec3d d, Vec3d p3, double along, double side, int start, int end, Limits limits) {
@@ -229,9 +236,59 @@ public final class CurveFit {
         }
         double run = along - (start + end) * step;
         double h = run / 2;
-        double radius = (run * run + side * side) / (4 * Math.abs(side));
         Bezier bezier = new Bezier(a, a.offsetXZ(d, h), b.offsetXZ(d, -h), b);
-        return check(new Curve(new BezierPath(bezier), radius, 0, extension), (start + end) * step, limits);
+        return check(new Curve(new BezierPath(bezier), radius(bezier, arcsRadius(run, side)), 0, extension), (start + end) * step, limits);
+    }
+
+    // The radius of the two equal and opposite arcs that make an S-bend of this run and sideways shift.
+    private static double arcsRadius(double run, double side) {
+        return (run * run + side * side) / (4 * Math.abs(side));
+    }
+
+    // The radius of an S-bend of this run and shift as the fit shapes it (see radius).
+    private static double bendRadius(double run, double side) {
+        double h = run / 2;
+        Bezier bezier = new Bezier(new Vec3d(0, 0, 0), new Vec3d(h, 0, 0), new Vec3d(run - h, 0, side), new Vec3d(run, 0, side));
+        return radius(bezier, arcsRadius(run, side));
+    }
+
+    // The shortest run, up to along, over which an S-bend shifting side keeps to the minimum radius: the longer the run
+    // the wider the bend, so it's found by halving. along itself when no run that short does.
+    private static double bendRun(double side, double along, double minRadius) {
+        if (side < EPSILON) {
+            return 0;
+        }
+        if (bendRadius(along, side) < minRadius) {
+            return along;
+        }
+        double low = 0, high = along;
+        for (int i = 0; i < 40; i++) {
+            double mid = (low + high) / 2;
+            if (bendRadius(mid, side) < minRadius) {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        return high;
+    }
+
+    // The tightest a curve's centre line turns, in plan: its radius of curvature measured all along it.
+    public static double tightest(Bezier bezier) {
+        double tightest = Double.POSITIVE_INFINITY;
+        for (int i = 0; i <= RADIUS_SAMPLES; i++) {
+            tightest = Math.min(tightest, bezier.radiusAt((double) i / RADIUS_SAMPLES));
+        }
+        return tightest;
+    }
+
+    // A fitted curve's radius: the tightest it turns. A turn with equal legs is a circular arc to within ARC_TOLERANCE,
+    // and is given that arc's radius. A turn whose handles differ, or an S-bend, isn't the arcs it was drawn from: its
+    // ends are gentler and somewhere between them it's tighter (an S-bend that shifts sideways much further than it
+    // runs all but kinks at each end), so its radius is what the curve itself measures.
+    private static double radius(Bezier bezier, double arcs) {
+        double tightest = tightest(bezier);
+        return tightest < arcs * (1 - ARC_TOLERANCE) ? tightest : arcs;
     }
 
     // The curve from p0 leaving along d0 to p3 arriving along d3 as the fit would shape it, with no extension and no

@@ -18,8 +18,10 @@ public final class RailroadingConfig {
     }
 
     public static final ModConfigSpec.DoubleValue MIN_RADIUS = BUILDER
-            .comment("The tightest curve allowed: its radius in blocks, to the track's centre line.")
-            .defineInRange("minRadius", 6.0, 1.0, 256.0);
+            .comment("The tightest curve allowed: its radius in blocks, to the track's centre line, measured where the curve",
+                    "turns tightest. No less than 2: the track is three blocks wide, and its ties and inner rail fold over",
+                    "themselves on a curve much tighter.")
+            .defineInRange("minRadius", 6.0, 2.0, 256.0);
 
     public static final ModConfigSpec.IntValue MAX_LENGTH = BUILDER
             .comment("The longest piece of track one placement builds, in blocks (a curve with its straight run, or a straight",

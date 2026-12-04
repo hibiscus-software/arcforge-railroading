@@ -66,7 +66,7 @@ A curve can't be built when:
 
 | Reason | Limit (default) |
 |---|---|
-| It's sharper than the minimum radius | radius 6 blocks |
+| It's sharper than the minimum radius anywhere along it | radius 6 blocks |
 | It's too long | 64 blocks, straight runs included |
 | It's too steep at its steepest point | 1 in 4 |
 | It climbs or falls too far | 8 blocks |
@@ -484,7 +484,7 @@ hand, and the generator lays them on again from `tools/gp38-2_lettering.png`. Th
 
 | Key | Default | What it does |
 |---|---|---|
-| `minRadius` | 6.0 | The tightest curve allowed: its radius in blocks, to the track's centre line |
+| `minRadius` | 6.0 | The tightest curve allowed: its radius in blocks, to the track's centre line, where the curve turns tightest. At least 2 |
 | `maxLength` | 64 | The longest piece one placement builds, and how far from the start you can aim |
 | `maxGrade` | 0.25 | The steepest climb allowed, rise over run (0.25 is 1 in 4) |
 | `maxRise` | 8 | The most one curve may climb or fall, in blocks |

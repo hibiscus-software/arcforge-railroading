@@ -46,6 +46,8 @@ public final class RailroadingGameTests {
         TESTS.put("fit_unequal_legs", CurveFitGameTests::unequalLegs);
         TESTS.put("fit_diagonal_extension", CurveFitGameTests::diagonalExtension);
         TESTS.put("fit_s_bend", CurveFitGameTests::sBend);
+        TESTS.put("fit_s_bend_no_kink", CurveFitGameTests::sBendNoKink);
+        TESTS.put("fit_never_under_minimum", CurveFitGameTests::neverUnderMinimum);
         TESTS.put("fit_too_sharp", CurveFitGameTests::tooSharp);
         TESTS.put("fit_behind", CurveFitGameTests::behind);
         TESTS.put("fit_over_90", CurveFitGameTests::over90);

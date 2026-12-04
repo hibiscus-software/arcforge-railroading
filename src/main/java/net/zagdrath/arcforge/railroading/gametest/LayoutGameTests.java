@@ -147,17 +147,18 @@ final class LayoutGameTests {
         check(helper, "lay_cross_join");
     }
 
-    // A wye between two lines: a middle line from the south splits two ways, each leg joining a line either side.
+    // A wye between two lines: a middle line from the south splits two ways, each leg joining a line either side. (Each
+    // leg shifts 7 across over 15 along; over 13 it would turn tighter than radius 6 part way round.)
     static void wyeJoin(GameTestHelper helper) {
         ground(helper, 18, 26);
         for (int x : new int[] {2, 16}) {
             node(helper, x, 0, TrackShape.NORTH_SOUTH);
             build(helper, x, 0, Dir8.SOUTH, x, 26, Dir8.SOUTH);
         }
-        node(helper, 9, 14, TrackShape.NORTH_SOUTH);
-        build(helper, 9, 14, Dir8.SOUTH, 9, 26, Dir8.SOUTH);
-        build(helper, 9, 14, Dir8.NORTH, 2, 1, Dir8.NORTH);
-        build(helper, 9, 14, Dir8.NORTH, 16, 1, Dir8.NORTH);
+        node(helper, 9, 16, TrackShape.NORTH_SOUTH);
+        build(helper, 9, 16, Dir8.SOUTH, 9, 26, Dir8.SOUTH);
+        build(helper, 9, 16, Dir8.NORTH, 2, 1, Dir8.NORTH);
+        build(helper, 9, 16, Dir8.NORTH, 16, 1, Dir8.NORTH);
         check(helper, "lay_wye");
     }
 
