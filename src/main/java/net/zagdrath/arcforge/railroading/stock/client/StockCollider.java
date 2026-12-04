@@ -78,6 +78,10 @@ public final class StockCollider {
     private static int seated = -1;
     // How far above where they're found a player just up from a seat is taken to have been, in blocks.
     private static final double STOOD_UP = 0.25;
+    // Stood where the cab says: how far under it they're put, to come down onto its floor from above as any other
+    // would; and how far from it the server may have put them and still have meant it (a stock at its fastest is drawn
+    // some blocks behind the server's), in blocks.
+    private static final double STOOD_DROP = 0.05, STOOD_NEAR = 8;
 
     private StockCollider() {}
 
@@ -97,6 +101,18 @@ public final class StockCollider {
         Vec3d at = TrackNodes.toVec3d(player.position());
         List<Space> spaces = spaces(level, at);
         boolean moved = false;
+        // Just up from a seat in a stock whose cab says where they stand, they're stood there in the cab as it's drawn
+        // here. The server has stood them where its own stock's cab is, and a moving stock is drawn a little behind
+        // that: left where the server put them they'd be ahead of the cab, down in the nose, or behind it in the hood.
+        Space cab = seated < 0 ? null : find(spaces, new Key(seated, 0));
+        if (cab != null && level.getEntity(seated) instanceof StockEntity stock && stock.definition() != null
+                && stock.definition().cab().isPresent() && stock.definition().cab().get().exit().isPresent()) {
+            Vec3d exit = cab.world(stock.definition().cab().get().exit().get().scale(StockDefinition.PX));
+            if (at.distanceTo(exit) <= STOOD_NEAR) {
+                at = exit.subtract(new Vec3d(0, STOOD_DROP, 0));
+                moved = true;
+            }
+        }
         // Just up from a seat in a stock, they were stood on its floor and have had a tick to fall into it, with nothing
         // known of where they were before: they're taken to have come down onto it from a little above.
         for (Space space : spaces) {
