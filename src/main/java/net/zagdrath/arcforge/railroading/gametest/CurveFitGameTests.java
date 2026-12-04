@@ -5,8 +5,12 @@
 
 package net.zagdrath.arcforge.railroading.gametest;
 
+import java.util.Objects;
+
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
+import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.TrackSettings;
 import net.zagdrath.arcforge.railroading.track.geom.Bezier;
 import net.zagdrath.arcforge.railroading.track.geom.BezierPath;
@@ -220,6 +224,85 @@ final class CurveFitGameTests {
         Curve tight = curve(helper, CurveFit.fit(ORIGIN, SOUTH, p3, EAST, CurveFit.Limits.DEFAULT, CurveFit.Size.TIGHT));
         Curve wide = curve(helper, CurveFit.fit(ORIGIN, SOUTH, p3, EAST, CurveFit.Limits.DEFAULT, CurveFit.Size.WIDE));
         helper.assertValueEqual(tight.bezier(), wide.bezier(), Component.literal("same curve"));
+        helper.succeed();
+    }
+
+    // A fit from or to a point on a curve, heading any way: over many headings, turns and offsets, in both sizes, every
+    // curve it gives starts and ends where it should, tangent to both ends, and never turns tighter than the limit. The
+    // tight one lays straight blocks at its block end and is no gentler than the widest. Between two blocks' ends it's
+    // the fit it always was.
+    static void fromPoint(GameTestHelper helper) {
+        CurveFit.Limits limits = CurveFit.Limits.DEFAULT;
+        Vec3d origin = new Vec3d(100.3, 64.125, -40.7);
+        int curves = 0, tighter = 0;
+        for (int heading = 0; heading < 360; heading += 20) {
+            Vec3d d0 = new Vec3d(Math.cos(Math.toRadians(heading)), 0, Math.sin(Math.toRadians(heading)));
+            Vec3d side = new Vec3d(-d0.z(), 0, d0.x());
+            for (Dir8 arrive : Dir8.values()) {
+                for (double[] offset : new double[][] {{14, 0}, {18, 5}, {18, -5}, {26, 12}, {26, -12}, {40, 3}, {9, 2}}) {
+                    Vec3d far = origin.add(d0.scale(offset[0])).add(side.scale(offset[1]));
+                    for (int kind = 0; kind < 3; kind++) {
+                        // A point to a block's end, a block's end to a point (the same two ends the other way round), and
+                        // a point to a point.
+                        boolean on0 = kind != 1, on3 = kind != 0;
+                        Vec3d p0 = kind == 1 ? far : origin, p3 = kind == 1 ? origin : far;
+                        Vec3d h0 = kind == 1 ? arrive.unit().scale(-1) : d0, h3 = kind == 1 ? d0.scale(-1) : arrive.unit();
+                        double half = TrackNodes.halfStep(arrive);
+                        CurveFit.Result wide = CurveFit.fit(p0, h0, half, on0, p3, h3, half, on3, limits, CurveFit.Size.WIDE);
+                        CurveFit.Result tight = CurveFit.fit(p0, h0, half, on0, p3, h3, half, on3, limits, CurveFit.Size.TIGHT);
+                        for (CurveFit.Result result : new CurveFit.Result[] {wide, tight}) {
+                            if (!(result instanceof CurveFit.Curve curve)) {
+                                helper.assertTrue(result instanceof CurveFit.Invalid, Component.literal("a curve or a reason, got " + result));
+                                continue;
+                            }
+                            curves++;
+                            String what = " (heading " + heading + ", arriving " + arrive + ", offset " + offset[0] + " " + offset[1] + ", kind " + kind + ")";
+                            Bezier bezier = curve.bezier();
+                            int start = curve.extension() == null ? 0 : curve.extension().start(), end = curve.extension() == null ? 0 : curve.extension().end();
+                            helper.assertTrue((!on0 || start == 0) && (!on3 || end == 0), Component.literal("no straight blocks at a point" + what));
+                            Vec3d from = on0 ? p0 : p0.offsetXZ(h0, half + start * arrive.stepLength());
+                            Vec3d to = on3 ? p3 : p3.offsetXZ(h3, -half - end * arrive.stepLength());
+                            helper.assertTrue(bezier.p0().distanceTo(from) < 1e-9 && bezier.p3().distanceTo(to) < 1e-9, Component.literal("its ends" + what));
+                            Vec3d out = bezier.p1().subtract(bezier.p0()).normalize(), in = bezier.p3().subtract(bezier.p2()).normalize();
+                            helper.assertTrue(out.distanceTo(h0) < 1e-9 && in.distanceTo(h3) < 1e-9, Component.literal("tangent at both ends" + what));
+                            double tightest = Double.MAX_VALUE;
+                            for (int i = 0; i <= 1000; i++) {
+                                tightest = Math.min(tightest, bezier.radiusAt(i / 1000.0));
+                            }
+                            helper.assertTrue(tightest >= limits.minRadius() * 0.99, Component.literal("radius " + tightest + what));
+                            helper.assertTrue(Math.abs(curve.radius() - tightest) <= 0.02 * tightest || curve.radius() > 1e6 && tightest > 1e6,
+                                    Component.literal("says its radius, " + curve.radius() + " for " + tightest + what));
+                            helper.assertTrue(curve.path().length() <= limits.maxLength() + 1e-6, Component.literal("its length" + what));
+                        }
+                        if (wide instanceof CurveFit.Curve widest && tight instanceof CurveFit.Curve tightest && tightest.extension() != null) {
+                            tighter++;
+                            helper.assertTrue(tightest.path().length() < widest.path().length(), Component.literal("the tight curve is the shorter"));
+                        }
+                        helper.assertTrue(wide.isValid() || !tight.isValid(), Component.literal("where the widest can't be built, nor can a tighter"));
+                    }
+                }
+            }
+        }
+        helper.assertTrue(curves > 400 && tighter > 50, Component.literal("enough of them fit to tell, got " + curves + " and " + tighter + " tighter"));
+
+        // Between blocks' ends nothing has changed.
+        for (Dir8 leave : Dir8.values()) {
+            for (Dir8 arrive : Dir8.values()) {
+                for (CurveFit.Size size : CurveFit.Size.values()) {
+                    Vec3d p0 = TrackNodes.anchor(new BlockPos(3, 70, 5)), p3 = TrackNodes.anchor(new BlockPos(3 + 14 * leave.stepX() + 9 * arrive.stepX(), 70,
+                            5 + 14 * leave.stepZ() + 9 * arrive.stepZ()));
+                    CurveFit.Result before = CurveFit.fit(p0, leave.unit(), TrackNodes.halfStep(leave), p3, arrive.unit(), TrackNodes.halfStep(arrive), limits, size);
+                    CurveFit.Result now = CurveFit.fit(p0, leave.unit(), TrackNodes.halfStep(leave), false, p3, arrive.unit(), TrackNodes.halfStep(arrive), false,
+                            limits, size);
+                    boolean same = switch (before) {
+                        case CurveFit.Curve a -> now instanceof CurveFit.Curve b && a.bezier().equals(b.bezier()) && Objects.equals(a.extension(), b.extension());
+                        case CurveFit.Invalid a -> now instanceof CurveFit.Invalid b && a.reason() == b.reason();
+                        case CurveFit.Straight a -> a.equals(now);
+                    };
+                    helper.assertTrue(same, Component.literal("block to block from " + leave + " to " + arrive + ", " + size));
+                }
+            }
+        }
         helper.succeed();
     }
 

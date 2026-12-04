@@ -31,6 +31,30 @@ public final class CurveHit {
         return best;
     }
 
+    // How far along a path (blocks from its start) the point of it nearest to point is: looked for every quarter block,
+    // then between the two either side of the nearest.
+    public static double nearest(TrackPath path, Vec3d point) {
+        double length = path.length(), best = 0, distance = Double.MAX_VALUE;
+        int steps = Math.max(1, (int) Math.ceil(length * 4));
+        for (int i = 0; i <= steps; i++) {
+            double d = path.positionAt(length * i / steps).distanceTo(point);
+            if (d < distance) {
+                distance = d;
+                best = length * i / steps;
+            }
+        }
+        double low = Math.max(0, best - length / steps), high = Math.min(length, best + length / steps);
+        for (int i = 0; i < 24; i++) {
+            double a = low + (high - low) / 3, b = high - (high - low) / 3;
+            if (path.positionAt(a).distanceTo(point) < path.positionAt(b).distanceTo(point)) {
+                high = b;
+            } else {
+                low = a;
+            }
+        }
+        return (low + high) / 2;
+    }
+
     // The ray against one capsule: the closest points of the ray (as a segment) and the capsule's axis; a hit when
     // they're within radius, entering about where the ray gets that close.
     static double capsule(Vec3d origin, Vec3d dir, double maxDistance, Vec3d a, Vec3d b, double radius) {

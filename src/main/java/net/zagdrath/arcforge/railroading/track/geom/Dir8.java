@@ -60,4 +60,9 @@ public enum Dir8 {
     public static Dir8 fromYaw(double yaw) {
         return VALUES[Math.floorMod((int) Math.round(yaw / 45.0), 8)];
     }
+
+    // The nearest of the 8 directions to a way in XZ.
+    public static Dir8 nearest(Vec3d way) {
+        return fromYaw(Math.toDegrees(Math.atan2(-way.x(), way.z())));
+    }
 }

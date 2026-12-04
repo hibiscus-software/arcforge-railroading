@@ -24,6 +24,12 @@ import org.jspecify.annotations.Nullable;
 //
 // The minimum radius is held on the curve itself, not on the arcs it's drawn from (see radius): no fit, of either size,
 // between any two ends, turns tighter than the limit anywhere along its centre line.
+//
+// An end can also be a point on a curve (a joint): it heads whichever way that curve runs there, not one of the eight
+// directions, and no straight blocks can be laid at it. Such a fit is the gentlest curve between the two (gentlest: its
+// handles are found by search, as there are no arcs to draw it from), a turn where their lines meet ahead of both and
+// an S-bend where they don't. WIDE lays no straight blocks; TIGHT as many, at an end that is a block's, as the limits
+// allow.
 public final class CurveFit {
     private static final double EPSILON = 1e-6;
     // How far below its arc's radius a Bezier fitted to a circular arc gets: a 90 degree turn dips 0.8% under.
@@ -209,6 +215,154 @@ public final class CurveFit {
         return wide;
     }
 
+    // The same fit where either end may be a point on a curve instead of a block's end (onCurve0, onCurve3): that end is
+    // p0 or p3 itself (its h is ignored), heading d0 or d3 whichever way that is. Between two blocks' ends it's the fit
+    // above.
+    public static Result fit(Vec3d p0, Vec3d d0, double h0, boolean onCurve0, Vec3d p3, Vec3d d3, double h3, boolean onCurve3, Limits limits,
+            Size size) {
+        return fit(p0, d0, h0, onCurve0, p3, d3, h3, onCurve3, limits, size, Integer.MAX_VALUE);
+    }
+
+    // The same again, a TIGHT fit from or to a point on a curve laying no more than most straight blocks.
+    public static Result fit(Vec3d p0, Vec3d d0, double h0, boolean onCurve0, Vec3d p3, Vec3d d3, double h3, boolean onCurve3, Limits limits,
+            Size size, int most) {
+        if (!onCurve0 && !onCurve3) {
+            return fit(p0, d0, h0, p3, d3, h3, limits, size);
+        }
+        double cross = d0.x() * d3.z() - d0.z() * d3.x();
+        double dot = d0.x() * d3.x() + d0.z() * d3.z();
+        if (Math.abs(cross) < EPSILON && dot < 0) {
+            return new Invalid(Reason.WRONG_WAY);
+        }
+        double theta = Math.acos(Math.clamp(dot, -1, 1));
+        if (theta > Math.PI / 2 + EPSILON) {
+            return new Invalid(Reason.OVER_90);
+        }
+        p0 = onCurve0 ? p0 : p0.offsetXZ(d0, h0);
+        p3 = onCurve3 ? p3 : p3.offsetXZ(d3, -h3);
+        Result wide = gentle(p0, d0, p3, d3, 0, 0, theta, limits);
+        if (size == Size.WIDE || !wide.isValid() || onCurve0 && onCurve3) {
+            return wide;
+        }
+        // The most straight blocks at the block's end that leave a curve within the limits: the more blocks the
+        // shorter and tighter the curve, so it's found by halving.
+        boolean atStart = !onCurve0;
+        Vec3d d = atStart ? d0 : d3;
+        double room = (p3.x() - p0.x()) * d.x() + (p3.z() - p0.z()) * d.z();
+        int fits = 0, tooMany = Math.min(most, Math.max(0, (int) Math.floor(room / stepLength(d))));
+        if (tooMany <= 0) {
+            return wide;
+        }
+        Result tight = gentle(p0, d0, p3, d3, atStart ? tooMany : 0, atStart ? 0 : tooMany, theta, limits);
+        if (tight.isValid()) {
+            return tight;
+        }
+        tight = wide;
+        while (tooMany - fits > 1) {
+            int blocks = (fits + tooMany) >>> 1;
+            Result result = gentle(p0, d0, p3, d3, atStart ? blocks : 0, atStart ? 0 : blocks, theta, limits);
+            if (result.isValid()) {
+                fits = blocks;
+                tight = result;
+            } else {
+                tooMany = blocks;
+            }
+        }
+        return tight;
+    }
+
+    // The gentlest curve after start blocks of extension out of p0 and end blocks into p3, checked against the limits.
+    // Each end has to be ahead of the other, and the curve mustn't run back on either's heading.
+    private static Result gentle(Vec3d p0, Vec3d d0, Vec3d p3, Vec3d d3, int start, int end, double theta, Limits limits) {
+        double startLength = start * stepLength(d0), endLength = end * stepLength(d3);
+        Vec3d a = p0.offsetXZ(d0, startLength), b = p3.offsetXZ(d3, -endLength);
+        double dx = b.x() - a.x(), dz = b.z() - a.z();
+        if (dx * d0.x() + dz * d0.z() <= EPSILON) {
+            return new Invalid(Reason.BEHIND);
+        }
+        if (dx * d3.x() + dz * d3.z() <= EPSILON) {
+            return new Invalid(Reason.MISS);
+        }
+        Bezier bezier = gentlest(a, d0, b, d3, limits.minRadius());
+        Curve curve = new Curve(new BezierPath(bezier), tightest(bezier), Math.toDegrees(theta), extension(start, end));
+        for (int i = 0; i <= RADIUS_SAMPLES; i++) {
+            Vec3d along = bezier.derivative((double) i / RADIUS_SAMPLES);
+            if (along.x() * d0.x() + along.z() * d0.z() < -EPSILON || along.x() * d3.x() + along.z() * d3.z() < -EPSILON) {
+                return new Invalid(Reason.OVER_90, 0, 0, curve);
+            }
+        }
+        return check(curve, startLength + endLength, limits);
+    }
+
+    // How many handle lengths each way the search for the gentlest curve tries first, how finely it measures those, and
+    // how many times it then halves its step.
+    private static final int SEARCH_GRID = 12, SEARCH_SAMPLES = 32, SEARCH_ROUNDS = 7;
+
+    // The curve from a leaving along d0 to b arriving along d3 that turns least sharply where it turns sharpest: the
+    // lengths of its two handles are searched for. Where the two headings' lines meet ahead of a and behind b it's a
+    // plain turn, its handles kept short of that corner so it never bends back the other way; unless that turn would be
+    // sharper than minRadius (the corner being hard by one end), when, as wherever the lines don't meet so, the handles
+    // are free and it's an S-bend. Two ends in one line get a straight piece.
+    public static Bezier gentlest(Vec3d a, Vec3d d0, Vec3d b, Vec3d d3, double minRadius) {
+        double dx = b.x() - a.x(), dz = b.z() - a.z(), chord = Math.hypot(dx, dz);
+        double cross = d0.x() * d3.z() - d0.z() * d3.x();
+        if (Math.abs(cross) < EPSILON && Math.abs(dx * -d0.z() + dz * d0.x()) < EPSILON) {
+            return Bezier.straight(a, b);
+        }
+        double free = 1.25 * chord;
+        if (Math.abs(cross) >= EPSILON) {
+            double t = (dx * d3.z() - dz * d3.x()) / cross, s = (d0.x() * dz - d0.z() * dx) / cross;
+            if (t > EPSILON && s > EPSILON) {
+                Bezier turn = gentlest(a, d0, b, d3, Math.min(t, free), Math.min(s, free));
+                if (tightest(turn) >= minRadius - EPSILON) {
+                    return turn;
+                }
+            }
+        }
+        return gentlest(a, d0, b, d3, free, free);
+    }
+
+    // The same with handles no longer than most0 and most3: the best of a grid of lengths, then stepped from there by
+    // ever smaller steps while that makes it gentler.
+    private static Bezier gentlest(Vec3d a, Vec3d d0, Vec3d b, Vec3d d3, double most0, double most3) {
+        double h0 = most0, h3 = most3, best = -1;
+        for (int i = 1; i <= SEARCH_GRID; i++) {
+            for (int j = 1; j <= SEARCH_GRID; j++) {
+                double radius = tightest(handles(a, d0, b, d3, most0 * i / SEARCH_GRID, most3 * j / SEARCH_GRID), SEARCH_SAMPLES);
+                if (radius > best) {
+                    best = radius;
+                    h0 = most0 * i / SEARCH_GRID;
+                    h3 = most3 * j / SEARCH_GRID;
+                }
+            }
+        }
+        best = tightest(handles(a, d0, b, d3, h0, h3));
+        double step0 = most0 / SEARCH_GRID, step3 = most3 / SEARCH_GRID;
+        for (int round = 0; round < SEARCH_ROUNDS; round++) {
+            for (boolean better = true; better; ) {
+                better = false;
+                for (int way = 0; way < 4; way++) {
+                    double try0 = Math.clamp(h0 + (way == 0 ? step0 : way == 1 ? -step0 : 0), most0 / 100, most0);
+                    double try3 = Math.clamp(h3 + (way == 2 ? step3 : way == 3 ? -step3 : 0), most3 / 100, most3);
+                    double radius = tightest(handles(a, d0, b, d3, try0, try3));
+                    if (radius > best + 1e-9) {
+                        best = radius;
+                        h0 = try0;
+                        h3 = try3;
+                        better = true;
+                    }
+                }
+            }
+            step0 /= 2;
+            step3 /= 2;
+        }
+        return handles(a, d0, b, d3, h0, h3);
+    }
+
+    private static Bezier handles(Vec3d a, Vec3d d0, Vec3d b, Vec3d d3, double h0, double h3) {
+        return new Bezier(a, a.offsetXZ(d0, h0), b.offsetXZ(d3, -h3), b);
+    }
+
     // A turn with start blocks of extension out of p0 and end blocks into p3, leaving legs t and s less those. The
     // standard arc approximation: handles of 4/3 tan(theta/4) r, which for a 90 degree turn of radius 12 is within 0.0033
     // blocks of the circle.
@@ -275,9 +429,13 @@ public final class CurveFit {
 
     // The tightest a curve's centre line turns, in plan: its radius of curvature measured all along it.
     public static double tightest(Bezier bezier) {
+        return tightest(bezier, RADIUS_SAMPLES);
+    }
+
+    private static double tightest(Bezier bezier, int samples) {
         double tightest = Double.POSITIVE_INFINITY;
-        for (int i = 0; i <= RADIUS_SAMPLES; i++) {
-            tightest = Math.min(tightest, bezier.radiusAt((double) i / RADIUS_SAMPLES));
+        for (int i = 0; i <= samples; i++) {
+            tightest = Math.min(tightest, bezier.radiusAt((double) i / samples));
         }
         return tightest;
     }
