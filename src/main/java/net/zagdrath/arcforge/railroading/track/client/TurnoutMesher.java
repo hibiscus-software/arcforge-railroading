@@ -88,14 +88,21 @@ public final class TurnoutMesher {
     // them the switch is set for (by index into tracks). While the switch is being thrown, the route it's leaving (from)
     // and how far it's got (progress, 0 to 1): its blades move together, the closed ones opening as the others close.
     // A stand (SwitchStandMesher) that throws it is where stand is, beside it (or null): its two head ties reach out to
-    // carry it, and a throw rod runs from it to the blades between them.
-    public record Toe(List<Integer> tracks, List<Boolean> atStart, int set, int from, double progress, @Nullable Vec3d stand) {
+    // carry it, and a throw rod runs from it to the blades between them. place says which timbers those are and where
+    // the rod runs, for a toe that's one of several in a piece (TrackRenderGeometry.complexSpec), whose timbers aren't
+    // only its own; null for a toe on its own, whose head ties are found among the piece's timbers (standPlace).
+    public record Toe(List<Integer> tracks, List<Boolean> atStart, int set, int from, double progress, @Nullable Vec3d stand,
+            @Nullable StandPlace place) {
         public Toe(List<Integer> tracks, List<Boolean> atStart, int set) {
-            this(tracks, atStart, set, set, 1, null);
+            this(tracks, atStart, set, set, 1, null, null);
         }
 
         public Toe(List<Integer> tracks, List<Boolean> atStart, int set, @Nullable Vec3d stand) {
-            this(tracks, atStart, set, set, 1, stand);
+            this(tracks, atStart, set, set, 1, stand, null);
+        }
+
+        public Toe(List<Integer> tracks, List<Boolean> atStart, int set, @Nullable Vec3d stand, @Nullable StandPlace place) {
+            this(tracks, atStart, set, set, 1, stand, place);
         }
 
         // How far route k's blades are closed against their stock rails, 0 to 1.
@@ -118,7 +125,8 @@ public final class TurnoutMesher {
             List<Toe> moving = new ArrayList<>();
             for (int k = 0; k < toes.size(); k++) {
                 Toe toe = toes.get(k);
-                moving.add(new Toe(toe.tracks(), toe.atStart(), toe.set(), k < from.length ? from[k] : toe.set(), progress, toe.stand()));
+                moving.add(new Toe(toe.tracks(), toe.atStart(), toe.set(), k < from.length ? from[k] : toe.set(), progress, toe.stand(),
+                        toe.place()));
             }
             return new Spec(tracks, moving, timbers);
         }
@@ -355,7 +363,7 @@ public final class TurnoutMesher {
         double[][] timberSpans = new double[spec.timbers().size()][];
         StandPlace[] places = new StandPlace[spec.toes().size()];
         for (int t = 0; t < places.length; t++) {
-            places[t] = spec.toes().get(t).stand() == null ? null : standPlace(spec, t);
+            places[t] = spec.toes().get(t).stand() == null ? null : headTies(spec, t);
         }
         for (int k = 0; k < spec.timbers().size(); k++) {
             Timber timber = spec.timbers().get(k);
@@ -1277,6 +1285,12 @@ public final class TurnoutMesher {
     // to it through the point halfway between them (rod), forward the way the toe's tracks leave it and across to its
     // right. Null when it hasn't two timbers there.
     public record StandPlace(int[] ties, Vec3d rod, Vec3d forward, Vec3d across) {}
+
+    // The head ties of a toe of the piece: the place it was given (see Toe), or else found among the piece's timbers.
+    public static @Nullable StandPlace headTies(Spec spec, int toeIndex) {
+        StandPlace place = spec.toes().get(toeIndex).place();
+        return place != null ? place : standPlace(spec, toeIndex);
+    }
 
     public static @Nullable StandPlace standPlace(Spec spec, int toeIndex) {
         Toe toe = spec.toes().get(toeIndex);

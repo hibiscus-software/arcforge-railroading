@@ -272,6 +272,77 @@ final class TurnoutGameTests {
         helper.succeed();
     }
 
+    // Stands at a scissors crossover between lines 6 apart, whose four turnouts are drawn as one piece: each keeps its
+    // own two head ties, reaching out to its stand, and its own rods, on the line the stand itself stands on. (The
+    // piece's timbers in a row under both lines are one long timber, its middle between the lines, 3 blocks from each.)
+    static void switchStandJoined(GameTestHelper helper) {
+        for (int x = 0; x <= 12; x++) {
+            for (int z = 0; z <= 20; z++) {
+                helper.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+            }
+        }
+        for (int x : new int[] {3, 9}) {
+            BlockPos node = new BlockPos(x, 2, 2);
+            helper.setBlock(node, ModBlocks.TRACK.get().stateFor(helper.getLevel(), helper.absolutePos(node), TrackShape.NORTH_SOUTH));
+            build(helper, node, new BlockPos(x, 2, 20), Dir8.SOUTH);
+        }
+        build(helper, new BlockPos(3, 2, 2), new BlockPos(9, 2, 18), Dir8.SOUTH);
+        build(helper, new BlockPos(9, 2, 2), new BlockPos(3, 2, 18), Dir8.SOUTH);
+        ServerLevel level = helper.getLevel();
+        TrackTurnouts.Turnout first = TrackTurnouts.at(level, helper.absolutePos(new BlockPos(3, 2, 2)), Dir8.SOUTH);
+        helper.assertTrue(first != null, Component.literal("a turnout"));
+        TrackRenderGeometry.Complex bare = TrackRenderGeometry.complex(level, first);
+        helper.assertValueEqual(bare.turnouts().size(), 4, Component.literal("the scissors' turnouts as one piece"));
+        int steelBare = count(TurnoutMesher.mesh(bare.spec(), TrackRenderGeometry.origin(bare.owner().node())), TrackMesher.Texture.STEEL);
+        double middle = helper.absolutePos(new BlockPos(6, 2, 0)).getX() + 0.5;
+        int steelAlone = 0;
+        for (TrackTurnouts.Turnout turnout : bare.turnouts()) {
+            TurnoutMesher.StandPlace place = TrackRenderGeometry.standPlace(turnout);
+            helper.assertTrue(place != null, Component.literal("a place for a stand at " + turnout.node()));
+            // 3 blocks out, on the side away from the other line.
+            double side = (place.rod().x() - middle) * place.across().x() > 0 ? 3 : -3;
+            BlockPos stand = BlockPos.containing(place.rod().x() + side * place.across().x(), turnout.node().getY(), place.rod().z() + side * place.across().z());
+            helper.assertFalse(Double.isNaN(SwitchStands.out(level, turnout, stand)), Component.literal("a stand may go at " + stand));
+            int without = count(TurnoutMesher.mesh(TrackRenderGeometry.turnout(turnout), TrackRenderGeometry.origin(turnout.node())), TrackMesher.Texture.STEEL);
+            level.setBlockAndUpdate(stand, ModBlocks.SWITCH_STAND.get().defaultBlockState());
+            ((SwitchStandBlockEntity) level.getBlockEntity(stand)).throwing(turnout.node(), turnout.dir(), side > 0 ? 1 : -1);
+            TrackBlockEntity entity = (TrackBlockEntity) level.getBlockEntity(turnout.node());
+            entity.setStand(entity.endFacing(turnout.dir()), stand);
+            TrackTurnouts.Turnout stood = TrackTurnouts.at(level, turnout.node(), turnout.dir());
+            steelAlone += count(TurnoutMesher.mesh(TrackRenderGeometry.turnout(stood), TrackRenderGeometry.origin(turnout.node())), TrackMesher.Texture.STEEL) - without;
+        }
+        helper.assertTrue(steelAlone > 0, Component.literal("a turnout on its own has rods out to its stand"));
+
+        TrackRenderGeometry.Complex complex = TrackRenderGeometry.complex(level, TrackTurnouts.at(level, first.node(), first.dir()));
+        TurnoutMesher.Spec spec = complex.spec();
+        for (int t = 0; t < complex.turnouts().size(); t++) {
+            TrackTurnouts.Turnout turnout = complex.turnouts().get(t);
+            helper.assertTrue(turnout.stand() != null, Component.literal("the turnout at " + turnout.node() + " knows its stand"));
+            TurnoutMesher.StandPlace own = TrackRenderGeometry.standPlace(turnout), joined = TurnoutMesher.headTies(spec, t);
+            helper.assertTrue(joined != null, Component.literal("head ties in the piece for the turnout at " + turnout.node()));
+            helper.assertTrue(joined.rod().distanceTo(own.rod()) < 1e-6, Component.literal("the rod's line is the turnout's own: " + joined.rod()
+                    + ", not " + own.rod()));
+            TurnoutMesher.Spec alone = TrackRenderGeometry.turnout(turnout);
+            for (int k = 0; k < 2; k++) {
+                Vec3d mine = alone.timbers().get(own.ties()[k]).at(), laid = spec.timbers().get(joined.ties()[k]).at();
+                helper.assertTrue(Math.abs(laid.subtract(mine).dot(own.forward())) < 0.05, Component.literal("head tie " + k + " of the turnout at "
+                        + turnout.node() + " is in its own row: " + laid + ", not " + mine));
+            }
+        }
+        TrackMesher.Mesh mesh = TurnoutMesher.mesh(spec, TrackRenderGeometry.origin(complex.owner().node()));
+        helper.assertValueEqual(count(mesh, TrackMesher.Texture.STEEL) - steelBare, steelAlone, Component.literal("every stand's rods are in the piece"));
+        TrackMesherGameTests.assertWinding(helper, mesh);
+        helper.succeed();
+    }
+
+    private static int count(TrackMesher.Mesh mesh, TrackMesher.Texture texture) {
+        int count = 0;
+        for (TrackMesher.Texture each : mesh.textures()) {
+            count += each == texture ? 1 : 0;
+        }
+        return count;
+    }
+
     // A frog at a steep angle, as a tight curve leaving a line makes (here 34 degrees): past the crossing, the wing rail
     // beside the line's vee rail runs alongside it a flangeway off, where a wheel's flange passes between them, and
     // doesn't close in on it.

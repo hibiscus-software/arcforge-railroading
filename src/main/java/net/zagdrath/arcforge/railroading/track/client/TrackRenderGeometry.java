@@ -573,7 +573,10 @@ public final class TrackRenderGeometry {
 
     // The tracks, toes and timbers of joined turnouts: each shared curve whole; each turnout's other curves as far as it
     // reaches; each straight route as far as its turnout reaches, or whole between two turnouts facing each other on a
-    // line whose reaches meet. Timbers as each turnout's own, once each.
+    // line whose reaches meet. Timbers as each turnout's own, once each. A turnout with a stand keeps its own head ties
+    // and its own rod's line (where the stand itself is drawn, and where one may be placed), whichever of the piece's
+    // timbers those ties have become: looked for afresh among all the piece's timbers they could be missed (two lines'
+    // timbers in a row are one long timber, its middle between the lines) or be another turnout's.
     private static TurnoutMesher.Spec complexSpec(List<TrackTurnouts.Turnout> turnouts) {
         List<TurnoutMesher.Track> tracks = new ArrayList<>();
         // Each turnout's routes' tracks, and whether each leaves from its track's start.
@@ -650,24 +653,35 @@ public final class TrackRenderGeometry {
                 indices.add(trackOf[t][k]);
                 starts.add(fromStart[t][k]);
             }
-            toes.add(new TurnoutMesher.Toe(indices, starts, turnouts.get(t).setIndex(), standPoint(turnouts.get(t))));
+            TurnoutMesher.Spec own = turnout(turnouts.get(t));
             // A timber in the same row as one already laid (two lines side by side) becomes one long timber under both.
-            for (TurnoutMesher.Timber timber : turnout(turnouts.get(t)).timbers()) {
-                boolean merged = false;
-                for (int k = 0; k < timbers.size() && !merged; k++) {
+            // laidAs is where each of this turnout's timbers ends up among the piece's.
+            int[] laidAs = new int[own.timbers().size()];
+            for (int i = 0; i < laidAs.length; i++) {
+                TurnoutMesher.Timber timber = own.timbers().get(i);
+                laidAs[i] = -1;
+                for (int k = 0; k < timbers.size() && laidAs[i] < 0; k++) {
                     TurnoutMesher.Timber other = timbers.get(k);
                     Vec3d d = timber.at().subtract(other.at());
                     if (Math.abs(d.dot(other.dir())) < 0.05 && Math.abs(timber.dir().dot(other.dir())) > 0.999) {
                         double apart = d.horizontalLength();
                         timbers.set(k, new TurnoutMesher.Timber(other.at().lerp(timber.at(), 0.5), other.dir(),
                                 Math.max(other.reach(), timber.reach()) + apart / 2));
-                        merged = true;
+                        laidAs[i] = k;
                     }
                 }
-                if (!merged) {
+                if (laidAs[i] < 0) {
                     timbers.add(timber);
+                    laidAs[i] = timbers.size() - 1;
                 }
             }
+            Vec3d stand = standPoint(turnouts.get(t));
+            TurnoutMesher.StandPlace place = stand == null ? null : TurnoutMesher.standPlace(own, 0);
+            if (place != null) {
+                place = new TurnoutMesher.StandPlace(new int[] {laidAs[place.ties()[0]], laidAs[place.ties()[1]]}, place.rod(), place.forward(),
+                        place.across());
+            }
+            toes.add(new TurnoutMesher.Toe(indices, starts, turnouts.get(t).setIndex(), stand, place));
         }
         return new TurnoutMesher.Spec(tracks, toes, timbers);
     }

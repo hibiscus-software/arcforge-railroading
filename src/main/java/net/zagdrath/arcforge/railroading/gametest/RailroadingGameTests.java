@@ -83,6 +83,7 @@ public final class RailroadingGameTests {
         TESTS.put("turnout_steep_frog", TurnoutGameTests::steepFrog);
         TESTS.put("curve_crossing", TurnoutGameTests::curveCrossing);
         TESTS.put("switch_stand", TurnoutGameTests::switchStand);
+        TESTS.put("switch_stand_joined", TurnoutGameTests::switchStandJoined);
         TESTS.put("layout_turnout", LayoutGameTests::turnout);
         TESTS.put("layout_three_way", LayoutGameTests::threeWay);
         TESTS.put("layout_crossover", LayoutGameTests::crossover);
