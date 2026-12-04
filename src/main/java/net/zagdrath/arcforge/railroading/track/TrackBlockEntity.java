@@ -30,9 +30,11 @@ import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.AABB;
 import net.zagdrath.arcforge.railroading.registry.ModBlockEntityTypes;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
+import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 import net.zagdrath.arcforge.railroading.track.graph.TrackGraphs;
 
-// The block entity of every track block. It holds the curves (connections) that leave the node, on either end: FRONT
+// The block entity of every track block, and of every joint (TrackJointBlock). It holds the curves (connections) that
+// leave the node, on either end: FRONT
 // along the shape's +axis and BACK the other way. An end can take any number of curves, which makes it a junction. Each
 // connection is saved on both of its nodes and synced to the clients, which render it from its primary node.
 public class TrackBlockEntity extends BlockEntity {
@@ -59,6 +61,7 @@ public class TrackBlockEntity extends BlockEntity {
     private final Map<NodeEnd, BlockPos> stands = new EnumMap<>(NodeEnd.class);
     // The client renderer's meshes of the turnouts at this node's ends.
     private final Map<Dir8, Object> turnoutCache = new EnumMap<>(Dir8.class);
+    private boolean leaving;
 
     public TrackBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlockEntityTypes.TRACK.get(), pos, state);
@@ -147,6 +150,28 @@ public class TrackBlockEntity extends BlockEntity {
         return getBlockState().getValue(TrackBlock.SHAPE);
     }
 
+    // Whether this node is a joint: a point on a curve, with no track block of its own.
+    public boolean isJoint() {
+        return getBlockState().getBlock() instanceof TrackJointBlock;
+    }
+
+    // Where the node's track is: the middle of a track block, or the point a joint was made at, which its curves end
+    // at (a joint always has one).
+    public Vec3d anchor() {
+        return isJoint() && !connections.isEmpty() ? connections.getFirst().end(worldPosition) : TrackNodes.anchor(worldPosition);
+    }
+
+    // The way the node's end facing dir heads, out of the node: along dir, or at a joint whichever way its curves run
+    // there.
+    public Vec3d heading(Dir8 dir) {
+        if (!isJoint() || connections.isEmpty()) {
+            return dir.unit();
+        }
+        TrackConnection first = connections.getFirst();
+        Vec3d heading = first.heading(worldPosition);
+        return first.leavingDir(worldPosition) == dir ? heading : heading.scale(-1);
+    }
+
     // The end of this node facing out along dir, or null when dir isn't along its shape.
     public @Nullable NodeEnd endFacing(Dir8 dir) {
         return NodeEnd.facing(shape(), dir);
@@ -211,9 +236,20 @@ public class TrackBlockEntity extends BlockEntity {
     }
 
     public void removeAll(ServerLevel level, boolean refund) {
-        for (TrackConnection connection : List.copyOf(connections)) {
-            TrackBreaking.remove(level, connection, refund);
+        leaving = true;
+        try {
+            for (TrackConnection connection : List.copyOf(connections)) {
+                TrackBreaking.remove(level, connection, refund);
+            }
+        } finally {
+            leaving = false;
         }
+    }
+
+    // Whether the node is having all its curves removed (it's being broken): what's put in order after a curve goes
+    // (TrackJoints.tidy) leaves it alone.
+    public boolean leaving() {
+        return leaving;
     }
 
     @Override
@@ -296,7 +332,8 @@ public class TrackBlockEntity extends BlockEntity {
     // was paid for the copy. Curves whose other node isn't loaded are kept.
     public void validateConnections(ServerLevel level) {
         boolean changed = connections.removeIf(connection -> {
-            if (!connection.a().equals(worldPosition) && !connection.b().equals(worldPosition) || endOf(connection) == null) {
+            if (!connection.a().equals(worldPosition) && !connection.b().equals(worldPosition) || endOf(connection) == null
+                    || connection.jointAt(worldPosition) != isJoint()) {
                 return true;
             }
             BlockPos other = connection.other(worldPosition);
@@ -331,7 +368,9 @@ public class TrackBlockEntity extends BlockEntity {
         if (level != null && !level.isClientSide()) {
             level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
             TrackGraphs.changed(level, worldPosition);
-            TrackTurnouts.refresh(level, worldPosition, shape());
+            if (!isJoint()) {
+                TrackTurnouts.refresh(level, worldPosition, shape());
+            }
         }
     }
 

@@ -31,6 +31,11 @@ import net.zagdrath.arcforge.railroading.track.graph.TrackPosition;
 // have its own ties, it's built as one piece (TurnoutMesher): stock rails, switch blades, closure rails, frogs and guard
 // rails on long timbers. The straight blocks it covers draw nothing themselves (TrackBlock.TURNOUT), and the curves start
 // where it ends.
+//
+// A joint's end (TrackJointBlock) with two or more curves is a turnout the same way, of curves only: its toe is the
+// joint's own point on the curve it was made on, and it heads whichever way that curve runs there. The curve that
+// carries on the one on the joint's other end (the two were one curve) is its through route, as the straight line is a
+// track block's: the others leave it, and its timbers lie square to it.
 public final class TrackTurnouts {
     // How far apart (blocks) the two routes' centre lines are where the turnout ends: then each route's ties clear the
     // other's.
@@ -48,6 +53,9 @@ public final class TrackTurnouts {
     private static final int MAX_CROSSING_REACH = 4;
     // How finely the routes are compared for the turnout's length, in blocks.
     private static final double STEP = 1 / 16.0;
+    // The spacing of a curve's ties (TrackMesher), blocks: a joint's turnout is a whole number of them long, so the
+    // ties of its through route carry on evenly from its timbers.
+    private static final double TIE_PITCH = 0.75;
 
     private TrackTurnouts() {}
 
@@ -58,11 +66,16 @@ public final class TrackTurnouts {
         }
     }
 
-    // A turnout at the end of node facing dir: its toe, its routes from right to left (as seen leaving the toe), its
+    // A turnout at the end of node facing dir: its toe and the way it heads leaving it (along dir; at a joint, whose toe
+    // is its own point, whichever way its curves run there), its routes from right to left (as seen leaving the toe), its
     // length along them, how many straight blocks past the node it covers, and which route its switch is set for (by
-    // index). Unset, it's set for the straight route, or if there's none the rightmost.
-    // Its stand, if it has one, is at stand.
-    public record Turnout(BlockPos node, Dir8 dir, Vec3d toe, List<Route> routes, double length, int blocks, int setIndex, @Nullable BlockPos stand) {
+    // index). through is the route the others leave (by index): the straight line, or at a joint the curve that carries
+    // on the one on its other end; -1 when there's none (a wye). Unset, the switch is set for the through route, or if
+    // there's none the rightmost. Its stand, if it has one, is at stand. complete says whether it has the room it
+    // needs: by where it ends, each route is as far from the next as it has to be and it's past its last frog; one
+    // that isn't stops short where the shortest of its routes ends, its rails still running into each other.
+    public record Turnout(BlockPos node, Dir8 dir, boolean joint, Vec3d toe, Vec3d heading, List<Route> routes, double length, int blocks,
+            int setIndex, int through, boolean complete, @Nullable BlockPos stand) {
         // How far its straight route runs in it: to the end of the last block it covers, which may be past where its
         // curves stop (when they're shared with a turnout at their far end), so no block it covers goes undrawn.
         public double reach() {
@@ -96,7 +109,12 @@ public final class TrackTurnouts {
     // A route's name as someone looking a way sees it: as it's named, leaving the toe, unless they're looking back along
     // the turnout towards its toe, when what leaves to its left is on their right.
     public static String seen(String name, Dir8 dir, double lookX, double lookZ) {
-        boolean back = lookX * dir.unit().x() + lookZ * dir.unit().z() < 0;
+        return seen(name, dir.unit(), lookX, lookZ);
+    }
+
+    // The same for a turnout that heads any way (Turnout.heading).
+    public static String seen(String name, Vec3d heading, double lookX, double lookZ) {
+        boolean back = lookX * heading.x() + lookZ * heading.z() < 0;
         return !back ? name : name.equals("left") ? "right" : name.equals("right") ? "left" : name;
     }
 
@@ -108,14 +126,23 @@ public final class TrackTurnouts {
     // The same with a curve not built yet counted in too (when it leaves that end), for the ghost of a build: the
     // turnout it would make. The node may not be built yet either.
     public static @Nullable Turnout at(BlockGetter level, BlockPos pos, Dir8 dir, @Nullable TrackConnection planned) {
+        return at(level, pos, dir, planned == null ? List.of() : List.of(planned), List.of());
+    }
+
+    // The same with any number of curves not built yet counted in, and curves that are to go left out (gone): a build
+    // that makes a joint on a curve takes that curve away and puts its two halves in its place.
+    public static @Nullable Turnout at(BlockGetter level, BlockPos pos, Dir8 dir, List<TrackConnection> planned, List<TrackConnection> gone) {
         TrackShape shape = TrackNodes.shapeAt(level, pos);
         TrackBlockEntity node = TrackNodes.nodeAt(level, pos);
-        if (TrackNodes.isCrossing(level, pos) || shape != null && TrackShape.of(dir) != shape || node == null && planned == null) {
+        if (TrackNodes.isCrossing(level, pos) || shape != null && TrackShape.of(dir) != shape) {
             return null;
         }
-        List<TrackConnection> curves = new ArrayList<>(node == null ? List.of() : node.connections(node.endFacing(dir)));
-        if (planned != null && (planned.a().equals(pos) || planned.b().equals(pos)) && planned.leavingDir(pos) == dir && !curves.contains(planned)) {
-            curves.add(planned);
+        List<TrackConnection> curves = new ArrayList<>(node == null || node.endFacing(dir) == null ? List.of() : node.connections(node.endFacing(dir)));
+        curves.removeAll(gone);
+        for (TrackConnection curve : planned) {
+            if ((curve.a().equals(pos) || curve.b().equals(pos)) && curve.leavingDir(pos) == dir && !curves.contains(curve)) {
+                curves.add(curve);
+            }
         }
         List<Route> routes = new ArrayList<>();
         for (TrackConnection curve : curves) {
@@ -124,32 +151,46 @@ public final class TrackTurnouts {
         if (routes.isEmpty()) {
             return null;
         }
-        Vec3d toe = TrackNodes.edge(pos, dir);
+        // A joint's toe is its own point, where its curves end, and it has no straight line.
+        boolean joint = curves.getFirst().jointAt(pos);
+        Vec3d toe = joint ? curves.getFirst().end(pos) : TrackNodes.edge(pos, dir);
+        Vec3d heading = joint ? curves.getFirst().heading(pos) : dir.unit();
         // The straight line from the toe to the far edge of its last block.
-        double straightLength = TrackPaths.straight(level, pos, dir).length();
+        double straightLength = joint ? 0 : TrackPaths.straight(level, pos, dir).length();
         if (straightLength > 1e-6) {
             routes.add(new Route(new StraightPath(toe, dir.unit(), straightLength), null));
         }
         if (routes.size() < 2) {
             return null;
         }
-        // Right to left as seen leaving the toe: by which side of the line along dir, and how far, each ends up. (Left
-        // of a way is its z and minus its x: south of someone looking east, east of someone looking south.)
-        Vec3d left = new Vec3d(dir.unit().z(), 0, -dir.unit().x());
-        routes.sort(Comparator.comparingDouble(route -> route.path().positionAt(route.path().length()).subtract(toe).dot(left)));
         // Turnouts that meet along a curve (a crossover between lines close together) are built as one piece
         // (TrackRenderGeometry.complex), so each may reach as far as its routes need.
         double limit = routes.stream().mapToDouble(route -> route.path().length()).min().orElse(0);
+        // Right to left as seen leaving the toe: by which side of the line along dir, and how far, each ends up. (Left
+        // of a way is its z and minus its x: south of someone looking east, east of someone looking south.) A joint's
+        // curves may wind on past each other, so they're told by where each is when the shortest of them ends.
+        Vec3d left = new Vec3d(heading.z(), 0, -heading.x());
+        routes.sort(Comparator.comparingDouble(route -> route.path().positionAt(joint ? limit : route.path().length()).subtract(toe).dot(left)));
+        int through = -1;
+        for (int k = 0; k < routes.size() && through < 0; k++) {
+            TrackConnection curve = routes.get(k).curve();
+            if (curve == null || joint && carriesOn(node, pos, dir, curve, planned, gone)) {
+                through = k;
+            }
+        }
         double length = limit;
+        boolean complete = false;
         for (double s = 0; s <= limit; s += STEP) {
             boolean apart = true;
             for (int k = 0; k + 1 < routes.size() && apart; k++) {
-                // Two curves (a wye's legs) part on long timbers further: their own ties lie across each other's at an angle.
-                double needed = routes.get(k).straight() || routes.get(k + 1).straight() ? SEPARATION : WYE_SEPARATION;
+                // Two curves that both leave (a wye's legs) part on long timbers further: their own ties lie across each
+                // other's at an angle.
+                double needed = k == through || k + 1 == through ? SEPARATION : WYE_SEPARATION;
                 apart = routes.get(k).path().positionAt(s).subtract(routes.get(k + 1).path().positionAt(s)).horizontalLength() >= needed;
             }
             if (apart) {
                 length = s;
+                complete = true;
                 break;
             }
         }
@@ -160,10 +201,14 @@ public final class TrackTurnouts {
                 for (double s = 0; s <= limit; s += STEP) {
                     if (routes.get(i).path().positionAt(s).subtract(routes.get(j).path().positionAt(s)).horizontalLength() >= 2 * RAIL_OFFSET) {
                         length = Math.max(length, Math.min(limit, s + FROG_CLEARANCE));
+                        complete &= s + FROG_CLEARANCE <= limit + STEP;
                         break;
                     }
                 }
             }
+        }
+        if (joint) {
+            length = Math.min(limit, Math.ceil(length / TIE_PITCH - 1e-9) * TIE_PITCH);
         }
         // On a straight line the turnout covers whole blocks, so the line's own blocks pick up where it stops.
         int blocks = 0;
@@ -182,10 +227,35 @@ public final class TrackTurnouts {
             }
         }
         if (setIndex < 0) {
-            setIndex = Math.max(0, routes.indexOf(routes.stream().filter(Route::straight).findFirst().orElse(routes.getFirst())));
+            setIndex = Math.max(0, through);
         }
         BlockPos stand = node == null ? null : node.standAt(node.endFacing(dir));
-        return new Turnout(pos.immutable(), dir, toe, List.copyOf(routes), length, blocks, setIndex, stand);
+        return new Turnout(pos.immutable(), dir, joint, toe, heading, List.copyOf(routes), length, blocks, setIndex, through, complete, stand);
+    }
+
+    // Whether a curve on a joint's end facing dir carries on one on its other end: the two are stretches of one curve
+    // (TrackJoints.oneCurve). The other end's curves are the node's, less those gone, and those planned.
+    private static boolean carriesOn(@Nullable TrackBlockEntity node, BlockPos pos, Dir8 dir, TrackConnection curve, List<TrackConnection> planned,
+            List<TrackConnection> gone) {
+        List<TrackConnection> behind = new ArrayList<>(node == null || node.endFacing(dir.opposite()) == null ? List.of()
+                : node.connections(node.endFacing(dir.opposite())));
+        behind.removeAll(gone);
+        for (TrackConnection other : planned) {
+            if ((other.a().equals(pos) || other.b().equals(pos)) && other.leavingDir(pos) == dir.opposite() && !behind.contains(other)) {
+                behind.add(other);
+            }
+        }
+        return behind.stream().anyMatch(other -> TrackJoints.oneCurve(pos, other, curve));
+    }
+
+    // Sets the track graph's switch at a joint's end to the route its turnout shows (see Turnout: unset, its through
+    // route), so trains take the route the points lie for from the moment the joint is built, and after a curve there
+    // is built or broken. Nothing to do where the end isn't a turnout.
+    public static void settle(ServerLevel level, BlockPos pos, Dir8 dir) {
+        Turnout turnout = at(level, pos, dir);
+        if (turnout != null && turnout.joint()) {
+            TrackGraph.get(level).setSwitchTo(pos, dir, turnout.set().curve());
+        }
     }
 
     // Whether a switch setting names this route.
@@ -266,6 +336,23 @@ public final class TrackTurnouts {
             }
             if (i + d < along.blocks().size() && along.coversBack()[i + d] >= d) {
                 return at(level, along.blocks().get(i + d), line.positive().opposite());
+            }
+        }
+        return null;
+    }
+
+    // The turnout a click on a curve, along blocks from its first node, is on: the one at whichever end of the curve
+    // has one, the nearer when both do. A joint's turnout on its other end counts too: the click is then on the track
+    // that leads into its toe.
+    public static @Nullable Turnout on(BlockGetter level, TrackConnection curve, double along) {
+        BlockPos near = along <= curve.path().length() / 2 ? curve.a() : curve.b();
+        for (BlockPos node : new BlockPos[] {near, curve.other(near)}) {
+            Turnout turnout = at(level, node, curve.leavingDir(node));
+            if (turnout == null && curve.jointAt(node)) {
+                turnout = at(level, node, curve.leavingDir(node).opposite());
+            }
+            if (turnout != null) {
+                return turnout;
             }
         }
         return null;

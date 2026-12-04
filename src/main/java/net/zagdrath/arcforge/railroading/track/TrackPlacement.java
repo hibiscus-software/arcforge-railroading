@@ -30,10 +30,14 @@ import net.zagdrath.arcforge.railroading.track.geom.CurveFit.Invalid;
 import net.zagdrath.arcforge.railroading.track.geom.CurveFit.Reason;
 import net.zagdrath.arcforge.railroading.track.geom.Dir8;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
+import net.zagdrath.arcforge.railroading.track.graph.TrackGraphs;
 
 // Building track from a selected start node end to a target: a straight run of track blocks, or a curve with the
 // straight blocks it needs. plan() works out what would be built and whether it's allowed; it only reads the level, so
 // the client's ghost uses it too. build() makes a plan real on the server, all at once.
+//
+// Either end can also be a point on a curve, or a joint already made on one (TrackJoints): the track leaves the curve
+// there, or joins it, tangent to it, and the plan says which curves are cut to make the joints.
 public final class TrackPlacement {
     // How often the obstruction check samples the centre line, in blocks.
     private static final double OBSTRUCTION_STEP = 0.25;
@@ -45,12 +49,32 @@ public final class TrackPlacement {
     // A track block to place, or where there's track already, the line to lay across it (making a crossing).
     public record NewBlock(BlockPos pos, TrackShape shape) {}
 
+    // One end of the track to build: a node's end, or a point on a curve, where a joint is made. At a node (a track
+    // block, a joint, or for the target a block a new track block goes in) dir is the way the track leaves it when it's
+    // the start, and the way the track is travelling as it arrives when it's the target. A point says where it is and
+    // which way it faces itself, the way the track leaves it or arrives; pos and dir are only its curve's first node.
+    public record End(BlockPos pos, Dir8 dir, TrackJoints.@Nullable CurvePoint point) {
+        public static End node(BlockPos pos, Dir8 dir) {
+            return new End(pos, dir, null);
+        }
+
+        public static End on(TrackJoints.CurvePoint point) {
+            return new End(point.from(), point.fromDir(), point);
+        }
+    }
+
     public sealed interface Plan permits Build, Refused {}
 
     // What a valid placement builds: the new track blocks (each costs one track), and for a curve the connection
-    // (which costs its own cost). items is the total track. paving is what's laid under it, if anything.
+    // (which costs its own cost). items is the total track. paving is what's laid under it, if anything. joints are the
+    // curves cut to make a joint where the track starts or ends on one, in the order they're cut; they cost nothing.
     public record Build(CurveFit.Result fit, List<NewBlock> blocks, @Nullable TrackConnection connection, int items,
-            TrackPaving.@Nullable Paving paving) implements Plan {}
+            TrackPaving.@Nullable Paving paving, List<TrackJoints.Split> joints) implements Plan {
+        public Build(CurveFit.Result fit, List<NewBlock> blocks, @Nullable TrackConnection connection, int items,
+                TrackPaving.@Nullable Paving paving) {
+            this(fit, blocks, connection, items, paving, List.of());
+        }
+    }
 
     // Why a placement isn't allowed, for an obstruction the block in the way, and the curve that was refused when one
     // was fitted (the ghost shows it in red).
@@ -74,6 +98,21 @@ public final class TrackPlacement {
 
     // The same, paving with the given block (TrackPaving), or none when it's null.
     public static Plan plan(LevelReader level, BlockPos start, Dir8 startDir, BlockPos target, Dir8 targetDir, CurveFit.Size size,
+            CurveFit.Limits limits, double blocksPerTrack, @Nullable BlockState paving) {
+        return plan(level, End.node(start, startDir), End.node(target, targetDir), size, limits, blocksPerTrack, paving);
+    }
+
+    // The same between any two ends: either may be a point on a curve, or a joint.
+    public static Plan plan(LevelReader level, End start, End target, CurveFit.Size size, CurveFit.Limits limits, double blocksPerTrack,
+            @Nullable BlockState paving) {
+        if (start.point() != null || target.point() != null || TrackNodes.isJoint(level, start.pos()) || TrackNodes.isJoint(level, target.pos())) {
+            return planJoined(level, start, target, size, limits, blocksPerTrack, paving);
+        }
+        return planBlocks(level, start.pos(), start.dir(), target.pos(), target.dir(), size, limits, blocksPerTrack, paving);
+    }
+
+    // Track between two track blocks' ends (the target's block may be new).
+    private static Plan planBlocks(LevelReader level, BlockPos start, Dir8 startDir, BlockPos target, Dir8 targetDir, CurveFit.Size size,
             CurveFit.Limits limits, double blocksPerTrack, @Nullable BlockState paving) {
         TrackShape startShape = TrackNodes.shapeAt(level, start);
         if (startShape == null || startShape != TrackShape.of(startDir)) {
@@ -100,7 +139,149 @@ public final class TrackPlacement {
         return switch (fit) {
             case Invalid invalid -> new Refused(invalid, null);
             case CurveFit.Straight straight -> planStraight(level, start, startDir, target, straight, paving);
-            case CurveFit.Curve curve -> planCurve(level, start, startDir, target, targetDir, newTarget, curve, blocksPerTrack, paving);
+            case CurveFit.Curve curve -> planCurve(level, Node.block(start, startDir), Node.block(target, targetDir), newTarget, curve,
+                    blocksPerTrack, paving, new Cut());
+        };
+    }
+
+    // An end of a curve to build, worked out: its node, the direction that names the node's end (out of the start,
+    // into the target), where the node's track is and the way it heads there, and whether it's a joint.
+    private record Node(BlockPos pos, Dir8 dir, Vec3d anchor, Vec3d heading, boolean joint) {
+        static Node block(BlockPos pos, Dir8 dir) {
+            return new Node(pos, dir, TrackNodes.anchor(pos), dir.unit(), false);
+        }
+
+        static Node at(TrackJoints.Split split) {
+            return new Node(split.joint(), split.facing(), split.anchor(), split.heading(), true);
+        }
+    }
+
+    // The curves a plan cuts for its joints: the cuts in order, the halves they make and the curves they take away.
+    private record Cut(List<TrackJoints.Split> joints, List<TrackConnection> made, List<TrackConnection> gone) {
+        Cut() {
+            this(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+        }
+
+        // Plans the joint at a point, on the curve as the cuts before it have left it: a point on a curve that's been
+        // cut is on one of its halves. Returns the cut, or why not.
+        TrackJoints.Planned cut(LevelReader level, TrackJoints.CurvePoint point) {
+            for (TrackJoints.Split before : joints) {
+                if (point.on(before.curve())) {
+                    point = before.onHalf(point);
+                }
+            }
+            TrackJoints.Planned planned = TrackJoints.split(level, point, made);
+            if (planned instanceof TrackJoints.Split split) {
+                joints.add(split);
+                made.remove(split.curve());
+                made.add(split.first());
+                made.add(split.second());
+                gone.add(split.curve());
+            }
+            return planned;
+        }
+    }
+
+    // Why a joint can't be made, as why a placement isn't allowed.
+    public static Refused refused(TrackJoints.Refusal refusal) {
+        return new Refused(new Invalid(refusal.reason(), refusal.value(), refusal.limit()), refusal.at());
+    }
+
+    // Track with a joint at either end: one made at a point on a curve, or one there already. It's always a curve: a
+    // joint has no straight track of its own.
+    private static Plan planJoined(LevelReader level, End start, End target, CurveFit.Size size, CurveFit.Limits limits,
+            double blocksPerTrack, @Nullable BlockState paving) {
+        Cut cut = new Cut();
+        Node from, to;
+        if (start.point() != null) {
+            switch (cut.cut(level, start.point())) {
+                case TrackJoints.Refusal refusal -> {
+                    return refused(refusal);
+                }
+                case TrackJoints.Split split -> from = Node.at(split);
+            }
+        } else if (TrackNodes.isJoint(level, start.pos())) {
+            TrackBlockEntity joint = TrackNodes.nodeAt(level, start.pos());
+            if (joint == null || !joint.hasConnections() || joint.endFacing(start.dir()) == null) {
+                return new Refused(Reason.NO_START);
+            }
+            from = new Node(start.pos(), start.dir(), joint.anchor(), joint.heading(start.dir()), true);
+        } else {
+            TrackShape shape = TrackNodes.shapeAt(level, start.pos());
+            if (shape == null || shape != TrackShape.of(start.dir())) {
+                return new Refused(Reason.NO_START);
+            }
+            if (TrackNodes.isCrossing(level, start.pos())) {
+                return new Refused(new Invalid(Reason.CROSSING), start.pos());
+            }
+            from = Node.block(start.pos(), start.dir());
+        }
+        boolean newTarget = false;
+        if (target.point() != null) {
+            switch (cut.cut(level, target.point())) {
+                case TrackJoints.Refusal refusal -> {
+                    return refused(refusal);
+                }
+                case TrackJoints.Split split -> to = Node.at(split);
+            }
+        } else if (TrackNodes.isJoint(level, target.pos())) {
+            TrackBlockEntity joint = TrackNodes.nodeAt(level, target.pos());
+            if (joint == null || !joint.hasConnections() || joint.endFacing(target.dir()) == null) {
+                return new Refused(Reason.MISS);
+            }
+            to = new Node(target.pos(), target.dir(), joint.anchor(), joint.heading(target.dir()), true);
+        } else {
+            newTarget = TrackNodes.shapeAt(level, target.pos()) == null;
+            if (newTarget) {
+                if (!canPlace(level, target.pos(), paving)) {
+                    return new Refused(new Invalid(Reason.OBSTRUCTED), target.pos());
+                }
+            } else if (!TrackNodes.runsAlong(level, target.pos(), TrackShape.of(target.dir()))) {
+                return new Refused(Reason.MISS);
+            }
+            to = Node.block(target.pos(), target.dir());
+        }
+        if (from.pos().equals(to.pos())) {
+            return new Refused(Reason.BEHIND);
+        }
+        Plan plan = planFitted(level, from, to, newTarget, size, limits, blocksPerTrack, paving, cut, Integer.MAX_VALUE);
+        // The tightest curve may be too short for the turnout it makes at a joint (it has to run until it's clear of
+        // the joint's other curves): then it's the tightest that isn't, with fewer straight blocks after it.
+        int tooMany = plan instanceof Refused refused && refused.curve() != null && refused.curve().extension() != null
+                ? refused.curve().extension().start() + refused.curve().extension().end() : 0;
+        if (!cramped(plan) || tooMany == 0) {
+            return plan;
+        }
+        Plan roomy = planFitted(level, from, to, newTarget, size, limits, blocksPerTrack, paving, cut, 0);
+        if (cramped(roomy)) {
+            return roomy;
+        }
+        for (int fits = 0; tooMany - fits > 1; ) {
+            int blocks = (fits + tooMany) >>> 1;
+            Plan tried = planFitted(level, from, to, newTarget, size, limits, blocksPerTrack, paving, cut, blocks);
+            if (cramped(tried)) {
+                tooMany = blocks;
+            } else {
+                fits = blocks;
+                roomy = tried;
+            }
+        }
+        return roomy;
+    }
+
+    private static boolean cramped(Plan plan) {
+        return plan instanceof Refused refused && refused.invalid().reason() == Reason.JOINT_ROOM;
+    }
+
+    // The plan for the curve fitted between two ends, laying no more than most straight blocks with it.
+    private static Plan planFitted(LevelReader level, Node from, Node to, boolean newTarget, CurveFit.Size size, CurveFit.Limits limits,
+            double blocksPerTrack, @Nullable BlockState paving, Cut cut, int most) {
+        CurveFit.Result fit = CurveFit.fit(from.anchor(), from.heading(), TrackNodes.halfStep(from.dir()), from.joint(), to.anchor(),
+                to.heading(), TrackNodes.halfStep(to.dir()), to.joint(), limits, size, most);
+        return switch (fit) {
+            case Invalid invalid -> new Refused(invalid, null);
+            case CurveFit.Straight straight -> new Refused(Reason.MISS);
+            case CurveFit.Curve curve -> planCurve(level, from, to, newTarget, curve, blocksPerTrack, paving, cut);
         };
     }
 
@@ -116,8 +297,10 @@ public final class TrackPlacement {
         return refused != null ? refused : new Build(straight, blocks, null, blocks.size(), paving(level, blocks, null, paving));
     }
 
-    private static Plan planCurve(LevelReader level, BlockPos start, Dir8 startDir, BlockPos target, Dir8 targetDir, boolean newTarget,
-            CurveFit.Curve curve, double blocksPerTrack, @Nullable BlockState paving) {
+    private static Plan planCurve(LevelReader level, Node from, Node to, boolean newTarget, CurveFit.Curve curve, double blocksPerTrack,
+            @Nullable BlockState paving, Cut cut) {
+        BlockPos start = from.pos(), target = to.pos();
+        Dir8 startDir = from.dir(), targetDir = to.dir();
         List<NewBlock> blocks = new ArrayList<>();
         if (newTarget) {
             blocks.add(new NewBlock(target, TrackShape.of(targetDir)));
@@ -143,9 +326,11 @@ public final class TrackPlacement {
             }
         }
         // The fit moves the extended end along its direction by whole block steps, so the curve's ends are the edges of
-        // the nodes' blocks.
-        if (curve.bezier().p0().distanceTo(TrackNodes.edge(a, startDir)) > 1e-6
-                || curve.bezier().p3().distanceTo(TrackNodes.edge(b, targetDir.opposite())) > 1e-6) {
+        // the nodes' blocks; at a joint, its own point.
+        boolean aJoint = from.joint() && a.equals(start), bJoint = to.joint() && b.equals(target);
+        if (curve.bezier().p0().distanceTo(aJoint ? from.anchor() : TrackNodes.edge(a, startDir)) > 1e-6
+                || curve.bezier().p3().distanceTo(bJoint ? to.anchor() : TrackNodes.edge(b, targetDir.opposite())) > 1e-6
+                || aJoint != from.joint() || bJoint != to.joint()) {
             return new Refused(new Invalid(Reason.MISS), null, curve);
         }
         BlockPos obstruction = obstruction(level, curve, Set.of(a, b));
@@ -153,12 +338,25 @@ public final class TrackPlacement {
             return new Refused(new Invalid(Reason.OBSTRUCTED), obstruction, curve);
         }
         int cost = (int) Math.ceil(curve.path().length() / blocksPerTrack - 1e-9);
-        TrackConnection connection = new TrackConnection(a, startDir, b, targetDir, curve.bezier(), cost);
-        // An end can take more curves (a junction), but not the same curve twice.
-        if (TrackNodes.nodeAt(level, a) instanceof TrackBlockEntity node && node.has(connection)) {
+        TrackConnection connection = new TrackConnection(a, startDir, aJoint, b, targetDir, bJoint, curve.bezier(), cost);
+        // An end can take more curves (a junction), but not the same curve twice: one already there, or one of the
+        // halves of a curve cut for it.
+        if (TrackNodes.nodeAt(level, a) instanceof TrackBlockEntity node && node.has(connection) && !cut.gone().contains(connection)
+                || cut.made().contains(connection)) {
             return new Refused(new Invalid(Reason.CONNECTED), null, curve);
         }
-        return new Build(curve, blocks, connection, cost + blocks.size(), paving(level, blocks, curve, paving));
+        // The turnout at a joint has to have room: its curves far enough apart by where the shortest of them ends.
+        List<TrackConnection> made = new ArrayList<>(cut.made());
+        made.add(connection);
+        for (BlockPos end : new BlockPos[] {a, b}) {
+            if (connection.jointAt(end)) {
+                TrackTurnouts.Turnout turnout = TrackTurnouts.at(level, end, connection.leavingDir(end), made, cut.gone());
+                if (turnout != null && !turnout.complete()) {
+                    return new Refused(new Invalid(Reason.JOINT_ROOM), null, curve);
+                }
+            }
+        }
+        return new Build(curve, blocks, connection, cost + blocks.size(), paving(level, blocks, curve, paving), List.copyOf(cut.joints()));
     }
 
     // Adds track blocks along dir from steps first to last out of from: a step that already has track along dir is
@@ -208,7 +406,7 @@ public final class TrackPlacement {
     }
 
     private static boolean isPassable(BlockState state) {
-        return state.canBeReplaced() || state.is(ModBlocks.TRACK.get());
+        return state.canBeReplaced() || state.is(ModBlocks.TRACK.get()) || state.is(ModBlocks.TRACK_JOINT.get());
     }
 
     // Whether a new track block could go at pos: the block there is replaceable and the one below is sturdy, or free for
@@ -237,19 +435,25 @@ public final class TrackPlacement {
     // A player asks to build (PlaceTrackPayload). The server plans again from its own state, checks the player may
     // build there and can pay, then builds; a refusal goes to their action bar and changes nothing.
     public static Plan place(ServerPlayer player, BlockPos start, Dir8 startDir, BlockPos target, Dir8 targetDir, CurveFit.Size size) {
+        return place(player, End.node(start, startDir), End.node(target, targetDir), size);
+    }
+
+    // The same between any two ends (see End).
+    public static Plan place(ServerPlayer player, End start, End target, CurveFit.Size size) {
         ServerLevel level = player.level();
         CurveFit.Limits limits = TrackSettings.limits();
         Plan plan;
         double reach = limits.maxLength() + REACH_MARGIN;
-        if (!level.isLoaded(start) || !level.isLoaded(target)) {
-            plan = new Refused(Reason.NO_START);
-        } else if (!player.mayBuild() || !level.mayInteract(player, start) || !level.mayInteract(player, target)) {
+        Vec3d from = where(level, start), to = where(level, target);
+        if (from == null || to == null) {
+            plan = new Refused(start.point() != null || target.point() != null ? Reason.JOINT_GONE : Reason.NO_START);
+        } else if (!player.mayBuild() || !level.mayInteract(player, BlockPos.containing(from.x(), from.y(), from.z()))
+                || !level.mayInteract(player, BlockPos.containing(to.x(), to.y(), to.z()))) {
             plan = new Refused(Reason.NOT_ALLOWED);
-        } else if (player.position().distanceTo(TrackNodes.toVec3(TrackNodes.anchor(start))) > reach
-                || player.position().distanceTo(TrackNodes.toVec3(TrackNodes.anchor(target))) > reach) {
-            plan = new Refused(new Invalid(Reason.TOO_LONG, TrackNodes.anchor(start).distanceTo(TrackNodes.anchor(target)), limits.maxLength()), null);
+        } else if (player.position().distanceTo(TrackNodes.toVec3(from)) > reach || player.position().distanceTo(TrackNodes.toVec3(to)) > reach) {
+            plan = new Refused(new Invalid(Reason.TOO_LONG, from.distanceTo(to), limits.maxLength()), null);
         } else {
-            plan = plan(level, start, startDir, target, targetDir, size, limits, TrackSettings.blocksPerTrack(),
+            plan = plan(level, start, target, size, limits, TrackSettings.blocksPerTrack(),
                     TrackPaving.from(player.getOffhandItem()));
             if (plan instanceof Build build) {
                 plan = build(level, player, build);
@@ -261,9 +465,22 @@ public final class TrackPlacement {
         return plan;
     }
 
-    // Builds a plan: takes the items (a player in creative mode pays nothing; a null payer is the game itself),
-    // places the new blocks and writes the connection into both nodes. Refuses, changing nothing, when the payer is
-    // short of track.
+    // Where an end is, or null when it's not loaded or its curve has gone.
+    private static @Nullable Vec3d where(ServerLevel level, End end) {
+        if (!level.isLoaded(end.pos())) {
+            return null;
+        }
+        TrackJoints.CurvePoint point = end.point();
+        if (point == null) {
+            return TrackNodes.anchor(end.pos());
+        }
+        TrackConnection curve = TrackJoints.curve(level, point, List.of());
+        return curve == null ? null : curve.path().positionAt(Math.clamp(point.along(curve), 0, curve.path().length()));
+    }
+
+    // Builds a plan: takes the items (a player in creative mode pays nothing; a null payer is the game itself), cuts
+    // the curves it makes joints on, places the new blocks and writes the connection into both nodes. Refuses, changing
+    // nothing, when the payer is short of track.
     public static Plan build(ServerLevel level, @Nullable Player payer, Build build) {
         boolean pays = payer != null && !payer.isCreative();
         Refused unpaid = payer == null ? null : payment(payer, build);
@@ -277,6 +494,7 @@ public final class TrackPlacement {
                 level.setBlock(pos, paving.state(), Block.UPDATE_ALL);
             }
         }
+        build.joints().forEach(split -> TrackJoints.apply(level, split));
         Block track = ModBlocks.TRACK.get();
         for (NewBlock block : build.blocks()) {
             BlockState existing = level.getBlockState(block.pos());
@@ -288,6 +506,13 @@ public final class TrackPlacement {
         if (connection != null) {
             connect(level, connection.a(), connection);
             connect(level, connection.b(), connection);
+            // A joint's points lie for the route its turnout shows from the start.
+            for (BlockPos end : new BlockPos[] {connection.a(), connection.b()}) {
+                if (connection.jointAt(end)) {
+                    TrackGraphs.flush(level);
+                    TrackTurnouts.settle(level, end, connection.leavingDir(end));
+                }
+            }
         }
         if (pays) {
             takeTrack(payer.getInventory(), build.items());

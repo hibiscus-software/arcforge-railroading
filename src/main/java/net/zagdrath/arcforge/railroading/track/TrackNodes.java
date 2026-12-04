@@ -76,4 +76,9 @@ public final class TrackNodes {
     public static @Nullable TrackBlockEntity nodeAt(BlockGetter level, BlockPos pos) {
         return level.getBlockEntity(pos) instanceof TrackBlockEntity node ? node : null;
     }
+
+    // Whether the node at pos is a joint (TrackJointBlock): a point on a curve, not a track block.
+    public static boolean isJoint(BlockGetter level, BlockPos pos) {
+        return level.getBlockState(pos).getBlock() instanceof TrackJointBlock;
+    }
 }

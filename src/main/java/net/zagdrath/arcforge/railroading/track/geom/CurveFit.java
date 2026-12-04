@@ -108,7 +108,16 @@ public final class CurveFit {
         CROSSING("crossing"),
         ON_CURVE("on_curve"),
         ITEMS("items"),
-        PAVING("paving");
+        PAVING("paving"),
+        // A junction on a curve (TrackJoints) that can't be made: the curve climbs, the point is too near its end
+        // (value and limit, blocks) or within a turnout or a crossing, the block the point lies in is taken, the
+        // turnout there would run past the end of one of its curves, or the curve has gone.
+        JOINT_GRADE("joint_grade"),
+        JOINT_END("joint_end"),
+        JOINT_TURNOUT("joint_turnout"),
+        JOINT_BLOCKED("joint_blocked"),
+        JOINT_ROOM("joint_room"),
+        JOINT_GONE("joint_gone");
 
         private final String key;
 

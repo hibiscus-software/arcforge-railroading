@@ -38,7 +38,7 @@ public final class TrackGraphs {
         if (level instanceof ServerLevel serverLevel) {
             TrackShape shape = TrackNodes.shapeAt(level, pos);
             TrackGraph graph = TrackGraph.get(serverLevel);
-            if (shape != null && !graph.knows(pos, shape)) {
+            if (shape != null ? !graph.knows(pos, shape) : TrackNodes.isJoint(level, pos) && !graph.isVertex(pos)) {
                 graph.dirty.add(pos.immutable());
             }
         }

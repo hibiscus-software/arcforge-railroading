@@ -43,6 +43,9 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // a one-step straight segment (diagonal()). So a curve is meshed only between its nodes' block edges, and its rails start
 // and end exactly where the nodes' rails do. Its first and last ties go one tie spacing past the node's tie nearest that
 // edge, so the spacing carries on from the straight track; the ties between are evenly spaced.
+//
+// A joint (TrackJointBlock) draws nothing itself: the curves on its two ends meet at its point, each with its first tie
+// half a spacing from it, so the spacing carries on from one to the other.
 public final class TrackRenderGeometry {
     private static final double SQRT2 = Math.sqrt(2);
     // Where each straight model slice's ties are, along the model's +Z (px), by phase (see blockmodels_track.py).
@@ -75,14 +78,17 @@ public final class TrackRenderGeometry {
         BezierPath path = connection.path();
         double length = path.length(), start = fromA, end = length - fromB;
         TrackShape aShape = TrackShape.of(connection.aDir()), bShape = TrackShape.of(connection.bDir());
-        double first = fromA > 0 ? start + TrackMesher.TIE_PITCH / 2 : pitch(aShape) - tieGap(aShape, connection.a(), connection.aDir());
-        double last = fromB > 0 ? end - TrackMesher.TIE_PITCH / 2
+        // Where a turnout stops, and at a joint, the ties start half a spacing in; at a block's edge, a spacing past the
+        // block's last tie.
+        boolean fromA0 = fromA > 0 || connection.aJoint(), fromB0 = fromB > 0 || connection.bJoint();
+        double first = fromA0 ? start + TrackMesher.TIE_PITCH / 2 : pitch(aShape) - tieGap(aShape, connection.a(), connection.aDir());
+        double last = fromB0 ? end - TrackMesher.TIE_PITCH / 2
                 : length - pitch(bShape) + tieGap(bShape, connection.b(), connection.bDir().opposite());
         TrackMesher.Ties ties = last <= first
                 ? new TrackMesher.Ties(1, (start + end) / 2, (start + end) / 2)
                 : new TrackMesher.Ties((int) Math.round((last - first) / TrackMesher.TIE_PITCH) + 1, first, last);
-        Vec3d startDir = fromA > 0 ? path.tangentAt(start) : connection.aDir().unit();
-        Vec3d endDir = fromB > 0 ? path.tangentAt(end) : connection.bDir().unit();
+        Vec3d startDir = fromA0 ? path.tangentAt(start) : connection.aDir().unit();
+        Vec3d endDir = fromB0 ? path.tangentAt(end) : connection.bDir().unit();
         return new TrackMesher.Spec(path, start, end, ties, path.positionAt(start), startDir, path.positionAt(end), endDir);
     }
 
@@ -466,15 +472,17 @@ public final class TrackRenderGeometry {
     // How far across a shallow crossing's through track its long timbers look: as far as the other's far rail gets.
     private static final double CROSSING_LONG_TIE_REACH = 4.0;
 
-    // A turnout's piece: its routes, timbers carrying on the node's tie spacing, square to the straight route if it has
-    // one (otherwise to the line between its two curves).
+    // A turnout's piece: its routes, timbers carrying on the node's tie spacing, square to its through route (the
+    // straight line, or at a joint the curve that carries on through it) if it has one, otherwise to the line between
+    // its outermost curves.
     public static TurnoutMesher.Spec turnout(TrackTurnouts.Turnout turnout) {
         TrackShape shape = TrackShape.of(turnout.dir());
         List<TrackPath> paths = turnout.routes().stream().map(TrackTurnouts.Route::path).toList();
-        TrackPath reference = turnout.routes().stream().filter(TrackTurnouts.Route::straight).map(TrackTurnouts.Route::path).findFirst()
-                .orElse(TurnoutMesher.between(paths.getFirst(), paths.getLast()));
-        double first = pitch(shape) - tieGap(shape, turnout.node(), turnout.dir());
-        return TurnoutMesher.turnout(paths, turnout.length(), turnout.reach(), first, pitch(shape), reference, turnout.setIndex(), standPoint(turnout));
+        TrackPath reference = turnout.through() >= 0 ? paths.get(turnout.through()) : TurnoutMesher.between(paths.getFirst(), paths.getLast());
+        // A joint's timbers carry on from the ties of the curve on its other end: the first half a spacing past its point.
+        double first = turnout.joint() ? TrackMesher.TIE_PITCH / 2 : pitch(shape) - tieGap(shape, turnout.node(), turnout.dir());
+        double pitch = turnout.joint() ? TrackMesher.TIE_PITCH : pitch(shape);
+        return TurnoutMesher.turnout(paths, turnout.length(), turnout.reach(), first, pitch, reference, turnout.setIndex(), standPoint(turnout));
     }
 
     // Where a turnout's stand is, as a point at its track's height (only how far across matters), or null.
@@ -781,6 +789,10 @@ public final class TrackRenderGeometry {
             if (other.equals(connection)) {
                 continue;
             }
+            // A curve on the other end of a joint carries this one on: neither gives way to the other.
+            if (carriesOn(other, connection)) {
+                continue;
+            }
             boolean shares = other.a().equals(connection.a()) || other.a().equals(connection.b()) || other.b().equals(connection.a())
                     || other.b().equals(connection.b());
             if (curveOrder(other, connection) < 0 || !shares) {
@@ -805,6 +817,21 @@ public final class TrackRenderGeometry {
             }
         }
         return new Surroundings(hidden, List.copyOf(others));
+    }
+
+    // Whether two curves only meet end to end at joints: every node they share is a joint, with the two on its opposite
+    // ends.
+    private static boolean carriesOn(TrackConnection p, TrackConnection q) {
+        boolean meet = false;
+        for (BlockPos node : new BlockPos[] {p.a(), p.b()}) {
+            if (node.equals(q.a()) || node.equals(q.b())) {
+                if (!p.jointAt(node) || p.leavingDir(node) == q.leavingDir(node)) {
+                    return false;
+                }
+                meet = true;
+            }
+        }
+        return meet;
     }
 
     // The curves whose bounds meet this one's, held by nodes in loaded chunks around it (on a level, which can be asked

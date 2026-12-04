@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 import org.jspecify.annotations.Nullable;
 
@@ -40,6 +41,7 @@ import net.zagdrath.arcforge.railroading.stock.StockPose;
 import net.zagdrath.arcforge.railroading.track.geom.CurveHit;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 import net.zagdrath.arcforge.railroading.track.graph.TrackGraph;
+import net.zagdrath.arcforge.railroading.track.graph.TrackPosition;
 
 // The trains of one dimension, saved with it, as its track graph is: they run on the graph, so they keep going where no
 // chunk is loaded. Every tick each train moves (Train.tick), and each vehicle whose chunk is loaded is given an entity to
@@ -102,6 +104,21 @@ public final class Trains extends SavedData {
 
     public Collection<Train> trains() {
         return List.copyOf(trains.values());
+    }
+
+    // The track under the trains was put together differently without moving (a curve made two at a joint, or two made
+    // one again): every wheel's place is named again by the track it's on now, as moved gives it for the place it had.
+    public void retrack(UnaryOperator<TrackPosition> moved) {
+        for (Train train : trains.values()) {
+            for (Vehicle vehicle : train.vehicles()) {
+                StockPose pose = vehicle.pose();
+                List<TrackPosition> axles = pose.axles().stream().map(moved).toList();
+                if (!axles.equals(pose.axles())) {
+                    vehicle.setPose(new StockPose(pose.origin(), pose.forward(), pose.frontForward(), pose.rearForward(), axles));
+                    setDirty();
+                }
+            }
+        }
     }
 
     // Stands new stock on the track as a train of its own, and shows it if its chunk is loaded.

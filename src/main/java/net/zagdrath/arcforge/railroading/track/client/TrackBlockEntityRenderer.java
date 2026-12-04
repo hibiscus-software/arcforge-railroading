@@ -331,8 +331,9 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
             }
             state.parts.add(new Part(cached.meshAt(time + partialTicks), cached.lights, 0, 0, 0));
         }
+        // A joint is only its curves and turnouts; a track block may have its own piece to draw.
         TrackShape shape = track.shape();
-        if (shape.isDiagonal() && !track.getBlockState().getValue(TrackBlock.TURNOUT)) {
+        if (!track.isJoint() && shape.isDiagonal() && !track.getBlockState().getValue(TrackBlock.TURNOUT)) {
             boolean ties = !TrackBlock.besideCrossing(level, pos, shape);
             TrackMesher.Mesh mesh = (ties ? DIAGONALS : DIAGONAL_RAILS).computeIfAbsent(shape,
                     s -> TrackMesher.mesh(TrackRenderGeometry.diagonal(BlockPos.ZERO, s), TrackRenderGeometry.origin(BlockPos.ZERO), k -> ties));
@@ -340,7 +341,7 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
             Arrays.fill(lights, LightCoordsUtil.getLightCoords(level, pos));
             state.parts.add(new Part(mesh, lights, 0, 0, 0));
         }
-        TrackShape cross = track.getBlockState().getValue(TrackBlock.CROSS).shape();
+        TrackShape cross = track.isJoint() ? null : track.getBlockState().getValue(TrackBlock.CROSS).shape();
         if (cross != null) {
             TrackShape first = track.shape();
             int firstReach = TrackTurnouts.crossingReach(first, cross), crossReach = TrackTurnouts.crossingReach(cross, first);

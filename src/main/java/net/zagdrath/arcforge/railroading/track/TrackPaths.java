@@ -18,7 +18,7 @@ import net.zagdrath.arcforge.railroading.track.geom.StraightPath;
 import net.zagdrath.arcforge.railroading.track.geom.TrackPath;
 
 // Finding the track that leaves a node end, for trains to follow. There's no track graph yet: each call looks at one
-// node end.
+// node end. A joint (TrackJointBlock) is a node with curves at its ends and no straight run.
 public final class TrackPaths {
     // The longest straight run looked along.
     private static final int MAX_RUN = 256;
@@ -33,7 +33,7 @@ public final class TrackPaths {
         if (curves == null) {
             return null;
         }
-        return curves.isEmpty() ? straight(level, pos, dir) : curves.getFirst();
+        return !curves.isEmpty() ? curves.getFirst() : TrackNodes.isJoint(level, pos) ? null : straight(level, pos, dir);
     }
 
     // Every way on from the node end at pos facing dir: its curves in the order they were built, then the straight
@@ -46,7 +46,7 @@ public final class TrackPaths {
         }
         List<TrackPath> routes = new ArrayList<>(curves);
         StraightPath straight = straight(level, pos, dir);
-        if (straight.length() > 0) {
+        if (straight.length() > 0 && !TrackNodes.isJoint(level, pos)) {
             routes.add(straight);
         }
         return routes;
@@ -54,7 +54,8 @@ public final class TrackPaths {
 
     // The curves on the node end at pos facing dir, each followed from that node.
     private static @Nullable List<TrackPath> curves(BlockGetter level, BlockPos pos, Dir8 dir) {
-        TrackShape shape = TrackNodes.shapeAt(level, pos);
+        TrackShape shape = TrackNodes.isJoint(level, pos) && TrackNodes.nodeAt(level, pos) instanceof TrackBlockEntity joint ? joint.shape()
+                : TrackNodes.shapeAt(level, pos);
         NodeEnd end = shape == null ? null : NodeEnd.facing(shape, dir);
         if (end == null) {
             // Along a crossing's second line there are no curves, only straight track.

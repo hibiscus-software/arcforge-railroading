@@ -30,8 +30,8 @@ public final class RailroadingGameTests {
             ArcforgeRailroading.MODID);
 
     // Every test, by name. All run in the same batch on an empty structure, with PADDING blocks between neighbours:
-    // the curve tests build up to 16 blocks out from their origin, and the coupling tests lay a line 45 blocks long, for
-    // a locomotive and a tank car with room to move.
+    // the curve tests build up to 16 blocks out from their origin, the coupling tests lay a line 45 blocks long, for
+    // a locomotive and a tank car with room to move, and the yard and ladder tests lay track 54 blocks out.
     private static final int PADDING = 56;
     private static final Map<String, Consumer<GameTestHelper>> TESTS = new LinkedHashMap<>();
 
@@ -117,6 +117,24 @@ public final class RailroadingGameTests {
         TESTS.put("paving_gap", PavingGameTests::paveGap);
         TESTS.put("paving_not_enough", PavingGameTests::notEnoughPaving);
         TESTS.put("paving_under_curve", PavingGameTests::paveUnderCurve);
+        TESTS.put("joint_split_exact", JointGameTests::splitExact);
+        TESTS.put("joint_branch", JointGameTests::branch);
+        TESTS.put("joint_turnout_mesh", JointGameTests::turnoutMesh);
+        TESTS.put("joint_turnout_mesh_mirrored", JointGameTests::turnoutMeshMirrored);
+        TESTS.put("joint_break_branch", JointGameTests::breakBranch);
+        TESTS.put("joint_break_half", JointGameTests::breakHalf);
+        TESTS.put("joint_break_nodes", JointGameTests::breakNodes);
+        TESTS.put("joint_graph", JointGameTests::graph);
+        TESTS.put("joint_three_way", JointGameTests::threeWay);
+        TESTS.put("joint_snap", JointGameTests::snap);
+        TESTS.put("joint_refusals", JointGameTests::refusals);
+        TESTS.put("joint_saves", JointGameTests::saves);
+        TESTS.put("joint_structure_copy", JointGameTests::structureCopy);
+        TESTS.put("joint_structure_partial", JointGameTests::structurePartial);
+        TESTS.put("joint_ladder", JointGameTests::ladder);
+        TESTS.put("joint_yard", JointGameTests::yard);
+        TESTS.put("joint_train", JointGameTests::train);
+        TESTS.put("joint_retrack", JointGameTests::retrack);
         TESTS.put("graph_line", GraphGameTests::line);
         TESTS.put("graph_split_and_merge", GraphGameTests::splitAndMerge);
         TESTS.put("graph_from_scratch", GraphGameTests::fromScratch);

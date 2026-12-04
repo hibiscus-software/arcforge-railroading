@@ -29,10 +29,10 @@ public final class TrackMessages {
         Invalid invalid = refused.invalid();
         String key = invalid.reason().key();
         return switch (invalid.reason()) {
-            case TOO_SHARP, TOO_LONG, TOO_HIGH -> message(key, number(invalid.value()), number(invalid.limit()));
+            case TOO_SHARP, TOO_LONG, TOO_HIGH, JOINT_END -> message(key, number(invalid.value()), number(invalid.limit()));
             // Grades read as "1 in n".
             case TOO_STEEP -> message(key, number(1 / invalid.value()), number(1 / invalid.limit()));
-            case OBSTRUCTED -> message(key, refused.at() == null ? "?" : position(refused.at()));
+            case OBSTRUCTED, JOINT_BLOCKED -> message(key, refused.at() == null ? "?" : position(refused.at()));
             case ITEMS, PAVING -> message(key, (int) invalid.value());
             default -> message(key);
         };

@@ -20,7 +20,7 @@ public final class ModBlockEntityTypes {
             ArcforgeRailroading.MODID);
 
     public static final Supplier<BlockEntityType<TrackBlockEntity>> TRACK = BLOCK_ENTITY_TYPES.register("track",
-            () -> new BlockEntityType<>(TrackBlockEntity::new, ModBlocks.TRACK.get()));
+            () -> new BlockEntityType<>(TrackBlockEntity::new, ModBlocks.TRACK.get(), ModBlocks.TRACK_JOINT.get()));
 
     public static final Supplier<BlockEntityType<SwitchStandBlockEntity>> SWITCH_STAND = BLOCK_ENTITY_TYPES.register("switch_stand",
             () -> new BlockEntityType<>(SwitchStandBlockEntity::new, ModBlocks.SWITCH_STAND.get()));

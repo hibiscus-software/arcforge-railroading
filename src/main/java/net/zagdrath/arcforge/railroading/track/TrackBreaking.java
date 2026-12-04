@@ -29,7 +29,8 @@ public final class TrackBreaking {
     private TrackBreaking() {}
 
     // Removes the connection from both nodes, with the track block's break particles along it. With refund, its cost
-    // drops as track items spread along the curve, one every block or so.
+    // drops as track items spread along the curve, one every block or so. A joint it ended at is put in order
+    // (TrackJoints.tidy): it goes with its last curve, and two halves of one curve left at it become that curve again.
     public static void remove(ServerLevel level, TrackConnection connection, boolean refund) {
         for (BlockPos node : new BlockPos[] {connection.a(), connection.b()}) {
             TrackBlockEntity entity = TrackNodes.nodeAt(level, node);
@@ -46,6 +47,8 @@ public final class TrackBreaking {
         if (refund) {
             dropAlong(level, connection, connection.cost());
         }
+        TrackJoints.tidy(level, connection.a());
+        TrackJoints.tidy(level, connection.b());
     }
 
     // A player breaks a curve by aiming at it (BreakConnectionPayload): the curve joining the end of the node at pos

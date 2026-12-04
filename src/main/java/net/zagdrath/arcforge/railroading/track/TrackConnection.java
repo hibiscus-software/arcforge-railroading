@@ -28,10 +28,17 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // the track items paid for the curve itself (not the blocks placed with it, which drop as blocks), refunded when it's
 // broken. The node with the smaller BlockPos.asLong() is its primary node, the one that renders it.
 //
+// Either node may be a joint (TrackJointBlock), a point on a curve where others leave it: aJoint, bJoint. A joint has no
+// block of straight track: the curve starts or ends at the joint's anchor itself, which is wherever on the first curve
+// it was made, and heads whichever way that curve ran there. So at a joint aDir or bDir only names which of the joint's
+// two ends the curve is on (the nearest of the eight directions), and where the curve really is and heads there is the
+// Bezier's own end. The curve says so itself, as the track graph follows it without the joint's chunk loaded.
+//
 // Two copies are equal when they join the same ends; the arc-length table is built when first needed and not saved.
 public final class TrackConnection implements TrackPath {
     private final BlockPos a, b;
     private final Dir8 aDir, bDir;
+    private final boolean aJoint, bJoint;
     private final Bezier bezier;
     private final int cost;
     private @Nullable BezierPath path;
@@ -39,11 +46,17 @@ public final class TrackConnection implements TrackPath {
     private @Nullable Object renderCache;
 
     public TrackConnection(BlockPos a, Dir8 aDir, BlockPos b, Dir8 bDir, Bezier bezier, int cost) {
+        this(a, aDir, false, b, bDir, false, bezier, cost);
+    }
+
+    public TrackConnection(BlockPos a, Dir8 aDir, boolean aJoint, BlockPos b, Dir8 bDir, boolean bJoint, Bezier bezier, int cost) {
         this.a = a.immutable();
         this.aDir = aDir;
+        this.aJoint = aJoint;
         this.b = b.immutable();
         this.bDir = bDir;
-        this.bezier = fromEdges(this.a, aDir, this.b, bDir, bezier);
+        this.bJoint = bJoint;
+        this.bezier = aJoint || bJoint ? bezier : fromEdges(this.a, aDir, this.b, bDir, bezier);
         this.cost = cost;
     }
 
@@ -70,6 +83,35 @@ public final class TrackConnection implements TrackPath {
 
     public Dir8 bDir() {
         return bDir;
+    }
+
+    public boolean aJoint() {
+        return aJoint;
+    }
+
+    public boolean bJoint() {
+        return bJoint;
+    }
+
+    // Whether its node at pos is a joint.
+    public boolean jointAt(BlockPos pos) {
+        return pos.equals(a) ? aJoint : bJoint;
+    }
+
+    // Where the curve itself (path()) ends at its node at pos: the edge of that node's block, or a joint's anchor.
+    public Vec3d end(BlockPos pos) {
+        return pos.equals(a) ? bezier.p0() : bezier.p3();
+    }
+
+    // The way the curve heads out of its node at pos, where it leaves it: along the node's direction, or at a joint
+    // whichever way the curve runs there.
+    public Vec3d heading(BlockPos pos) {
+        boolean atA = pos.equals(a);
+        if (!(atA ? aJoint : bJoint)) {
+            return leavingDir(pos).unit();
+        }
+        Vec3d along = atA ? bezier.p1().subtract(bezier.p0()) : bezier.p2().subtract(bezier.p3());
+        return new Vec3d(along.x(), 0, along.z()).normalize();
     }
 
     public Bezier bezier() {
@@ -128,18 +170,28 @@ public final class TrackConnection implements TrackPath {
         return path().positionAt(path().length() / 2);
     }
 
+    // How far the curve's own start is from its first node's anchor, and its end from its second's: the half block of
+    // straight track in a track block, nothing at a joint.
+    public double into() {
+        return aJoint ? 0 : TrackNodes.halfStep(aDir);
+    }
+
+    public double out() {
+        return bJoint ? 0 : TrackNodes.halfStep(bDir);
+    }
+
     @Override
     public double length() {
-        return TrackNodes.halfStep(aDir) + path().length() + TrackNodes.halfStep(bDir);
+        return into() + path().length() + out();
     }
 
     @Override
     public Vec3d positionAt(double s) {
-        double into = TrackNodes.halfStep(aDir), curve = path().length();
-        if (s <= into) {
+        double into = into(), curve = path().length();
+        if (s <= into && !aJoint) {
             return TrackNodes.anchor(a).offsetXZ(aDir.unit(), Math.max(0, s));
         }
-        if (s >= into + curve) {
+        if (s >= into + curve && !bJoint) {
             return TrackNodes.edge(b, bDir.opposite()).offsetXZ(bDir.unit(), Math.min(s - into - curve, TrackNodes.halfStep(bDir)));
         }
         return path().positionAt(s - into);
@@ -147,11 +199,11 @@ public final class TrackConnection implements TrackPath {
 
     @Override
     public Vec3d tangentAt(double s) {
-        double into = TrackNodes.halfStep(aDir), curve = path().length();
-        if (s <= into) {
+        double into = into(), curve = path().length();
+        if (s <= into && !aJoint) {
             return aDir.unit();
         }
-        if (s >= into + curve) {
+        if (s >= into + curve && !bJoint) {
             return bDir.unit();
         }
         return path().tangentAt(s - into);
@@ -166,8 +218,8 @@ public final class TrackConnection implements TrackPath {
         Vec3d centre = TrackNodes.anchor(pivot);
         Bezier moved = new Bezier(transformPoint(transform, centre, bezier.p0()), transformPoint(transform, centre, bezier.p1()),
                 transformPoint(transform, centre, bezier.p2()), transformPoint(transform, centre, bezier.p3()));
-        return new TrackConnection(pivot.offset(transform.apply(a.subtract(pivot))), transform.apply(aDir),
-                pivot.offset(transform.apply(b.subtract(pivot))), transform.apply(bDir), moved, cost);
+        return new TrackConnection(pivot.offset(transform.apply(a.subtract(pivot))), transform.apply(aDir), aJoint,
+                pivot.offset(transform.apply(b.subtract(pivot))), transform.apply(bDir), bJoint, moved, cost);
     }
 
     private static Vec3d transformPoint(TrackTransform transform, Vec3d centre, Vec3d p) {
@@ -188,6 +240,12 @@ public final class TrackConnection implements TrackPath {
         savePoint(output.child("p2"), bezier.p2().subtract(corner));
         savePoint(output.child("p3"), bezier.p3().subtract(corner));
         output.putInt("cost", cost);
+        if (aJoint) {
+            output.putBoolean("a_joint", true);
+        }
+        if (bJoint) {
+            output.putBoolean("b_joint", true);
+        }
     }
 
     public static TrackConnection load(ValueInput input, BlockPos origin) {
@@ -198,8 +256,8 @@ public final class TrackConnection implements TrackPath {
         Bezier bezier = new Bezier(loadPoint(input.childOrEmpty("p0")).add(corner), loadPoint(input.childOrEmpty("p1")).add(corner),
                 loadPoint(input.childOrEmpty("p2")).add(corner), loadPoint(input.childOrEmpty("p3")).add(corner));
         return new TrackConnection(BlockPos.of(input.getLongOr("a", 0)).offset(base), dirs[Math.floorMod(input.getIntOr("a_dir", 0), 8)],
-                BlockPos.of(input.getLongOr("b", 0)).offset(base), dirs[Math.floorMod(input.getIntOr("b_dir", 0), 8)], bezier,
-                input.getIntOr("cost", 0));
+                input.getBooleanOr("a_joint", false), BlockPos.of(input.getLongOr("b", 0)).offset(base),
+                dirs[Math.floorMod(input.getIntOr("b_dir", 0), 8)], input.getBooleanOr("b_joint", false), bezier, input.getIntOr("cost", 0));
     }
 
     private static void savePoint(ValueOutput output, Vec3d p) {

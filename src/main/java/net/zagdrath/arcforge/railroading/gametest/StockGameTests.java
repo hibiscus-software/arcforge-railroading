@@ -2600,7 +2600,7 @@ final class StockGameTests {
     }
 
     // Stands an MP15DC with its middle at pos, which has to work, with a full tank of Diesel and its engine running.
-    private static Vehicle place(GameTestHelper helper, BlockPos pos, Vec3d facing) {
+    static Vehicle place(GameTestHelper helper, BlockPos pos, Vec3d facing) {
         Vehicle vehicle = place(helper, MP15DC, pos, facing);
         vehicle.setFluid(BuiltInRegistries.FLUID.getValue(Identifier.parse("arcforge:diesel")), mp15dc(helper).engine().get().diesel().get().tank().capacity());
         vehicle.start(0);

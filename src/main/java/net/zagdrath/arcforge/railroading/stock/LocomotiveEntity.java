@@ -601,6 +601,6 @@ public class LocomotiveEntity extends StockEntity {
         // Which side it's set for is told as the driver sees it, looking the way they are: backing up to it with their
         // eyes ahead, its left is on their right.
         Vec3 facing = driver.getLookAngle();
-        notice(NOTICE_SWITCH + SWITCH_ROUTES.indexOf(TrackTurnouts.seen(set, turnout.dir(), facing.x, facing.z)), (int) Math.round(ahead.distance()));
+        notice(NOTICE_SWITCH + SWITCH_ROUTES.indexOf(TrackTurnouts.seen(set, turnout.heading(), facing.x, facing.z)), (int) Math.round(ahead.distance()));
     }
 }

@@ -20,8 +20,10 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import net.zagdrath.arcforge.railroading.network.BreakConnectionPayload;
+import net.zagdrath.arcforge.railroading.registry.ModBlocks;
 import net.zagdrath.arcforge.railroading.track.TrackBlock;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
+import net.zagdrath.arcforge.railroading.track.TrackNodes;
 import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // Mining a curve, as a block is mined: holding attack on it fills a progress bar at the speed the held tool mines its
@@ -62,7 +64,8 @@ public final class CurveBreaking {
             reset();
             breaking = connection;
         }
-        BlockState state = level.getBlockState(target.node());
+        // A curve held by a joint is mined as one held by a track block is: a joint itself can't be.
+        BlockState state = TrackNodes.isJoint(level, target.node()) ? ModBlocks.TRACK.get().defaultBlockState() : level.getBlockState(target.node());
         if (!(state.getBlock() instanceof TrackBlock)) {
             reset();
             return;

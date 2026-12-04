@@ -43,7 +43,8 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 //
 // Its vertices are the track blocks where something happens: a curve leaves (or several, at a junction), two lines cross,
 // or a line ends. Its edges are the straight runs of track between vertices on a line, and the curves. Every block of a
-// line is either a vertex or inside exactly one straight edge.
+// line is either a vertex or inside exactly one straight edge. A joint (TrackJointBlock, a point on a curve where others
+// leave it) is a vertex too, with curves at its ends and on no line.
 //
 // It's kept up to date a change at a time (see TrackGraphs): when the track at a block changes, the edges through it and
 // its eight neighbours along the four lines are taken out, and those stretches of line are put back together from what
@@ -111,8 +112,10 @@ public final class TrackGraph extends SavedData {
             BlockPos.CODEC.fieldOf("b").forGetter(TrackConnection::b),
             DIR.fieldOf("b_dir").forGetter(TrackConnection::bDir),
             BEZIER.fieldOf("curve").forGetter(TrackConnection::bezier),
-            Codec.INT.fieldOf("cost").forGetter(TrackConnection::cost)
-    ).apply(i, TrackConnection::new));
+            Codec.INT.fieldOf("cost").forGetter(TrackConnection::cost),
+            Codec.BOOL.optionalFieldOf("a_joint", false).forGetter(TrackConnection::aJoint),
+            Codec.BOOL.optionalFieldOf("b_joint", false).forGetter(TrackConnection::bJoint)
+    ).apply(i, (a, aDir, b, bDir, curve, cost, aJoint, bJoint) -> new TrackConnection(a, aDir, aJoint, b, bDir, bJoint, curve, cost)));
     private record Switch(BlockPos pos, Dir8 dir, BlockPos far, Dir8 farDir) {}
     private static final Codec<Switch> SWITCH = RecordCodecBuilder.create(i -> i.group(
             BlockPos.CODEC.fieldOf("pos").forGetter(Switch::pos),
@@ -165,6 +168,10 @@ public final class TrackGraph extends SavedData {
 
     public Set<TrackConnection> curves() {
         return Set.copyOf(curves);
+    }
+
+    public boolean isVertex(BlockPos pos) {
+        return vertices.contains(pos);
     }
 
     // Whether the graph has the block at pos on a line of this shape, as a vertex or inside a straight edge.
@@ -253,9 +260,20 @@ public final class TrackGraph extends SavedData {
             }
         }
         if (position.curve().isEmpty() && position.s() <= POSITION_SLACK && knows(pos, TrackShape.of(dir))) {
-            return new Route(new StraightPath(TrackNodes.anchor(pos), dir.unit(), 0), pos, dir.opposite());
+            return new Route(new StraightPath(anchor(pos), dir.unit(), 0), pos, dir.opposite());
         }
         return null;
+    }
+
+    // Where the track of the vertex at pos is: the middle of a track block, or a joint's own point, which its curves end
+    // at.
+    private Vec3d anchor(BlockPos pos) {
+        for (TrackConnection curve : curvesAt.getOrDefault(pos, Set.of())) {
+            if (curve.jointAt(pos)) {
+                return curve.end(pos);
+            }
+        }
+        return TrackNodes.anchor(pos);
     }
 
     // The same place as a position, facing the other way: measured from the block (or the curve's node) that was ahead
@@ -482,7 +500,7 @@ public final class TrackGraph extends SavedData {
     private boolean vertexAt(ServerLevel level, BlockPos q) {
         TrackShape shape = TrackNodes.shapeAt(level, q);
         if (shape == null) {
-            return false;
+            return TrackNodes.isJoint(level, q);
         }
         if (TrackNodes.isCrossing(level, q)) {
             return true;
