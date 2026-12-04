@@ -17,7 +17,8 @@ import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 
 // Client to server: the player turned the scroll wheel while looking at a handle on a locomotive's control stand
 // (StockTargets). The locomotive by its entity's id; which control, by its number; and which way, 1 up a place or -1
-// down. The locomotive checks they're near enough (LocomotiveEntity.lever).
+// down. The locomotive checks they're near enough (LocomotiveEntity.lever). A horn's and a bell's handles aren't moved
+// so: HornPayload, BellPayload.
 public record StockLeverPayload(int stock, int control, int steps) implements CustomPacketPayload {
     public static final Type<StockLeverPayload> TYPE = new Type<>(ArcforgeRailroading.id("stock_lever"));
     public static final StreamCodec<ByteBuf, StockLeverPayload> STREAM_CODEC = StreamCodec.composite(

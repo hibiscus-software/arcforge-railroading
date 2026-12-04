@@ -44,7 +44,8 @@ public final class Vehicle {
             Codec.doubleRange(0, 1e12).optionalFieldOf("coal", 0.0).forGetter(Vehicle::coal),
             Codec.doubleRange(0, 1e12).optionalFieldOf("energy", 0.0).forGetter(Vehicle::energy),
             Codec.BOOL.optionalFieldOf("started", false).forGetter(vehicle -> vehicle.started),
-            Codec.doubleRange(0, 1).optionalFieldOf("warmth", 0.0).forGetter(Vehicle::warmth)
+            Codec.doubleRange(0, 1).optionalFieldOf("warmth", 0.0).forGetter(Vehicle::warmth),
+            Codec.BOOL.optionalFieldOf("bell", false).forGetter(Vehicle::bell)
     ).apply(i, Vehicle::new));
 
     // What a locomotive's engine is doing: off, being started (a diesel's starter cranking it), or running.
@@ -86,6 +87,8 @@ public final class Vehicle {
     // with nothing asked of it, which isn't saved.
     private double warmth;
     private int idled;
+    // Whether a locomotive's bell is ringing: it rings until it's turned off.
+    private boolean bell;
     // Not saved: the train it's in, the entity showing it, and how many checks in a row have found its track gone.
     @Nullable Train train;
     @Nullable StockEntity entity;
@@ -96,11 +99,12 @@ public final class Vehicle {
 
     // New stock stands with its brake on.
     public Vehicle(ResourceKey<StockDefinition> stock, StockPose pose) {
-        this(UUID.randomUUID(), stock, pose, false, 0, 0, NOTCHES, 0, Tank.NONE, 0, 0, false, 0);
+        this(UUID.randomUUID(), stock, pose, false, 0, 0, NOTCHES, 0, Tank.NONE, 0, 0, false, 0, false);
     }
 
     private Vehicle(UUID id, ResourceKey<StockDefinition> stock, StockPose pose, boolean flipped, int throttle, int reverser, int brake, int doors,
-            Tank tank, double coal, double energy, boolean started, double warmth) {
+            Tank tank, double coal, double energy, boolean started, double warmth, boolean bell) {
+        this.bell = bell;
         this.doors = doors;
         this.started = started;
         this.warmth = warmth;
@@ -194,6 +198,16 @@ public final class Vehicle {
     // Opens or shuts a door. Whoever does marks the Trains changed.
     public void setDoorOpen(int door, boolean open) {
         doors = open ? doors | 1 << door : doors & ~(1 << door);
+    }
+
+    // Whether a locomotive's bell is ringing.
+    public boolean bell() {
+        return bell;
+    }
+
+    // Starts its bell ringing, or stops it. Whoever does marks the Trains changed.
+    public void setBell(boolean bell) {
+        this.bell = bell;
     }
 
     // The fluid in its tank (Fluids.EMPTY when there's none), and how many mB of it.

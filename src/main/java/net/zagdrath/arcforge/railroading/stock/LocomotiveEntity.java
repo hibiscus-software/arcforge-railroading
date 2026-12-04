@@ -5,7 +5,9 @@
 
 package net.zagdrath.arcforge.railroading.stock;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import net.minecraft.util.Mth;
 import org.jspecify.annotations.Nullable;
@@ -52,6 +54,12 @@ import net.zagdrath.arcforge.railroading.train.Vehicle;
 // control is set, however it was moved, and anyone in reach of one moves it a place at a time (lever), which the
 // client asks for with the scroll wheel while they look at it (StockTargets).
 //
+// Its horn and its bell are its driver's too, each by its own key: the horn sounds for as long as its key is held, and
+// the bell rings from one press of its key to the next. Where the control stand has handles for them, anyone in reach
+// works those the same way, with the use key. The horn stops when whoever is sounding it lets go, gets up or goes. The
+// bell is the vehicle's, as its controls are, and rings on with nobody aboard until it's turned off. Every client is
+// told of both, and plays them (StockEffects).
+//
 // What its engine is doing is synced to every client, for the screens of its stores (StockStoreMenu) and the driver's
 // line.
 public class LocomotiveEntity extends StockEntity {
@@ -68,6 +76,9 @@ public class LocomotiveEntity extends StockEntity {
     // from its tank, in mB an hour; and the coal it's burning, in kg an hour.
     private static final EntityDataAccessor<Integer> DATA_PLANT = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> DATA_FIRING = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.INT);
+    // Whether its horn is sounding and its bell ringing, a bit each.
+    private static final EntityDataAccessor<Byte> DATA_SIGNALS = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.BYTE);
+    private static final int SIGNAL_HORN = 1, SIGNAL_BELL = 2;
 
     // What a notice says: the coupler coupled, let go, or had nothing to couple to; there's no switch ahead, or the
     // driver may not throw it; and from NOTICE_SWITCH on, a switch thrown, to the route that many along SWITCH_ROUTES.
@@ -80,15 +91,18 @@ public class LocomotiveEntity extends StockEntity {
     // How far ahead of the train along the track the switch key reaches, in blocks.
     private static final double SWITCH_REACH = 128;
     // How far from a handle on the control stand a player's eyes may be for them to move it, in blocks; and how far a
-    // client draws a handle moving each tick, as a share of its whole swing.
+    // client draws a handle moving each tick, as a share of its whole swing: one that's moved a place at a time, and
+    // one that's pressed, which is quicker.
     private static final double LEVER_REACH = 6;
-    private static final float LEVER_EASE = 0.05F;
+    private static final float LEVER_EASE = 0.05F, PRESS_EASE = 0.25F;
 
     // Server side, of the driver's keys: how long forward or back has been held, and whether left or right was down.
     private int held;
     private boolean levered;
     // The rider last put in their seat, when, and the way the locomotive faced then (as yaw): they're turned as it turns
     // from one tick to the next.
+    // And the players sounding the horn.
+    private final Set<Player> sounding = new HashSet<>();
     private @Nullable Entity turnedWith;
     private int turnedAt;
     private float facingBefore;
@@ -109,6 +123,7 @@ public class LocomotiveEntity extends StockEntity {
         entityData.define(DATA_NOTICE, 0);
         entityData.define(DATA_PLANT, 0);
         entityData.define(DATA_FIRING, 0);
+        entityData.define(DATA_SIGNALS, (byte) 0);
     }
 
     // What its engine can't run for want of, as a client has it: "fuel", "water", "coal" or "power"; or null when it has
@@ -160,13 +175,24 @@ public class LocomotiveEntity extends StockEntity {
         return entityData.get(DATA_SPEED);
     }
 
-    // Which of its places a control is in, as a client has it: a throttle's or a brake's notch, and for a reverser 0 for
-    // reverse, 1 for neutral, 2 for forward.
+    // Whether its horn is sounding, and its bell ringing, as a client has them.
+    public boolean hornSounding() {
+        return (entityData.get(DATA_SIGNALS) & SIGNAL_HORN) != 0;
+    }
+
+    public boolean bellRinging() {
+        return (entityData.get(DATA_SIGNALS) & SIGNAL_BELL) != 0;
+    }
+
+    // Which of its places a control is in, as a client has it: a throttle's or a brake's notch; for a reverser 0 for
+    // reverse, 1 for neutral, 2 for forward; and for a horn or a bell 0 for off, 1 for on.
     public int place(StockDefinition.Control control) {
         return switch (control) {
             case THROTTLE -> throttle();
             case REVERSER -> reverser() + 1;
             case BRAKE -> brake();
+            case HORN -> hornSounding() ? 1 : 0;
+            case BELL -> bellRinging() ? 1 : 0;
         };
     }
 
@@ -179,22 +205,21 @@ public class LocomotiveEntity extends StockEntity {
     private void easeLevers() {
         for (StockDefinition.Control control : StockDefinition.Control.values()) {
             int i = control.ordinal();
-            float set = (float) place(control) / (control.places() - 1);
+            float set = (float) place(control) / (control.places() - 1), ease = control.pressed() ? PRESS_EASE : LEVER_EASE;
             leversBefore[i] = leversSet ? levers[i] : set;
-            levers[i] = leversSet ? Mth.clamp(set, levers[i] - LEVER_EASE, levers[i] + LEVER_EASE) : set;
+            levers[i] = leversSet ? Mth.clamp(set, levers[i] - ease, levers[i] + ease) : set;
         }
         leversSet = true;
     }
 
     // A player moves one of the handles on the control stand some places, up or down: they have to be in reach of it.
     // The handles keep the rules the keys do: the throttle opens only with the reverser set, and the reverser moves
-    // only with the throttle closed. Says whether the handle moved.
+    // only with the throttle closed. Says whether the handle moved. (A horn's and a bell's aren't moved so: horn, bell.)
     public boolean lever(Player player, StockDefinition.Control control, int steps) {
         Vehicle vehicle = vehicle();
         StockDefinition definition = definition();
         StockDefinition.Lever lever = definition == null ? null : definition.cab().flatMap(cab -> cab.lever(control)).orElse(null);
-        if (vehicle == null || lever == null || steps == 0
-                || player.getEyePosition().distanceTo(bodyPoint(new Vec3d(lever.pivotX(), definition.cab().get().seat().y(), lever.pivotZ()))) > LEVER_REACH + slack()) {
+        if (vehicle == null || lever == null || steps == 0 || control.pressed() || !reaches(player, definition, lever)) {
             return false;
         }
         int throttle = vehicle.throttle(), reverser = vehicle.reverser(), brake = vehicle.brake();
@@ -204,6 +229,65 @@ public class LocomotiveEntity extends StockEntity {
             case BRAKE -> brake += steps;
         }
         return set(vehicle, throttle, reverser, brake);
+    }
+
+    // Whether a player is in reach of a handle on the control stand.
+    private boolean reaches(Player player, StockDefinition definition, StockDefinition.Lever lever) {
+        return player.getEyePosition().distanceTo(bodyPoint(new Vec3d(lever.pivotX(), definition.cab().get().seat().y(), lever.pivotZ()))) <= LEVER_REACH + slack();
+    }
+
+    // Whether a player may work the horn or the bell of a locomotive that's this stock: its driver may, from the seat,
+    // with the key for it; and so may anyone in reach of the handle for it, where the control stand has one. Public
+    // for tests, which have stock with handles that no data pack has.
+    public boolean works(Player player, StockDefinition definition, StockDefinition.Control control) {
+        if (player.isSpectator() || !player.isAlive()) {
+            return false;
+        }
+        return player.getVehicle() == this || definition.cab().flatMap(cab -> cab.lever(control)).filter(lever -> reaches(player, definition, lever)).isPresent();
+    }
+
+    // A player sounds the horn, or lets go of it: it sounds while anyone who may sound it is. Says whether they're
+    // sounding it now.
+    public boolean horn(Player player, boolean sound) {
+        StockDefinition definition = definition();
+        if (sound && vehicle() != null && definition != null && works(player, definition, StockDefinition.Control.HORN)) {
+            sounding.add(player);
+        } else {
+            sounding.remove(player);
+        }
+        signal();
+        return sounding.contains(player);
+    }
+
+    // A player starts the bell ringing, or stops it, with a click. Says whether they did.
+    public boolean bell(Player player) {
+        Vehicle vehicle = vehicle();
+        StockDefinition definition = definition();
+        if (vehicle == null || definition == null || !(level() instanceof ServerLevel level) || !works(player, definition, StockDefinition.Control.BELL)) {
+            return false;
+        }
+        vehicle.setBell(!vehicle.bell());
+        Trains.get(level).setDirty();
+        click(level);
+        signal();
+        return true;
+    }
+
+    // Tells the clients whether the horn is sounding and the bell ringing. The horn is let go of for anyone who was
+    // sounding it and no longer may: who has got up, gone out of reach of its handle, died or left.
+    private void signal() {
+        Vehicle vehicle = vehicle();
+        StockDefinition definition = definition();
+        sounding.removeIf(player -> vehicle == null || definition == null || player.isRemoved() || player.level() != level()
+                || !works(player, definition, StockDefinition.Control.HORN));
+        entityData.set(DATA_SIGNALS, (byte) ((sounding.isEmpty() ? 0 : SIGNAL_HORN) | (vehicle != null && vehicle.bell() ? SIGNAL_BELL : 0)));
+    }
+
+    // A handle going into its place, heard at the seat.
+    private void click(ServerLevel level) {
+        StockDefinition definition = definition();
+        Vec3 heard = definition == null || definition.cab().isEmpty() ? position() : bodyPoint(definition.cab().get().seat());
+        level.playSound(null, heard.x, heard.y, heard.z, ModSounds.LEVER.get(), SoundSource.NEUTRAL, 0.5F, 1.0F);
     }
 
     // Puts the controls where they're asked to go, each kept within its range. Says whether any moved: one that did
@@ -216,9 +300,7 @@ public class LocomotiveEntity extends StockEntity {
         vehicle.setControls(throttle, reverser, brake);
         if (level() instanceof ServerLevel level) {
             Trains.get(level).setDirty();
-            StockDefinition definition = definition();
-            Vec3 heard = definition == null || definition.cab().isEmpty() ? position() : bodyPoint(definition.cab().get().seat());
-            level.playSound(null, heard.x, heard.y, heard.z, ModSounds.LEVER.get(), SoundSource.NEUTRAL, 0.5F, 1.0F);
+            click(level);
         }
         return true;
     }
@@ -380,6 +462,7 @@ public class LocomotiveEntity extends StockEntity {
         entityData.set(DATA_PLANT, (int) Math.clamp(Math.round(vehicle.output() / 1000), 0, 0xFFFF)
                 | (int) Math.clamp(Math.round(vehicle.using() * fuelUse), 0, 0x7FFF) << 16);
         entityData.set(DATA_FIRING, (int) Math.clamp(Math.round(vehicle.firing() * fuelUse), 0, Integer.MAX_VALUE));
+        signal();
     }
 
     // A tick of the driver's keys on the controls. Says whether it moved any. Public for tests.

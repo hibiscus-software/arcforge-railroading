@@ -145,6 +145,8 @@ controls, shown above the hotbar with its speed (`Throttle 3 - Forward - Dynamic
 | Forward | Lets the dynamic brake off, a notch at a time while held, and then opens the throttle, to notch 8 |
 | Back | Closes the throttle, then puts the dynamic brake on |
 | Left, Right | Move the reverser a step towards reverse or towards forward. Only with the throttle closed |
+| Sound Horn (H) | Sounds the horn, for as long as it's held |
+| Bell On / Off (B) | Starts the bell ringing, and stops it |
 
 With the reverser in neutral, which is where it starts, the throttle still opens: the engine speeds up, louder and
 smokier and burning more, and the locomotive goes nowhere. The controls stay as you leave them:
@@ -171,6 +173,23 @@ or a shut door isn't named and isn't worked.
 
 Turn the scroll wheel while you look at it: up for the next place, down for the one before. The Reverser's places are
 `Reverse / Neutral / Forward`. The handles keep the keys' rule: the reverser moves only with the throttle closed.
+
+The handle named is the one under the crosshair, by its own shape; with the crosshair in the gap between two, the one
+it's nearer.
+
+Every locomotive has a **horn** and a **bell**. The horn is a five-chime air horn: hold the **Sound Horn** key (H
+unless you change it in Controls) in the seat and it comes on, its chimes speaking one after another, holds its chord
+for as long as the key is down, and dies away with its echo when you let go. The **Bell On / Off** key (B) starts the
+bell ringing, two and a half strikes a second, and stops it. Both are heard from the locomotive by everyone near it:
+the horn from as far off as the locomotive is seen from (160 blocks), fainter with distance, and the bell from 48
+blocks. The horn stops when whoever's sounding it lets go, gets up or leaves; the bell rings on after its driver has
+got out, as the controls stay as they're left, until someone turns it off.
+
+A control stand can have handles for the two as well. Look at the **Horn** and the strip says
+`Hold [Right Click] to Sound`: it sounds while the use key is held. Look at the **Bell** and it says
+`[Right Click] to Ring`, or `to Silence`: each use turns it on or off. Their places are `Off / On`. Like the other
+handles they're worked by anyone in the cab, not only the driver, and move as they're worked, whoever works them and
+however.
 
 The engine has to be running. The **Start / Stop Engine** key (I by default) starts it from the seat: the MP15DC's
 starter cranks it for three seconds, with the sound of it and thick white smoke from its stacks, and then it runs,
@@ -410,7 +429,7 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
 | `tank` | A tank for a load, on rolling stock: a store as below, its `capacity` in mB. It takes any liquid |
 | `engine.diesel` | A diesel-electric. The fuel `tank`: its `name`, the `box` in the model players look at to open it (`min` and `max`), and its `capacity` in mB. The `fuel` it burns, a fluid tag. What it burns in mB an hour, `idle` and at `full` power. And its `rpm`, idling and in notch 8: turning over unloaded in a notch it burns `idle` times that notch's rpm over the idle rpm, and its load adds the rest in proportion. And `start`, the seconds its starter cranks it before it runs (3). A steam or an electric locomotive starts at once |
 | `engine.exhausts` | Where the engine's exhaust comes out, as points in the model: the tops of its stacks, which smoke while it runs |
-| `cab` | A locomotive's cab: the point in the model its driver's `seat` is at (the top of the cushion; the driver's eyes are about a block above it). Optionally the point they're stood at when they get up (`exit`: without it they're put down on the ground beside the locomotive), and the `chair`: its `name`, the model `group` it's made of, and where its post stands, across and along the stock (`pivot`), which it turns on. With a chair, a player drives by using the chair; without one, by using the locomotive anywhere. And `levers`, the handles on the control stand that the model has, one at most for each `control` (`throttle`, `reverser`, `brake`): its `name`, the model `group` that swings, where its shaft stands, across and along the stock (`pivot`), and its `swing`, how far round the upright it stands in its first place and in its last, in degrees |
+| `cab` | A locomotive's cab: the point in the model its driver's `seat` is at (the top of the cushion; the driver's eyes are about a block above it). Optionally the point they're stood at when they get up (`exit`: without it they're put down on the ground beside the locomotive), and the `chair`: its `name`, the model `group` it's made of, and where its post stands, across and along the stock (`pivot`), which it turns on. With a chair, a player drives by using the chair; without one, by using the locomotive anywhere. And `levers`, the handles on the control stand that the model has, one at most for each `control` (`throttle`, `reverser`, `brake`, `horn`, `bell`): its `name`, the model `group` that moves, where its shaft stands, across and along the stock (`pivot`), and how it moves from its first place to its last: its `swing`, how far round the upright through its shaft it's turned in its first place and in its last, in degrees from where the model has it, and its `slide`, how far it has moved by its last place from where the model has it, as `[x, y, z]` in px (a knob that's pushed in). Either can be left out, and a handle with both is swung and then slid. A throttle and a brake have nine places, a reverser three, and a horn and a bell two, off and on. A locomotive has its horn and its bell whether or not it has handles for them |
 | `doors` | Up to eight doors players open and shut, each with its `name`, the model `group` that swings, where its `hinge` stands, across and along the stock, and its `swing` to stand open, in degrees (seen from above with the front at the top, positive is anticlockwise) |
 
 The model's numbers are in its own units and axes, as Blockbench shows them: px, 16 to a block; x across the track, 0 on
@@ -440,7 +459,12 @@ thin bars one above another, 3 to 12 px apart, are a ladder, to climb. A step up
 fits where there's 0.4 of a block (6.4 px) across.
 
 The couplers' sounds are `arcforge_railroading:stock.couple` and `stock.uncouple`, made for now of the game's own
-sounds; a resource pack can give them recordings. The engine's are `stock.engine_run`, a loop of the engine at 525
+sounds; a resource pack can give them recordings. The horn's are `stock.horn_start`, six tenths of a second of it
+coming on; `stock.horn`, a loop of its chord, which comes in under the end of that; and `stock.horn_end`, the chord
+dying away and its echo, played as the loop is faded out. The bell's is `stock.bell`, a loop of eight strikes. They
+aren't recordings either: `tools/horn_bell_sound_gen.py` works them out (a Nathan K5LA's five chimes, D sharp, F
+sharp, G sharp, B and D sharp; a bronze bell's partials, struck by an air ringer). How far off each is heard is its
+`attenuation_distance` in `sounds.json`. The engine's are `stock.engine_run`, a loop of the engine at 525
 rpm that the game plays from 0.6 of its speed at an idle to 1.71 in notch 8, and `stock.engine_crank`, five seconds:
 the starter's clack and growl, the cylinders catching, the starter dropping out at two and a half, and the engine
 picking up to its idle, which it's at from a little after four; the loop comes in under its last second. They aren't

@@ -1994,8 +1994,8 @@ final class StockGameTests {
     // handle it meets first, and each handle is to be seen in each of its places.
     static void leverAim(GameTestHelper helper) {
         double px = StockDefinition.PX, margin = 1.5 * px, far = 4.5;
-        StockDefinition.Lever low = new StockDefinition.Lever(StockDefinition.Control.THROTTLE, "low", "lever_low", 0, 0.5, 0, 90);
-        StockDefinition.Lever high = new StockDefinition.Lever(StockDefinition.Control.REVERSER, "high", "lever_high", 0, 0.5, 0, 0);
+        StockDefinition.Lever low = new StockDefinition.Lever(StockDefinition.Control.THROTTLE, "low", "lever_low", 0, 0.5, 0, 90, Vec3d.ZERO);
+        StockDefinition.Lever high = new StockDefinition.Lever(StockDefinition.Control.REVERSER, "high", "lever_high", 0, 0.5, 0, 0, Vec3d.ZERO);
         List<StockDefinition.Lever> bars = List.of(low, high);
         StockDefinition stand = withLevers(helper, bars);
         List<StockModel.Piece> barPieces = model(stand, box("lever_low.bar", 0, 10, 0, 6, 11, 1) + box("lever_high.bar", 0, 13.5, 0, 6, 14.5, 1)).levers();
@@ -2098,6 +2098,99 @@ final class StockGameTests {
         helper.succeed();
     }
 
+    // Every locomotive has a horn and a bell, which its driver works from the seat: the horn sounds while they sound
+    // it, and stops when they let go or get up; the bell rings from one press to the next, is saved ringing, and rings
+    // on when they've got out. A control stand can have handles for the two, which anyone in reach of them works, as
+    // no data pack's stock has yet: in the definition they've two places and are pressed, not moved a place at a time,
+    // and a handle may slide as well as swing, or instead, and is aimed at where it has slid to.
+    static void hornAndBell(GameTestHelper helper) {
+        double px = StockDefinition.PX, margin = 1.5 * px, far = 4.5;
+        String horn = "{\"control\": \"horn\", \"name\": \"horn\", \"group\": \"lever_horn\", \"pivot\": [8, 80], \"swing\": [0, -30]}";
+        String bell = "{\"control\": \"bell\", \"name\": \"bell\", \"group\": \"lever_bell\", \"pivot\": [8, 80], \"slide\": [-1.5, 0, 0]}";
+        String throttle = "{\"control\": \"throttle\", \"name\": \"throttle\", \"group\": \"lever_throttle\", \"pivot\": [0, 0.5], \"swing\": [0, 90],"
+                + " \"slide\": [4, 0, 0]}";
+        StockDefinition.Cab cab = StockDefinition.Cab.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("{\"seat\": [24, 66, 93], \"levers\": [" + horn + ", " + bell
+                + ", " + throttle + "]}")).getOrThrow();
+        StockDefinition.Lever hornLever = cab.lever(StockDefinition.Control.HORN).orElseThrow(), bellLever = cab.lever(StockDefinition.Control.BELL).orElseThrow();
+        StockDefinition.Lever both = cab.lever(StockDefinition.Control.THROTTLE).orElseThrow();
+        helper.assertTrue(StockDefinition.Control.HORN.places() == 2 && StockDefinition.Control.BELL.places() == 2 && StockDefinition.Control.HORN.pressed()
+                && StockDefinition.Control.BELL.pressed() && !StockDefinition.Control.THROTTLE.pressed() && !StockDefinition.Control.REVERSER.pressed()
+                && !StockDefinition.Control.BRAKE.pressed(), Component.literal("a horn's and a bell's handles have two places, and are pressed"));
+        helper.assertTrue(hornLever.from() == 0 && hornLever.to() == -30 && hornLever.slide().equals(Vec3d.ZERO) && near(hornLever.angle(0.5), -15),
+                Component.literal("a handle that swings and doesn't slide, got " + hornLever));
+        helper.assertTrue(bellLever.from() == 0 && bellLever.to() == 0 && bellLever.slide().equals(new Vec3d(-1.5, 0, 0)) && bellLever.angle(1) == 0
+                && bellLever.slid(0).length() == 0 && near(bellLever.slid(0.5).x(), -0.75) && near(bellLever.slid(2).x(), -1.5),
+                Component.literal("a knob that slides and doesn't swing, got " + bellLever));
+        String written = StockDefinition.Cab.CODEC.encodeStart(JsonOps.INSTANCE, cab).getOrThrow().toString();
+        helper.assertTrue(StockDefinition.Cab.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(written)).getOrThrow().equals(cab),
+                Component.literal("a cab is read back as it was written, from " + written));
+        helper.assertTrue(StockDefinition.Cab.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString("{\"seat\": [24, 66, 93], \"levers\": [" + bell + ", " + bell + "]}"))
+                .isError(), Component.literal("a bell has one handle"));
+
+        // The knob is aimed at where it's slid to: pushed in, it's 1.5 px further off.
+        StockDefinition handled = withLevers(helper, cab.levers());
+        List<StockModel.Piece> pieces = model(handled, box("lever_bell.knob", 6, 10, 79, 8, 12, 81) + box("lever_throttle.bar", 0, 10, 0, 6, 11, 1)).levers();
+        helper.assertTrue(pieces.size() == 3 && pieces.get(0).bounds() == null && pieces.get(1).quads() == 6, Component.literal("the model has the knob, and no horn handle"));
+        Vec3d left = new Vec3d(-1, 0, 0);
+        LeverAim.Aim out = LeverAim.find(cab.levers(), pieces, lever -> 0, new Vec3d(20 * px, 11 * px, 80 * px), left, far, margin);
+        LeverAim.Aim in = LeverAim.find(cab.levers(), pieces, lever -> 1, new Vec3d(20 * px, 11 * px, 80 * px), left, far, margin);
+        helper.assertTrue(out != null && out.lever() == 1 && near(out.at(), 12 * px) && in != null && in.lever() == 1 && near(in.at(), 13.5 * px),
+                Component.literal("the knob out and pushed in, got " + out + " and " + in));
+        // A handle with both is swung and then slid: the bar, swung a quarter turn to stand out forward, is 4 px to the
+        // right of where that leaves it.
+        LeverAim.Aim swungAndSlid = LeverAim.find(cab.levers(), pieces, lever -> 1, new Vec3d(20 * px, 10.5 * px, -3 * px), left, far, margin);
+        helper.assertTrue(swungAndSlid != null && swungAndSlid.lever() == 2 && near(swungAndSlid.at(), 15.5 * px), Component.literal("swung, then slid, got " + swungAndSlid));
+        helper.assertTrue(near(stood(both, 1, new Vec3d(6 * px, 10 * px, 0.5 * px)).x(), 4 * px) && near(stood(both, 1, new Vec3d(6 * px, 10 * px, 0.5 * px)).z(), -5.5 * px),
+                Component.literal("as it's drawn"));
+
+        // On the track. From far off nobody works either. Standing by the control stand, a player works the handles
+        // of a stand that has them, and nothing of one that hasn't.
+        line(helper, 0, 19, 1);
+        Vehicle vehicle = place(helper, MIDDLE, EAST);
+        LocomotiveEntity locomotive = (LocomotiveEntity) entity(helper, vehicle);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        StockDefinition plain = withLevers(helper, List.of());
+        Vec3d away = vehicle.pose().point(new Vec3d(0, 51, 400)), beside = vehicle.pose().point(new Vec3d(16, 54, 90));
+        player.setPos(away.x(), away.y(), away.z());
+        helper.assertFalse(locomotive.works(player, handled, StockDefinition.Control.HORN) || locomotive.works(player, handled, StockDefinition.Control.BELL)
+                || locomotive.horn(player, true) || locomotive.hornSounding() || locomotive.bell(player) || vehicle.bell() || locomotive.bellRinging(),
+                Component.literal("the horn and the bell aren't worked from far off"));
+        player.setPos(beside.x(), beside.y(), beside.z());
+        helper.assertTrue(locomotive.works(player, handled, StockDefinition.Control.HORN) && locomotive.works(player, handled, StockDefinition.Control.BELL),
+                Component.literal("in reach of their handles, they are"));
+        helper.assertFalse(locomotive.works(player, plain, StockDefinition.Control.HORN) || locomotive.works(player, plain, StockDefinition.Control.BELL),
+                Component.literal("but not where the stand has no handles for them"));
+        helper.assertFalse(locomotive.lever(player, StockDefinition.Control.HORN, 1) || locomotive.lever(player, StockDefinition.Control.BELL, 1),
+                Component.literal("and they aren't moved a place at a time"));
+
+        // From the seat, on any locomotive: the horn sounds while its driver sounds it.
+        player.setPos(locomotive.getPassengerRidingPosition(player));
+        helper.assertTrue(locomotive.sit(player) && locomotive.works(player, plain, StockDefinition.Control.HORN) && locomotive.works(player, plain, StockDefinition.Control.BELL),
+                Component.literal("the driver works both from the seat"));
+        helper.assertTrue(locomotive.horn(player, true) && locomotive.hornSounding() && locomotive.place(StockDefinition.Control.HORN) == 1,
+                Component.literal("the horn sounds"));
+        helper.assertTrue(!locomotive.horn(player, false) && !locomotive.hornSounding() && locomotive.place(StockDefinition.Control.HORN) == 0,
+                Component.literal("and stops when it's let go"));
+        // The bell rings from one press to the next, and is saved ringing.
+        helper.assertTrue(locomotive.bell(player) && vehicle.bell() && locomotive.bellRinging() && locomotive.place(StockDefinition.Control.BELL) == 1,
+                Component.literal("the bell rings"));
+        Vehicle saved = Vehicle.CODEC.parse(NbtOps.INSTANCE, Vehicle.CODEC.encodeStart(NbtOps.INSTANCE, vehicle).getOrThrow()).getOrThrow();
+        helper.assertTrue(saved.bell(), Component.literal("and is saved ringing"));
+        // The driver gets up and goes with the horn sounding: it stops, and the bell rings on.
+        helper.assertTrue(locomotive.horn(player, true) && locomotive.hornSounding(), Component.literal("the horn sounds again"));
+        player.stopRiding();
+        player.setPos(away.x(), away.y(), away.z());
+        locomotive.tick();
+        helper.assertTrue(!locomotive.hornSounding() && locomotive.bellRinging() && vehicle.bell(), Component.literal("the horn stops with its driver gone, and the bell rings on"));
+        helper.assertFalse(locomotive.bell(player) || !vehicle.bell(), Component.literal("nor is the bell stopped from far off"));
+        player.setPos(locomotive.getPassengerRidingPosition(player));
+        helper.assertTrue(locomotive.sit(player) && locomotive.bell(player) && !vehicle.bell() && !locomotive.bellRinging() && locomotive.place(StockDefinition.Control.BELL) == 0,
+                Component.literal("back in the seat, another press stops it"));
+        player.stopRiding();
+        vehicle.setControls(0, 0, Vehicle.NOTCHES);
+        done(helper, vehicle);
+    }
+
     // The MP15DC's definition with other handles on its control stand: stock no data pack has.
     private static StockDefinition withLevers(GameTestHelper helper, List<StockDefinition.Lever> levers) {
         StockDefinition base = mp15dc(helper);
@@ -2125,11 +2218,12 @@ final class StockGameTests {
     }
 
     // Where a point of a handle's model is with the handle some share of the way from its first place to its last:
-    // swung about its shaft, as the renderer draws it.
+    // swung about its shaft and then slid, as the renderer draws it.
     private static Vec3d stood(StockDefinition.Lever lever, double share, Vec3d point) {
         double angle = Math.toRadians(lever.angle(share)), cos = Math.cos(angle), sin = Math.sin(angle);
         double x = point.x() - lever.pivotX() * StockDefinition.PX, z = point.z() - lever.pivotZ() * StockDefinition.PX;
-        return new Vec3d(lever.pivotX() * StockDefinition.PX + x * cos + z * sin, point.y(), lever.pivotZ() * StockDefinition.PX - x * sin + z * cos);
+        return new Vec3d(lever.pivotX() * StockDefinition.PX + x * cos + z * sin, point.y(), lever.pivotZ() * StockDefinition.PX - x * sin + z * cos)
+                .add(lever.slid(share).scale(StockDefinition.PX));
     }
 
     // The handle a look meets first, and how far along the look: found the plain way, every face of every handle put

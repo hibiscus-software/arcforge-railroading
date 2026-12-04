@@ -32,6 +32,20 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> ENGINE_CRANK = SOUND_EVENTS.register("stock.engine_crank",
             () -> SoundEvent.createFixedRangeEvent(ArcforgeRailroading.id("stock.engine_crank"), 32));
 
+    // A locomotive's horn, which is three sounds: coming on, held (a loop), and let go, with its echo; and its bell
+    // ringing, a loop. The clients play them, by what the server says of each locomotive (the client's SignalSound).
+    // The horn is heard from as far off as a locomotive is seen from, the bell from a few dozen blocks: how far is
+    // each sound's attenuation_distance in sounds.json, which these ranges repeat. tools/horn_bell_sound_gen.py makes
+    // them.
+    public static final DeferredHolder<SoundEvent, SoundEvent> HORN_START = SOUND_EVENTS.register("stock.horn_start",
+            () -> SoundEvent.createFixedRangeEvent(ArcforgeRailroading.id("stock.horn_start"), 192));
+    public static final DeferredHolder<SoundEvent, SoundEvent> HORN = SOUND_EVENTS.register("stock.horn",
+            () -> SoundEvent.createFixedRangeEvent(ArcforgeRailroading.id("stock.horn"), 192));
+    public static final DeferredHolder<SoundEvent, SoundEvent> HORN_END = SOUND_EVENTS.register("stock.horn_end",
+            () -> SoundEvent.createFixedRangeEvent(ArcforgeRailroading.id("stock.horn_end"), 192));
+    public static final DeferredHolder<SoundEvent, SoundEvent> BELL = SOUND_EVENTS.register("stock.bell",
+            () -> SoundEvent.createFixedRangeEvent(ArcforgeRailroading.id("stock.bell"), 48));
+
     // A handle on a locomotive's control stand going into its next place.
     public static final DeferredHolder<SoundEvent, SoundEvent> LEVER = register("stock.lever");
 

@@ -122,12 +122,16 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
             if (chair != null) {
                 turned(collector, poseStack, types, model.chair(), state.chair, chair.pivotX(), chair.pivotZ(), light);
             }
-            // And each handle on the control stand, swung on its shaft to where it's set.
+            // And each handle on the control stand, swung on its shaft and slid to where it's set.
             List<StockDefinition.Lever> levers = definition.cab().map(StockDefinition.Cab::levers).orElse(List.of());
             for (int i = 0; i < levers.size() && i < model.levers().size(); i++) {
                 StockDefinition.Lever lever = levers.get(i);
-                turned(collector, poseStack, types, model.levers().get(i), (float) Math.toRadians(lever.angle(state.levers[lever.control().ordinal()])),
-                        lever.pivotX(), lever.pivotZ(), light);
+                float share = state.levers[lever.control().ordinal()];
+                Vec3d slid = lever.slid(share).scale(StockDefinition.PX);
+                poseStack.pushPose();
+                poseStack.translate(slid.x(), slid.y(), slid.z());
+                turned(collector, poseStack, types, model.levers().get(i), (float) Math.toRadians(lever.angle(share)), lever.pivotX(), lever.pivotZ(), light);
+                poseStack.popPose();
             }
             poseStack.popPose();
             submit(collector, poseStack, types, model.front(), body, definition, definition.trucks().front(), state.frontForward, state.wheelTurn, light);

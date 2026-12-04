@@ -16,7 +16,7 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // Which of the handles on a control stand a look is on. The handles stand close together, one above another, each a
 // thin arm at a slant: the boxes round them overlap, so a handle is found by its own shape, the faces of its model
-// where they stand now, swung about its shaft as far as its control is set.
+// where they stand now, swung about its shaft and slid as far as its control is set.
 // - A look that meets a handle's faces is on that handle: the first it meets, which is the one seen under the
 //   crosshair.
 // - A look that meets none is on the handle it passes nearest, if it passes within the margin handles are given to
@@ -47,10 +47,11 @@ public final class LeverAim {
             if (bounds == null) {
                 continue;
             }
-            // The handle as it stands is its model turned; the look is turned back the other way instead.
-            double angle = Math.toRadians(lever.angle(shares.applyAsDouble(lever)));
+            // The handle as it stands is its model turned and then slid; the look is slid and turned back the other way
+            // instead.
+            double share = shares.applyAsDouble(lever), angle = Math.toRadians(lever.angle(share));
             Vec3d pivot = new Vec3d(lever.pivotX() * StockDefinition.PX, 0, lever.pivotZ() * StockDefinition.PX);
-            Vec3d start = turned(from.subtract(pivot), -angle).add(pivot), along = turned(way, -angle);
+            Vec3d start = turned(from.subtract(lever.slid(share).scale(StockDefinition.PX)).subtract(pivot), -angle).add(pivot), along = turned(way, -angle);
             // Nowhere near it: not worth going through its faces.
             StockCollision.Box about = new StockCollision.Box(bounds.minX() - margin, bounds.minY() - margin, bounds.minZ() - margin, bounds.maxX() + margin,
                     bounds.maxY() + margin, bounds.maxZ() + margin);

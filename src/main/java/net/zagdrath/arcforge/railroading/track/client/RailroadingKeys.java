@@ -33,6 +33,14 @@ public final class RailroadingKeys {
     public static final KeyMapping ENGINE = new KeyMapping("key." + ArcforgeRailroading.MODID + ".engine", KeyConflictContext.IN_GAME,
             InputConstants.Type.KEYBOARD, InputConstants.KEY_I, CATEGORY);
 
+    // In a locomotive's cab: sounds its horn, for as long as it's held; and starts its bell ringing, and stops it. H and
+    // B, which the game and the mod's other keys leave free.
+    public static final KeyMapping HORN = new KeyMapping("key." + ArcforgeRailroading.MODID + ".horn", KeyConflictContext.IN_GAME,
+            InputConstants.Type.KEYBOARD, InputConstants.KEY_H, CATEGORY);
+
+    public static final KeyMapping BELL = new KeyMapping("key." + ArcforgeRailroading.MODID + ".bell", KeyConflictContext.IN_GAME,
+            InputConstants.Type.KEYBOARD, InputConstants.KEY_B, CATEGORY);
+
     private RailroadingKeys() {}
 
     public static void register(RegisterKeyMappingsEvent event) {
@@ -41,5 +49,7 @@ public final class RailroadingKeys {
         event.register(COUPLE);
         event.register(THROW_SWITCH);
         event.register(ENGINE);
+        event.register(HORN);
+        event.register(BELL);
     }
 }

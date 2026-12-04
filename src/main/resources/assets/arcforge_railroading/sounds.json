@@ -61,6 +61,44 @@
       }
     ]
   },
+  "stock.horn": {
+    "subtitle": "subtitles.arcforge_railroading.stock.horn",
+    "sounds": [
+      {
+        "name": "arcforge_railroading:stock/horn",
+        "stream": false,
+        "attenuation_distance": 192
+      }
+    ]
+  },
+  "stock.horn_start": {
+    "sounds": [
+      {
+        "name": "arcforge_railroading:stock/horn_start",
+        "stream": false,
+        "attenuation_distance": 192
+      }
+    ]
+  },
+  "stock.horn_end": {
+    "sounds": [
+      {
+        "name": "arcforge_railroading:stock/horn_end",
+        "stream": false,
+        "attenuation_distance": 192
+      }
+    ]
+  },
+  "stock.bell": {
+    "subtitle": "subtitles.arcforge_railroading.stock.bell",
+    "sounds": [
+      {
+        "name": "arcforge_railroading:stock/bell",
+        "stream": false,
+        "attenuation_distance": 48
+      }
+    ]
+  },
   "stock.lever": {
     "subtitle": "subtitles.arcforge_railroading.stock.lever",
     "sounds": [

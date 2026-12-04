@@ -25,6 +25,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
+import net.zagdrath.arcforge.railroading.network.BellPayload;
 import net.zagdrath.arcforge.railroading.network.StockLeverPayload;
 import net.zagdrath.arcforge.railroading.network.StockUsePayload;
 import net.zagdrath.arcforge.railroading.stock.LocomotiveEntity;
@@ -37,8 +38,9 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // The parts of stock a player works by looking at them. Its doors, which open and shut; the driver's chair, which they
 // sit down in; and its stores (its tank, a steam locomotive's bunker, an electric one's battery), which they open: all
-// with the use key. And the handles on a locomotive's control stand (its throttle, its reverser, its brake), which the
-// scroll wheel moves a place at a time, up for more.
+// with the use key. And the handles on a locomotive's control stand: its throttle, its reverser and its brake, which
+// the scroll wheel moves a place at a time, up for more; and its horn's, which sounds the horn for as long as the use
+// key is held on it, and its bell's, which each press of the use key turns on or off.
 //
 // Each client tick the part under the crosshair is found, the nearest within the player's reach with no block in the
 // way: a door by the box round its model, turned as far as it's open; the chair by the box round its own; a store by
@@ -65,6 +67,8 @@ public final class StockTargets {
     private static @Nullable Target aimed;
     // Whether the use key has been down since it last used a part: held, it doesn't use it again.
     private static boolean held;
+    // The locomotive whose horn's handle the use key is held on, by its entity's id; -1 when it isn't held on one.
+    private static int horn = -1;
 
     private StockTargets() {}
 
@@ -73,22 +77,43 @@ public final class StockTargets {
         return aimed;
     }
 
+    // The locomotive whose horn the player is sounding by its handle, by its entity's id, or -1 (StockControls tells
+    // the server).
+    public static int horn() {
+        return horn;
+    }
+
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft minecraft = Minecraft.getInstance();
         held &= minecraft.options.keyUse.isDown();
+        // A horn's handle is held for as long as the use key is, wherever the player looks meanwhile: the handle moves
+        // from under the crosshair as it's worked.
+        if (!held) {
+            horn = -1;
+        }
         aimed = minecraft.gui.screen() == null ? find(minecraft) : null;
     }
 
     public static void onInteraction(InputEvent.InteractionKeyMappingTriggered event) {
+        if (!event.isUseItem()) {
+            return;
+        }
         Target target = aimed;
-        if (target == null || target.lever() != null || !event.isUseItem()) {
+        if (horn == -1 && (target == null || target.lever() != null && !target.lever().pressed())) {
             return;
         }
         if (!held) {
             held = true;
-            ClientPacketDistributor.sendToServer(new StockUsePayload(target.stock().getId(), target.part()));
+            if (target.lever() == StockDefinition.Control.HORN) {
+                horn = target.stock().getId();
+            } else if (target.lever() == StockDefinition.Control.BELL) {
+                ClientPacketDistributor.sendToServer(new BellPayload(target.stock().getId()));
+            } else {
+                ClientPacketDistributor.sendToServer(new StockUsePayload(target.stock().getId(), target.part()));
+            }
             event.setSwingHand(true);
         } else {
+            // (Held, the key goes on holding a horn's handle, and does nothing else.)
             event.setSwingHand(false);
         }
         event.setCanceled(true);
@@ -98,7 +123,7 @@ public final class StockTargets {
     public static void onScroll(InputEvent.MouseScrollingEvent event) {
         Target target = aimed;
         // (Seen from outside, a driver's wheel is the camera's: StockCamera.)
-        if (target == null || target.lever() == null || Minecraft.getInstance().gui.screen() != null || StockCamera.zooming()) {
+        if (target == null || target.lever() == null || target.lever().pressed() || Minecraft.getInstance().gui.screen() != null || StockCamera.zooming()) {
             return;
         }
         int steps = (int) Math.signum(event.getScrollDeltaY());
@@ -175,8 +200,10 @@ public final class StockTargets {
                 if (aim != null && aim.at() < reach) {
                     reach = aim.at();
                     StockDefinition.Lever lever = levers.get(aim.lever());
-                    best = new Target(stock, 0, lever.control(), stock.partName(lever.name()), places(lever.control(), locomotive.place(lever.control())),
-                            Component.translatable(PREFIX + "scroll"));
+                    Component action = lever.control() == StockDefinition.Control.HORN ? Component.translatable(PREFIX + "sound", key)
+                            : lever.control() == StockDefinition.Control.BELL ? Component.translatable(PREFIX + (locomotive.bellRinging() ? "silence" : "ring"), key)
+                            : Component.translatable(PREFIX + "scroll");
+                    best = new Target(stock, 0, lever.control(), stock.partName(lever.name()), places(lever.control(), locomotive.place(lever.control())), action);
                 }
             }
         }
@@ -201,14 +228,16 @@ public final class StockTargets {
     }
 
     // A handle's places in a row with the one it's in picked out: that one green, the rest light grey, and the strokes
-    // between them dark grey. A throttle's or a brake's are its notches, from 0; a reverser's are named.
+    // between them dark grey. A throttle's or a brake's are its notches, from 0; a reverser's are named, and a horn's
+    // and a bell's are off and on.
     private static Component places(StockDefinition.Control control, int place) {
         MutableComponent row = Component.empty();
         for (int i = 0; i < control.places(); i++) {
             if (i > 0) {
                 row.append(Component.literal(" / ").withStyle(ChatFormatting.DARK_GRAY));
             }
-            MutableComponent name = control == StockDefinition.Control.REVERSER ? Component.translatable(STOCK + REVERSER.get(i)) : Component.literal(Integer.toString(i));
+            MutableComponent name = control == StockDefinition.Control.REVERSER ? Component.translatable(STOCK + REVERSER.get(i))
+                    : control.pressed() ? Component.translatable(STOCK + (i == 0 ? "off" : "on")) : Component.literal(Integer.toString(i));
             row.append(name.withStyle(i == place ? ChatFormatting.GREEN : ChatFormatting.GRAY));
         }
         return row;

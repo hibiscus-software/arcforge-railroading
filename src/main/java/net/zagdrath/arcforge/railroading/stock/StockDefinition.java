@@ -304,11 +304,16 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
     }
 
     // The controls a locomotive has a handle for on its stand, and how many places each handle has: a throttle's and a
-    // brake's are off and their eight notches, a reverser's are reverse, neutral and forward.
+    // brake's are off and their eight notches, a reverser's are reverse, neutral and forward, and a horn's and a bell's
+    // are off and on. The first three are moved a place at a time, with the scroll wheel. A horn's and a bell's are
+    // pressed, with the use key: the horn sounds while its handle is held, and each press of the bell's turns the bell
+    // on or off. (A locomotive has its horn and its bell without them: they have keys.)
     public enum Control implements StringRepresentable {
         THROTTLE("throttle", 9),
         REVERSER("reverser", 3),
-        BRAKE("brake", 9);
+        BRAKE("brake", 9),
+        HORN("horn", 2),
+        BELL("bell", 2);
 
         public static final Codec<Control> CODEC = StringRepresentable.fromEnum(Control::values);
 
@@ -324,28 +329,42 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
             return places;
         }
 
+        // Whether its handle is pressed, and not moved a place at a time.
+        public boolean pressed() {
+            return this == HORN || this == BELL;
+        }
+
         @Override
         public String getSerializedName() {
             return name;
         }
     }
 
-    // A handle on the control stand: which control it works, the name it goes by, the model group that swings, where
-    // its shaft stands, across and along the stock, and how far round the upright it's swung in its first place and in
-    // its last, in degrees (seen from above, positive is anticlockwise with the stock's front at the top). Between, its
-    // places are evenly spaced.
-    public record Lever(Control control, String name, String group, double pivotX, double pivotZ, double from, double to) {
+    // A handle on the control stand: which control it works, the name it goes by, the model group that moves, where
+    // its shaft stands, across and along the stock, and how it moves from its first place to its last. It swings: how
+    // far round the upright through its shaft it's swung in its first place and in its last, in degrees from where the
+    // model has it (seen from above, positive is anticlockwise with the stock's front at the top). And it slides: how
+    // far it has moved by its last place from where the model has it, which is where it is in its first, in px (a knob
+    // that's pushed in). Either may be left out, and then it doesn't; with both, it's swung and then slid. Between,
+    // its places are evenly spaced.
+    public record Lever(Control control, String name, String group, double pivotX, double pivotZ, double from, double to, Vec3d slide) {
         static final Codec<Lever> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Control.CODEC.fieldOf("control").forGetter(Lever::control),
                 Codec.STRING.fieldOf("name").forGetter(Lever::name),
                 Codec.STRING.fieldOf("group").forGetter(Lever::group),
                 Codec.DOUBLE.listOf(2, 2).fieldOf("pivot").forGetter(lever -> List.of(lever.pivotX, lever.pivotZ)),
-                Codec.doubleRange(-180, 180).listOf(2, 2).fieldOf("swing").forGetter(lever -> List.of(lever.from, lever.to))
-        ).apply(i, (control, name, group, pivot, swing) -> new Lever(control, name, group, pivot.get(0), pivot.get(1), swing.get(0), swing.get(1))));
+                Codec.doubleRange(-180, 180).listOf(2, 2).optionalFieldOf("swing", List.of(0.0, 0.0)).forGetter(lever -> List.of(lever.from, lever.to)),
+                VECTOR.optionalFieldOf("slide", Vec3d.ZERO).forGetter(Lever::slide)
+        ).apply(i, (control, name, group, pivot, swing, slide) -> new Lever(control, name, group, pivot.get(0), pivot.get(1), swing.get(0), swing.get(1), slide)));
 
         // How far round it's swung, in degrees, some share of the way from its first place to its last.
         public double angle(double share) {
             return from + (to - from) * Math.clamp(share, 0, 1);
+        }
+
+        // And how far it's slid, in px.
+        public Vec3d slid(double share) {
+            return slide.scale(Math.clamp(share, 0, 1));
         }
     }
 
@@ -354,7 +373,7 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
     // ground beside the locomotive; the chair itself, if the model has one; and the handles on its control stand that
     // the model has, one at most for each control.
     public record Cab(Vec3d seat, Optional<Vec3d> exit, Optional<Chair> chair, List<Lever> levers) {
-        static final Codec<Cab> CODEC = RecordCodecBuilder.<Cab>create(i -> i.group(
+        public static final Codec<Cab> CODEC = RecordCodecBuilder.<Cab>create(i -> i.group(
                 VECTOR.fieldOf("seat").forGetter(Cab::seat),
                 VECTOR.optionalFieldOf("exit").forGetter(Cab::exit),
                 Chair.CODEC.optionalFieldOf("chair").forGetter(Cab::chair),

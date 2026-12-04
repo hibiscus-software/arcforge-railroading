@@ -31,6 +31,7 @@ import net.zagdrath.arcforge.railroading.train.Vehicle;
 // What a locomotive's engine looks and sounds like, on each client, each tick, from what the server says of the engine
 // (what it's doing, how warm it is, how long it's been idling) and where the throttle is:
 // - its sound (EngineSound): cranking while it's started, then running, higher and louder notch by notch;
+// - its horn and its bell (SignalSound), while the server says the one is sounding and the other ringing;
 // - its exhaust (ExhaustParticle), out of the top of each stack its definition gives. How much there is, and how fast
 //   it leaves, goes with the throttle's notch. Its colour says how the engine's burning:
 //   - white, and thick, from a cold engine: started cold, or idling cold. It thins and greys as the engine warms;
@@ -46,6 +47,8 @@ import net.zagdrath.arcforge.railroading.train.Vehicle;
 public final class StockEffects {
     // The sounds playing, by the locomotive's entity's id.
     private static final Map<Integer, EngineSound> RUNNING = new HashMap<>(), CRANKING = new HashMap<>();
+    // And each horn's held chord, while the horn sounds, and each bell.
+    private static final Map<Integer, SignalSound> HORNS = new HashMap<>(), BELLS = new HashMap<>();
     // And each locomotive's throttle as it was last tick, and how black its exhaust is from having been opened.
     private static final Map<Integer, float[]> SURGES = new HashMap<>();
     // Each locomotive's exhaust as last worked out, and the part of a puff each owes from the frames before.
@@ -97,6 +100,8 @@ public final class StockEffects {
         if (level == null) {
             RUNNING.clear();
             CRANKING.clear();
+            HORNS.clear();
+            BELLS.clear();
             SURGES.clear();
             PLUMES.clear();
             return;
@@ -106,12 +111,15 @@ public final class StockEffects {
         }
         RUNNING.values().removeIf(sound -> sound.isStopped() || sound.locomotive().isRemoved());
         CRANKING.values().removeIf(sound -> sound.isStopped() || sound.locomotive().isRemoved());
+        HORNS.values().removeIf(sound -> sound.isStopped() || sound.locomotive().isRemoved());
+        BELLS.values().removeIf(sound -> sound.isStopped() || sound.locomotive().isRemoved());
         SURGES.keySet().removeIf(id -> level.getEntity(id) == null);
         PLUMES.keySet().removeIf(id -> !(level.getEntity(id) instanceof LocomotiveEntity locomotive) || locomotive.engine() == Vehicle.ENGINE_OFF);
         for (Entity entity : level.entitiesForRendering()) {
             if (!(entity instanceof LocomotiveEntity locomotive)) {
                 continue;
             }
+            signals(minecraft.getSoundManager(), locomotive);
             float surge = surge(locomotive);
             if (locomotive.engine() != Vehicle.ENGINE_OFF) {
                 boolean cranking = locomotive.engine() == Vehicle.ENGINE_STARTING;
@@ -152,6 +160,46 @@ public final class StockEffects {
         }
         playing.put(locomotive.getId(), next);
         sounds.play(next);
+    }
+
+    // Has a locomotive's horn and its bell heard while they're going. The horn comes on with its start, and the loop of
+    // its held chord with it, which waits for the start; let go, its end is played, and the loop dies away under that
+    // by itself. The bell is a loop, which dies away by itself once the bell is turned off. As with the engine, a loop
+    // the sound engine dropped is started again, and one whose locomotive the player has sat down in or got up from
+    // is started over as its driver hears it, or as everyone else does.
+    private static void signals(SoundManager sounds, LocomotiveEntity locomotive) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        boolean own = player != null && player.getVehicle() == locomotive;
+        int id = locomotive.getId();
+        SignalSound horn = HORNS.get(id);
+        boolean alive = horn != null && horn.locomotive() == locomotive && !horn.isStopped() && sounds.isActive(horn);
+        if (locomotive.hornSounding()) {
+            if (!alive || horn.own() != own) {
+                SignalSound next = new SignalSound(locomotive, SignalSound.Part.HORN, own, horn == null);
+                if (horn == null) {
+                    sounds.play(new SignalSound(locomotive, SignalSound.Part.HORN_START, own, false));
+                } else if (alive) {
+                    next.takeOver(horn);
+                }
+                HORNS.put(id, next);
+                sounds.play(next);
+            }
+        } else if (horn != null) {
+            HORNS.remove(id);
+            if (alive) {
+                sounds.play(new SignalSound(locomotive, SignalSound.Part.HORN_END, own, false));
+            }
+        }
+        SignalSound bell = BELLS.get(id);
+        alive = bell != null && bell.locomotive() == locomotive && !bell.isStopped() && sounds.isActive(bell);
+        if (locomotive.bellRinging() && (!alive || bell.own() != own)) {
+            SignalSound next = new SignalSound(locomotive, SignalSound.Part.BELL, own, false);
+            if (alive) {
+                next.takeOver(bell);
+            }
+            BELLS.put(id, next);
+            sounds.play(next);
+        }
     }
 
     // What a locomotive's exhaust is like this tick.
