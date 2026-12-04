@@ -10,12 +10,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.ToDoubleFunction;
 
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
@@ -61,6 +63,7 @@ import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
 import net.zagdrath.arcforge.railroading.registry.ModBlocks;
 import net.zagdrath.arcforge.railroading.registry.ModRegistries;
 import net.zagdrath.arcforge.railroading.stock.StockStoreMenu;
+import net.zagdrath.arcforge.railroading.stock.client.LeverAim;
 import net.zagdrath.arcforge.railroading.stock.LocomotiveEntity;
 import net.zagdrath.arcforge.railroading.stock.RollingStockEntity;
 import net.zagdrath.arcforge.railroading.stock.StockCollision;
@@ -1981,6 +1984,192 @@ final class StockGameTests {
                 Component.literal("with the locomotive taken off, the car is a train of its own, braked"));
         helper.assertFalse(trains.trains().contains(train), Component.literal("and the old train is gone"));
         done(helper, car);
+    }
+
+    // The handles on a control stand are aimed at by their own shapes, not by the boxes round them, which overlap. Two
+    // bars one above the other, 2.5 px apart: a look that meets one is on it; one that passes between them is on the
+    // nearer, if it passes within the margin; and a bar that's swung is found where it stands. Then every locomotive's
+    // own handles, from the driver's eyes in the chair and from standing on the cab's floor: a look at any part of a
+    // handle that's to be seen from there, in each of the handle's places and wherever the others are set, is on the
+    // handle it meets first, and each handle is to be seen in each of its places.
+    static void leverAim(GameTestHelper helper) {
+        double px = StockDefinition.PX, margin = 1.5 * px, far = 4.5;
+        StockDefinition.Lever low = new StockDefinition.Lever(StockDefinition.Control.THROTTLE, "low", "lever_low", 0, 0.5, 0, 90);
+        StockDefinition.Lever high = new StockDefinition.Lever(StockDefinition.Control.REVERSER, "high", "lever_high", 0, 0.5, 0, 0);
+        List<StockDefinition.Lever> bars = List.of(low, high);
+        StockDefinition stand = withLevers(helper, bars);
+        List<StockModel.Piece> barPieces = model(stand, box("lever_low.bar", 0, 10, 0, 6, 11, 1) + box("lever_high.bar", 0, 13.5, 0, 6, 14.5, 1)).levers();
+        ToDoubleFunction<StockDefinition.Lever> first = lever -> 0, last = lever -> 1;
+        Vec3d back = new Vec3d(0, 0, -1);
+        LeverAim.Aim met = LeverAim.find(bars, barPieces, first, new Vec3d(3 * px, 10.5 * px, 20 * px), back, far, margin);
+        helper.assertTrue(met != null && met.lever() == 0 && near(met.at(), 19 * px), Component.literal("a look at the lower bar is on it, at its face, got " + met));
+        met = LeverAim.find(bars, barPieces, first, new Vec3d(3 * px, 14 * px, 20 * px), back, far, margin);
+        helper.assertTrue(met != null && met.lever() == 1 && near(met.at(), 19 * px), Component.literal("and one at the upper bar on that, got " + met));
+        // Between them: 2.5 px, so some of it is within the margin of both.
+        for (double[] between : new double[][] {{11.4, 0}, {11.9, 0}, {12.2, 0}, {12.3, 1}, {13.1, 1}, {15.9, 1}}) {
+            LeverAim.Aim passed = LeverAim.find(bars, barPieces, first, new Vec3d(3 * px, between[0] * px, 20 * px), back, far, margin);
+            helper.assertTrue(passed != null && passed.lever() == (int) between[1], Component.literal("a look past them at " + between[0] + " px is on the nearer, got " + passed));
+        }
+        helper.assertTrue(LeverAim.find(bars, barPieces, first, new Vec3d(3 * px, 16.1 * px, 20 * px), back, far, margin) == null
+                && LeverAim.find(bars, barPieces, first, new Vec3d(3 * px, 8.4 * px, 20 * px), back, far, margin) == null
+                && LeverAim.find(bars, barPieces, first, new Vec3d(8 * px, 10.5 * px, 20 * px), back, far, margin) == null,
+                Component.literal("a look that passes further off than the margin is on neither"));
+        helper.assertTrue(LeverAim.find(bars, barPieces, first, new Vec3d(3 * px, 10.5 * px, 20 * px), back, 17 * px, margin) == null,
+                Component.literal("nor is one that stops short of them by more than the margin"));
+        met = LeverAim.find(bars, barPieces, first, new Vec3d(3 * px, 10.5 * px, 20 * px), back, 18 * px, margin);
+        helper.assertTrue(met != null && met.lever() == 0 && near(met.at(), 18 * px), Component.literal("one that stops within the margin of a bar is on it, got " + met));
+        // A look that passes close over the lower bar and meets the upper one is on the one it meets.
+        Vec3d under = new Vec3d(3 * px, 11.5 * px, 6 * px);
+        met = LeverAim.find(bars, barPieces, first, under, new Vec3d(3 * px, 14 * px, px).subtract(under).normalize(), far, margin);
+        helper.assertTrue(met != null && met.lever() == 1, Component.literal("a look that meets a bar is on it, however near it passes another, got " + met));
+        // In its last place the lower bar is swung a quarter turn about its shaft, to stand out forward: it's found
+        // there, and not where it was.
+        helper.assertTrue(LeverAim.find(bars, barPieces, last, new Vec3d(3 * px, 10.5 * px, 20 * px), back, far, margin) == null,
+                Component.literal("swung, the bar isn't where it was"));
+        met = LeverAim.find(bars, barPieces, last, new Vec3d(20 * px, 10.5 * px, -3 * px), new Vec3d(-1, 0, 0), far, margin);
+        helper.assertTrue(met != null && met.lever() == 0 && near(met.at(), 19.5 * px), Component.literal("it's where it's swung to, got " + met));
+        helper.assertTrue(LeverAim.find(bars, barPieces, first, new Vec3d(20 * px, 10.5 * px, -3 * px), new Vec3d(-1, 0, 0), far, margin) == null,
+                Component.literal("and wasn't there before"));
+
+        for (ResourceKey<StockDefinition> stock : List.of(MP15DC, GP38_2, SD9043MAC, SD60M)) {
+            StockDefinition definition = ModRegistries.stock(helper.getLevel().registryAccess(), stock);
+            helper.assertTrue(definition != null && definition.cab().isPresent(), Component.literal(stock.identifier() + " has a cab"));
+            StockDefinition.Cab cab = definition.cab().get();
+            StockModel model = model(helper, definition);
+            List<StockDefinition.Lever> levers = cab.levers();
+            List<StockModel.Piece> pieces = model.levers();
+            helper.assertTrue(!levers.isEmpty() && pieces.size() == levers.size(), Component.literal(stock.identifier() + " has handles"));
+            List<StockCollision.Box> walls = new ArrayList<>(model.body().boxes());
+            model.doors().forEach(door -> walls.addAll(door.boxes()));
+            // The driver's eyes, a block above the seat; those of someone stood by the chair, higher and nearer the cab's
+            // middle; and those of someone standing where the driver gets up, which can be behind the stand.
+            List<Vec3d> eyes = new ArrayList<>(List.of(cab.seat().add(new Vec3d(0, 16, 0)).scale(px),
+                    cab.seat().add(new Vec3d(cab.seat().x() < 0 ? 8 : -8, 24, 0)).scale(px)));
+            cab.exit().ifPresent(exit -> eyes.add(exit.scale(px).add(new Vec3d(0, 1.62, 0))));
+            for (int where = 0; where < eyes.size(); where++) {
+                Vec3d eye = eyes.get(where);
+                int seenFrom = 0;
+                for (int i = 0; i < levers.size(); i++) {
+                    StockDefinition.Lever lever = levers.get(i);
+                    for (int place = 0; place < lever.control().places(); place++) {
+                        double set = place / (lever.control().places() - 1.0);
+                        int seen = 0;
+                        for (double others : new double[] {0, 0.5, 1}) {
+                            ToDoubleFunction<StockDefinition.Lever> shares = other -> other == lever ? set : others;
+                            for (StockModel.Mesh mesh : pieces.get(i).meshes()) {
+                                float[] v = mesh.vertices();
+                                for (int quad = 0; quad + 4 * StockModel.STRIDE <= v.length; quad += 4 * StockModel.STRIDE) {
+                                    // Looks at one of the handle's faces, where the handle stands: at its middle, and at a
+                                    // point of it nearer its first corners.
+                                    for (double[] weights : new double[][] {{0.25, 0.25, 0.25, 0.25}, {0.4, 0.3, 0.2, 0.1}}) {
+                                        Vec3d spot = Vec3d.ZERO;
+                                        for (int corner = 0; corner < 4; corner++) {
+                                            int at = quad + corner * StockModel.STRIDE;
+                                            spot = spot.add(new Vec3d(v[at], v[at + 1], v[at + 2]).scale(weights[corner]));
+                                        }
+                                        Vec3d way = stood(lever, set, spot).subtract(eye).normalize();
+                                        double[] truly = firstMet(levers, pieces, shares, eye, way);
+                                        double clear = Math.min(far, StockCollision.meets(walls, eye, way, null) + px);
+                                        if (truly[1] > clear) {
+                                            // Behind the stand's own face, or a wall: not to be seen.
+                                            continue;
+                                        }
+                                        // (To a thousandth of a px: the model's corners are rounded off, and a face of four
+                                        // isn't quite flat.)
+                                        LeverAim.Aim aim = LeverAim.find(levers, pieces, shares, eye, way, clear, margin);
+                                        helper.assertTrue(aim != null && aim.lever() == (int) truly[0] && Math.abs(aim.at() - truly[1]) < 1e-4,
+                                                Component.literal("a look from " + eye + " at the " + lever.name() + " of " + stock.identifier() + " in place " + place
+                                                        + " is on the " + levers.get((int) truly[0]).name() + " at " + truly[1] + ", got " + aim));
+                                        seen += (int) truly[0] == i ? 1 : 0;
+                                    }
+                                }
+                            }
+                        }
+                        // From the seat every handle is seen, wherever it's set.
+                        helper.assertTrue(seen > 0 || where > 0, Component.literal("the " + lever.name() + " of " + stock.identifier() + " in place " + place
+                                + " is seen from the seat, " + eye));
+                        seenFrom += seen;
+                    }
+                }
+                // And by someone stood by the chair, some of them are.
+                helper.assertTrue(seenFrom > 0 || where > 1, Component.literal("the handles of " + stock.identifier() + " are seen from " + eye));
+            }
+        }
+        helper.succeed();
+    }
+
+    // The MP15DC's definition with other handles on its control stand: stock no data pack has.
+    private static StockDefinition withLevers(GameTestHelper helper, List<StockDefinition.Lever> levers) {
+        StockDefinition base = mp15dc(helper);
+        StockDefinition.Cab cab = base.cab().get();
+        return new StockDefinition(base.kind(), base.model(), base.texture(), base.bounds(), base.bodyWidth(), base.wheelRadius(), base.trucks(), base.couplers(),
+                base.mass(), base.engine(), Optional.of(new StockDefinition.Cab(cab.seat(), cab.exit(), cab.chair(), levers)), base.doors(), base.tank());
+    }
+
+    // A model made of what a test writes for it, split up as a definition says.
+    private static StockModel model(StockDefinition definition, String obj) {
+        try {
+            return StockModel.read(new BufferedReader(new StringReader(obj)), definition);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    // A box as an OBJ object, in px: its eight corners and its six faces, wound anticlockwise seen from outside.
+    private static String box(String name, double x0, double y0, double z0, double x1, double y1, double z1) {
+        StringBuilder obj = new StringBuilder("o " + name + "\n");
+        for (double z : new double[] {z0, z1}) {
+            obj.append("v " + x0 + " " + y0 + " " + z + "\nv " + x1 + " " + y0 + " " + z + "\nv " + x1 + " " + y1 + " " + z + "\nv " + x0 + " " + y1 + " " + z + "\n");
+        }
+        return obj.append("f -8 -5 -6 -7\nf -4 -3 -2 -1\nf -8 -4 -1 -5\nf -7 -6 -2 -3\nf -8 -7 -3 -4\nf -5 -1 -2 -6\n").toString();
+    }
+
+    // Where a point of a handle's model is with the handle some share of the way from its first place to its last:
+    // swung about its shaft, as the renderer draws it.
+    private static Vec3d stood(StockDefinition.Lever lever, double share, Vec3d point) {
+        double angle = Math.toRadians(lever.angle(share)), cos = Math.cos(angle), sin = Math.sin(angle);
+        double x = point.x() - lever.pivotX() * StockDefinition.PX, z = point.z() - lever.pivotZ() * StockDefinition.PX;
+        return new Vec3d(lever.pivotX() * StockDefinition.PX + x * cos + z * sin, point.y(), lever.pivotZ() * StockDefinition.PX - x * sin + z * cos);
+    }
+
+    // The handle a look meets first, and how far along the look: found the plain way, every face of every handle put
+    // where it stands and cut in two triangles, for LeverAim to be checked against. No handle is -1.
+    private static double[] firstMet(List<StockDefinition.Lever> levers, List<StockModel.Piece> pieces, ToDoubleFunction<StockDefinition.Lever> shares, Vec3d from,
+            Vec3d way) {
+        double[] first = {-1, Double.POSITIVE_INFINITY};
+        for (int i = 0; i < levers.size(); i++) {
+            StockDefinition.Lever lever = levers.get(i);
+            double share = shares.applyAsDouble(lever);
+            for (StockModel.Mesh mesh : pieces.get(i).meshes()) {
+                float[] v = mesh.vertices();
+                for (int quad = 0; quad + 4 * StockModel.STRIDE <= v.length; quad += 4 * StockModel.STRIDE) {
+                    Vec3d[] corners = new Vec3d[4];
+                    for (int corner = 0; corner < 4; corner++) {
+                        int at = quad + corner * StockModel.STRIDE;
+                        corners[corner] = stood(lever, share, new Vec3d(v[at], v[at + 1], v[at + 2]));
+                    }
+                    for (int[] triangle : new int[][] {{0, 1, 2}, {0, 2, 3}}) {
+                        Vec3d a = corners[triangle[0]], ab = corners[triangle[1]].subtract(a), ac = corners[triangle[2]].subtract(a);
+                        Vec3d p = cross(way, ac);
+                        double det = ab.dot(p);
+                        if (Math.abs(det) < 1e-15) {
+                            continue;
+                        }
+                        Vec3d to = from.subtract(a), q = cross(to, ab);
+                        double u = to.dot(p) / det, w = way.dot(q) / det, at = ac.dot(q) / det;
+                        // (A look at the middle of a face is along the line its two triangles meet at: on both.)
+                        if (u >= -1e-9 && w >= -1e-9 && u + w <= 1 + 1e-9 && at >= 0 && at < first[1]) {
+                            first = new double[] {i, at};
+                        }
+                    }
+                }
+            }
+        }
+        return first;
+    }
+
+    private static Vec3d cross(Vec3d a, Vec3d b) {
+        return new Vec3d(a.y() * b.z() - a.z() * b.y(), a.z() * b.x() - a.x() * b.z(), a.x() * b.y() - a.y() * b.x());
     }
 
     // Ticks a train until it stands, which it has to within the ticks given.

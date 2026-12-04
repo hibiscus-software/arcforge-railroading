@@ -42,11 +42,11 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 //
 // Each client tick the part under the crosshair is found, the nearest within the player's reach with no block in the
 // way: a door by the box round its model, turned as far as it's open; the chair by the box round its own; a store by
-// the box its definition gives; a handle by the box round its model, a little bigger than it is and swung as far as the
-// handle is. Nor is a part found through the stock itself: its walls (windows and all), its hood, its floor and its
-// doors as they stand hide what's behind them, as the solid boxes players bump into. StockHud says what it is and what
-// working it does; the use key or the wheel does it (the server is asked to), and nothing else that press or that turn
-// of the wheel.
+// the box its definition gives; a handle by its own shape, swung as far as the handle is, or, by a look that passes
+// between handles, the one it passes nearest (LeverAim). Nor is a part found through the stock itself: its walls
+// (windows and all), its hood, its floor and its doors as they stand hide what's behind them, as the solid boxes
+// players bump into. StockHud says what it is and what working it does; the use key or the wheel does it (the server
+// is asked to), and nothing else that press or that turn of the wheel.
 public final class StockTargets {
     // A part aimed at: the stock; which part (a door's place in the definition, StockUsePayload.CHAIR, or one of its
     // stores as StockUsePayload.store has it) or, for a handle, which control; what it's called; for a handle, where
@@ -57,7 +57,7 @@ public final class StockTargets {
     private static final String STOCK = "message." + ArcforgeRailroading.MODID + ".stock.";
     // The reverser's places, as the language file has them, from reverse up.
     private static final List<String> REVERSER = List.of("reverse", "neutral", "forward");
-    // How much bigger than its model a handle is to aim at, each way, in blocks.
+    // How near a handle a look that's on none of them has to pass to be on it, in blocks.
     private static final double LEVER_MARGIN = 1.5 * StockDefinition.PX;
     // How much nearer than a part something solid has to be to hide it, in blocks: a part set in a wall, or standing
     // against one, isn't hidden by it.
@@ -168,17 +168,13 @@ public final class StockTargets {
                 }
             }
             List<StockDefinition.Lever> levers = definition.cab().map(StockDefinition.Cab::levers).orElse(List.of());
-            for (int i = 0; stock instanceof LocomotiveEntity locomotive && i < levers.size() && i < model.levers().size(); i++) {
-                StockCollision.Box box = model.levers().get(i).bounds();
-                if (box == null) {
-                    continue;
-                }
-                StockDefinition.Lever lever = levers.get(i);
-                StockCollision.Box wide = new StockCollision.Box(box.minX() - LEVER_MARGIN, box.minY() - LEVER_MARGIN, box.minZ() - LEVER_MARGIN,
-                        box.maxX() + LEVER_MARGIN, box.maxY() + LEVER_MARGIN, box.maxZ() + LEVER_MARGIN);
-                double at = entersTurned(wide, from, way, lever.pivotX(), lever.pivotZ(), Math.toRadians(lever.angle(locomotive.drawnLever(lever.control(), 1))));
-                if (at < reach && at <= hidden(stock, definition, model, from, way, -1, null) + HIDES) {
-                    reach = at;
+            if (stock instanceof LocomotiveEntity locomotive && !levers.isEmpty()) {
+                // The handles, as far as the look goes before something solid is in its way.
+                double clear = Math.min(reach, hidden(stock, definition, model, from, way, -1, null) + HIDES);
+                LeverAim.Aim aim = LeverAim.find(levers, model.levers(), lever -> locomotive.drawnLever(lever.control(), 1), from, way, clear, LEVER_MARGIN);
+                if (aim != null && aim.at() < reach) {
+                    reach = aim.at();
+                    StockDefinition.Lever lever = levers.get(aim.lever());
                     best = new Target(stock, 0, lever.control(), stock.partName(lever.name()), places(lever.control(), locomotive.place(lever.control())),
                             Component.translatable(PREFIX + "scroll"));
                 }
@@ -236,8 +232,8 @@ public final class StockTargets {
     }
 
     // How far along a ray it enters a box that's been turned by an angle (in radians) about the upright through a point
-    // of the model (px): a door on its hinge, a handle on its shaft. The box as it stands is its box turned; the ray is
-    // turned back the other way instead.
+    // of the model (px): a door on its hinge. The box as it stands is its box turned; the ray is turned back the other
+    // way instead.
     private static double entersTurned(StockCollision.Box box, Vec3d from, Vec3d way, double pivotX, double pivotZ, double angle) {
         Vec3d pivot = new Vec3d(pivotX * StockDefinition.PX, 0, pivotZ * StockDefinition.PX);
         return StockCollision.enters(box, turned(from.subtract(pivot), -angle).add(pivot), turned(way, -angle));
