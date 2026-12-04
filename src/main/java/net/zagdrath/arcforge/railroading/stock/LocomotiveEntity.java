@@ -61,7 +61,8 @@ import net.zagdrath.arcforge.railroading.train.Vehicle;
 // told of both, and plays them (StockEffects).
 //
 // What its engine is doing is synced to every client, for the screens of its stores (StockStoreMenu) and the driver's
-// line.
+// line. Each client turns its fans' rotors by it, where its model has them (StockDefinition.Fan): they spin while the
+// engine runs, faster as it's opened up.
 public class LocomotiveEntity extends StockEntity {
     // How many ticks a held key takes to move its handle another notch.
     private static final int REPEAT = 4;
@@ -95,6 +96,16 @@ public class LocomotiveEntity extends StockEntity {
     // one that's pressed, which is quicker.
     private static final double LEVER_REACH = 6;
     private static final float LEVER_EASE = 0.05F, PRESS_EASE = 0.25F;
+    // How fast its fans' rotors turn, in degrees a tick: with the engine idling, about 33 turns a minute, and in the
+    // last notch, 100. (Nothing like as fast as a real fan, which would only flicker: slow enough to be seen turning,
+    // and turning the way it does, a frame at a time.)
+    private static final float FAN_IDLE = 10, FAN_FULL = 30;
+    // How much faster they turn each tick while they spin up, and how much slower while they run down: three seconds
+    // from rest to their fastest, and six back.
+    private static final float FAN_UP = 0.5F, FAN_DOWN = 0.25F;
+    // How far round each fan stands from the one before it, in degrees: no two are in step, whatever the number of
+    // their blades.
+    private static final float FAN_STEP = 47;
 
     // Server side, of the driver's keys: how long forward or back has been held, and whether left or right was down.
     private int held;
@@ -110,6 +121,8 @@ public class LocomotiveEntity extends StockEntity {
     // by the control's number; and whether they've been set yet.
     private final float[] levers = new float[StockDefinition.Control.values().length], leversBefore = new float[levers.length];
     private boolean leversSet;
+    // And how fast its fans' rotors are turning, in degrees a tick, and how far round they've turned, in degrees.
+    private float fanSpin, fanSpun;
 
     public LocomotiveEntity(EntityType<? extends LocomotiveEntity> type, Level level) {
         super(type, level);
@@ -210,6 +223,41 @@ public class LocomotiveEntity extends StockEntity {
             levers[i] = leversSet ? Mth.clamp(set, levers[i] - ease, levers[i] + ease) : set;
         }
         leversSet = true;
+    }
+
+    // How fast a locomotive's fans turn once they're up to speed, in degrees a tick: not at all unless its engine is
+    // running (engine is one of Vehicle's ENGINE_ numbers), and then faster notch by notch, as the engine turns.
+    public static float fanSpeed(int engine, int throttle) {
+        return engine != Vehicle.ENGINE_RUNNING ? 0 : FAN_IDLE + (FAN_FULL - FAN_IDLE) * Math.clamp(throttle, 0, Vehicle.NOTCHES) / Vehicle.NOTCHES;
+    }
+
+    // Their speed a tick on, from what it is towards what it's to be: they take a few seconds to spin up, and longer to
+    // run down.
+    public static float fanEased(float speed, float wanted) {
+        return wanted > speed ? Math.min(wanted, speed + FAN_UP) : Math.max(wanted, speed - FAN_DOWN);
+    }
+
+    // How far round they've turned a tick on, in degrees, kept under a whole turn.
+    public static float fanTurned(float turned, float speed) {
+        return (turned + speed) % 360;
+    }
+
+    // How far round a fan is drawn, in degrees from where the model has it (seen from above, positive is
+    // anticlockwise), part way through the tick that turned them all this far at this speed. The fans are told apart
+    // by their place among the definition's, and each is a little out of step with the others.
+    public static float fanAngle(float turned, float speed, int fan, float partialTicks) {
+        return Mth.positiveModulo(turned - (1 - partialTicks) * speed + fan * FAN_STEP, 360);
+    }
+
+    // How far round a client draws one of its fans, part way through a tick.
+    public float drawnFan(int fan, float partialTicks) {
+        return fanAngle(fanSpun, fanSpin, fan, partialTicks);
+    }
+
+    // A client's tick of the fans.
+    private void turnFans() {
+        fanSpin = fanEased(fanSpin, fanSpeed(engine(), throttle()));
+        fanSpun = fanTurned(fanSpun, fanSpin);
     }
 
     // A player moves one of the handles on the control stand some places, up or down: they have to be in reach of it.
@@ -444,6 +492,7 @@ public class LocomotiveEntity extends StockEntity {
         super.tick();
         if (level().isClientSide()) {
             easeLevers();
+            turnFans();
         }
         Vehicle vehicle = vehicle();
         if (vehicle == null) {

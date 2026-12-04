@@ -203,7 +203,8 @@ You hear the engine and see its exhaust from wherever you are, and both follow t
 slowly and quietly, with a little smoke from the two stacks on the hood. Each notch brings the engine's speed up, from
 315 rpm to 900 in notch 8, easing from one to the next, and louder; and more smoke, leaving faster. The smoke leaves
 the stack going up and going the way the locomotive is, and the air stops it and spreads it: from a moving locomotive
-it lies back along the train.
+it lies back along the train. Where a locomotive's model has them, the fans on its roof turn while the engine runs,
+faster with each notch: they take three seconds to spin up and six to run down.
 
 The smoke's colour says how the engine is burning:
 
@@ -430,6 +431,7 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
 | `engine.diesel` | A diesel-electric. The fuel `tank`: its `name`, the `box` in the model players look at to open it (`min` and `max`), and its `capacity` in mB. The `fuel` it burns, a fluid tag. What it burns in mB an hour, `idle` and at `full` power. And its `rpm`, idling and in notch 8: turning over unloaded in a notch it burns `idle` times that notch's rpm over the idle rpm, and its load adds the rest in proportion. And `start`, the seconds its starter cranks it before it runs (3). A steam or an electric locomotive starts at once |
 | `engine.exhausts` | Where the engine's exhaust comes out, as points in the model: the tops of its stacks, which smoke while it runs |
 | `cab` | A locomotive's cab: the point in the model its driver's `seat` is at (the top of the cushion; the driver's eyes are about a block above it). Optionally the point they're stood at when they get up (`exit`: without it they're put down on the ground beside the locomotive), and the `chair`: its `name`, the model `group` it's made of, and where its post stands, across and along the stock (`pivot`), which it turns on. With a chair, a player drives by using the chair; without one, by using the locomotive anywhere. And `levers`, the handles on the control stand that the model has, one at most for each `control` (`throttle`, `reverser`, `brake`, `horn`, `bell`): its `name`, the model `group` that moves, where its shaft stands, across and along the stock (`pivot`), and how it moves from its first place to its last: its `swing`, how far round the upright through its shaft it's turned in its first place and in its last, in degrees from where the model has it, and its `slide`, how far it has moved by its last place from where the model has it, as `[x, y, z]` in px (a knob that's pushed in). Either can be left out, and a handle with both is swung and then slid. A throttle and a brake have nine places, a reverser three, and a horn and a bell two, off and on. A locomotive has its horn and its bell whether or not it has handles for them |
+| `fans` | Up to sixteen fans whose rotors spin while a locomotive's engine runs, each with the model `group` that turns and where its shaft stands, across and along the stock (`pivot`): `{"group": "fan_radiator_0", "pivot": [0, -62.5]}`. The rotor turns about the upright through there. It's only drawn: a rotor is nothing to stand on, so leave whatever is round it (its housing, its grille) in the body |
 | `doors` | Up to eight doors players open and shut, each with its `name`, the model `group` that swings, where its `hinge` stands, across and along the stock, and its `swing` to stand open, in degrees (seen from above with the front at the top, positive is anticlockwise) |
 
 The model's numbers are in its own units and axes, as Blockbench shows them: px, 16 to a block; x across the track, 0 on
@@ -441,7 +443,8 @@ The model is an OBJ with one texture. Its objects are named in dotted groups: ev
 (`truck_front.side_frame_l`) turns with that truck, everything under an axle's group
 (`truck_front.wheelset_front.wheel_l`) turns with that wheelset too, everything under a coupler's group swings with
 that coupler, everything under a door's group swings with that door, everything under the chair's turns with it,
-everything under a control handle's swings with that handle, and the rest is the body. Faces must be convex and
+everything under a control handle's swings with that handle, everything under a fan's spins, and the rest is the
+body. Faces must be convex and
 wound anticlockwise seen from outside; any normals in the file are ignored. An object that's a closed solid is drawn
 from outside only; one that isn't (a pipe without ends, a sheet) is drawn from both sides. The texture's clear texels
 are left out, so a sheet painted as a window frame with clear glass in it is a window: that's how the MP15DC's cab is

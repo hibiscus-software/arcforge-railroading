@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.ToDoubleFunction;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 
@@ -34,6 +36,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -1208,7 +1211,7 @@ final class StockGameTests {
     private static StockDefinition with(GameTestHelper helper, StockDefinition.Engine engine) {
         StockDefinition base = mp15dc(helper);
         return new StockDefinition(base.kind(), base.model(), base.texture(), base.bounds(), base.bodyWidth(), base.wheelRadius(), base.trucks(), base.couplers(),
-                base.mass(), Optional.of(engine), base.cab(), base.doors(), Optional.empty());
+                base.mass(), Optional.of(engine), base.cab(), base.doors(), Optional.empty(), base.fans());
     }
 
     private static StockDefinition.Engine engine(String json) {
@@ -2191,12 +2194,111 @@ final class StockGameTests {
         done(helper, vehicle);
     }
 
+    // A stock's definition can name fans: the model groups that are their rotors, and where each one's shaft stands.
+    // The model has each as a piece of its own, with nothing to stand on, and a group the model hasn't is a piece of
+    // nothing, which is drawn as nothing. They spin while the engine runs, faster notch by notch, taking a few seconds
+    // to spin up and to run down; each is drawn turning smoothly from one tick to the next, and a little out of step
+    // with the others.
+    static void fans(GameTestHelper helper) {
+        var ops = helper.getLevel().registryAccess().createSerializationContext(JsonOps.INSTANCE);
+        JsonObject json = StockDefinition.CODEC.encodeStart(ops, mp15dc(helper)).getOrThrow().getAsJsonObject();
+        json.remove("fans");
+        StockDefinition bare = StockDefinition.CODEC.parse(ops, json).getOrThrow();
+        helper.assertTrue(bare.fans().isEmpty(), Component.literal("a definition needn't have fans"));
+        json.add("fans", JsonParser.parseString("[{\"group\": \"fan_test_0\", \"pivot\": [0, -60]}, {\"group\": \"fan_test_1\", \"pivot\": [0.5, -30.25]}]"));
+        StockDefinition fanned = StockDefinition.CODEC.parse(ops, json).getOrThrow();
+        helper.assertTrue(fanned.fans().equals(List.of(new StockDefinition.Fan("fan_test_0", 0, -60), new StockDefinition.Fan("fan_test_1", 0.5, -30.25))),
+                Component.literal("its fans are read, got " + fanned.fans()));
+        JsonObject written = StockDefinition.CODEC.encodeStart(ops, fanned).getOrThrow().getAsJsonObject();
+        helper.assertTrue(written.has("fans") && StockDefinition.CODEC.parse(ops, written).getOrThrow().fans().equals(fanned.fans()),
+                Component.literal("and read back as they're written"));
+        json.add("fans", JsonParser.parseString("[{\"group\": \"fan_test_0\", \"pivot\": [0, -60, 3]}]"));
+        helper.assertTrue(StockDefinition.CODEC.parse(ops, json).isError(), Component.literal("a fan's shaft is a place across and along"));
+        JsonArray many = new JsonArray();
+        for (int i = 0; i <= StockDefinition.MAX_FANS; i++) {
+            many.add(JsonParser.parseString("{\"group\": \"fan_test_" + i + "\", \"pivot\": [0, " + i + "]}"));
+        }
+        json.add("fans", many);
+        helper.assertTrue(StockDefinition.CODEC.parse(ops, json).isError(), Component.literal("there's a most fans a stock has"));
+
+        // The MP15DC's own model has no such groups: its fans are pieces of nothing, and the rest of it is as it was.
+        StockModel real = model(helper, fanned), plain = model(helper, bare);
+        helper.assertTrue(real.fans().size() == 2 && real.fans().stream().allMatch(fan -> fan.quads() == 0 && fan.bounds() == null && fan.boxes().isEmpty()),
+                Component.literal("fans the model hasn't are pieces of nothing"));
+        helper.assertTrue(plain.fans().isEmpty() && real.body().quads() == plain.body().quads() && real.body().boxes().equals(plain.body().boxes()),
+                Component.literal("and the body is whole"));
+        // A model that has one: its rotor and its hub are the fan's, and not the body's, and nothing to stand on.
+        String obj = box("fan_test_0.rotor", -4, 90, -64, 4, 91, -56) + box("fan_test_0.hub", -1, 90, -61, 1, 92, -59) + box("hood", -10, 60, -70, 10, 90, -50);
+        StockModel split = model(fanned, obj), whole = model(bare, obj);
+        helper.assertTrue(split.fans().size() == 2 && split.fans().get(0).quads() == 12 && split.fans().get(0).boxes().isEmpty()
+                && split.fans().get(0).ladders().isEmpty() && split.fans().get(1).quads() == 0, Component.literal("a fan's rotor is a piece of its own"));
+        helper.assertTrue(split.body().quads() == 6 && whole.body().quads() == 18 && whole.body().boxes().size() == split.body().boxes().size() + 2,
+                Component.literal("taken out of the body, with its boxes"));
+
+        // How fast they turn: not at all unless the engine's running, and faster each notch.
+        float idle = LocomotiveEntity.fanSpeed(Vehicle.ENGINE_RUNNING, 0), full = LocomotiveEntity.fanSpeed(Vehicle.ENGINE_RUNNING, Vehicle.NOTCHES);
+        helper.assertTrue(LocomotiveEntity.fanSpeed(Vehicle.ENGINE_OFF, Vehicle.NOTCHES) == 0 && LocomotiveEntity.fanSpeed(Vehicle.ENGINE_STARTING, Vehicle.NOTCHES) == 0
+                && idle > 0 && full > idle && full <= 45, Component.literal("fans turn with a running engine, from " + idle + " to " + full + " degrees a tick"));
+        for (int notch = 1; notch <= Vehicle.NOTCHES; notch++) {
+            helper.assertTrue(LocomotiveEntity.fanSpeed(Vehicle.ENGINE_RUNNING, notch) > LocomotiveEntity.fanSpeed(Vehicle.ENGINE_RUNNING, notch - 1),
+                    Component.literal("faster in notch " + notch));
+        }
+        // Spinning up from rest to their fastest, and running down again: a few seconds each, a little at a time, and
+        // never past where they're going.
+        float speed = 0;
+        int up = 0, down = 0;
+        for (; speed < full && up < 1000; up++) {
+            float next = LocomotiveEntity.fanEased(speed, full);
+            helper.assertTrue(next > speed && next <= full && next - speed <= full / 20, Component.literal("spinning up from " + speed + ", got " + next));
+            speed = next;
+        }
+        for (; speed > 0 && down < 1000; down++) {
+            float next = LocomotiveEntity.fanEased(speed, 0);
+            helper.assertTrue(next < speed && next >= 0 && speed - next <= full / 20, Component.literal("running down from " + speed + ", got " + next));
+            speed = next;
+        }
+        helper.assertTrue(up >= 40 && up <= 200 && down >= 40 && down <= 400 && speed == 0 && LocomotiveEntity.fanEased(0, 0) == 0
+                && LocomotiveEntity.fanEased(full, full) == full, Component.literal("fans take a few seconds to spin up and to run down, took " + up + " and " + down + " ticks"));
+        // Turning: through each tick a fan is drawn going as far as it turns that tick, from where the tick before left
+        // it, and where it is stays under a whole turn.
+        float turned = 350, spin = 0;
+        for (int tick = 0; tick < 200; tick++) {
+            for (int fan = 0; fan < 3; fan++) {
+                float before = LocomotiveEntity.fanAngle(turned, spin, fan, 1);
+                float faster = LocomotiveEntity.fanEased(spin, tick < 120 ? full : 0), next = LocomotiveEntity.fanTurned(turned, faster);
+                float start = LocomotiveEntity.fanAngle(next, faster, fan, 0), half = LocomotiveEntity.fanAngle(next, faster, fan, 0.5F);
+                float end = LocomotiveEntity.fanAngle(next, faster, fan, 1);
+                helper.assertTrue(next >= 0 && next < 360 && start >= 0 && start < 360 && half >= 0 && half < 360 && end >= 0 && end < 360,
+                        Component.literal("a fan's turn is kept under a whole one, got " + next + ", " + start + ", " + half + ", " + end));
+                helper.assertTrue(turnsApart(start, before) < 1e-3 && turnsApart(half, start + faster / 2) < 1e-3 && turnsApart(end, start + faster) < 1e-3,
+                        Component.literal("a fan turns smoothly through tick " + tick + ", got " + before + ", " + start + ", " + half + ", " + end + " at " + faster));
+            }
+            spin = LocomotiveEntity.fanEased(spin, tick < 120 ? full : 0);
+            turned = LocomotiveEntity.fanTurned(turned, spin);
+        }
+        // No two are in step, even counting a rotor of six blades or of eight as the same a blade on.
+        for (int fan = 0; fan < StockDefinition.MAX_FANS; fan++) {
+            for (int other = 0; other < fan; other++) {
+                float apart = LocomotiveEntity.fanAngle(turned, spin, fan, 0.3F) - LocomotiveEntity.fanAngle(turned, spin, other, 0.3F);
+                helper.assertTrue(turnsApart(apart, 0) > 1 && Math.abs(Mth.positiveModulo(apart + 30, 60) - 30) > 1 && Math.abs(Mth.positiveModulo(apart + 22.5F, 45) - 22.5F) > 1,
+                        Component.literal("fans " + other + " and " + fan + " are out of step, by " + apart));
+            }
+        }
+        helper.succeed();
+    }
+
+    // How far apart two angles are, in degrees, whole turns aside.
+    private static float turnsApart(float a, float b) {
+        return Math.abs(Mth.wrapDegrees(a - b));
+    }
+
     // The MP15DC's definition with other handles on its control stand: stock no data pack has.
     private static StockDefinition withLevers(GameTestHelper helper, List<StockDefinition.Lever> levers) {
         StockDefinition base = mp15dc(helper);
         StockDefinition.Cab cab = base.cab().get();
         return new StockDefinition(base.kind(), base.model(), base.texture(), base.bounds(), base.bodyWidth(), base.wheelRadius(), base.trucks(), base.couplers(),
-                base.mass(), base.engine(), Optional.of(new StockDefinition.Cab(cab.seat(), cab.exit(), cab.chair(), levers)), base.doors(), base.tank());
+                base.mass(), base.engine(), Optional.of(new StockDefinition.Cab(cab.seat(), cab.exit(), cab.chair(), levers)), base.doors(), base.tank(),
+                base.fans());
     }
 
     // A model made of what a test writes for it, split up as a definition says.

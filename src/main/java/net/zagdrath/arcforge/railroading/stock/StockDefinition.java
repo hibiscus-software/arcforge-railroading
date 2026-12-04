@@ -30,7 +30,7 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // (0 on its centre line), y up (0 at the top of the rail head), z along it, the front at the -z end. The model is an
 // OBJ whose objects are named in dotted groups: those under a truck's group turn with the truck, those under an axle's
 // group roll with its wheels too, those under a coupler's swing with it, those under a door's, the driver's chair's or
-// one of the control stand's handles' turn with that, and the rest is the body.
+// one of the control stand's handles' turn with that, those under a fan's spin, and the rest is the body.
 //
 // It stands on two trucks, front and rear. Each has a pivot on the body's centre line and one axle or more, front one
 // first; its first and last axles are the ones kept on the rails.
@@ -43,7 +43,7 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // steam locomotive's bunker of coal; an electric one's battery. Players open each by looking at it on the stock and
 // using it (StockStoreMenu).
 public record StockDefinition(Kind kind, Identifier model, Identifier texture, Bounds bounds, double bodyWidth, double wheelRadius, Trucks trucks,
-        Couplers couplers, double mass, Optional<Engine> engine, Optional<Cab> cab, List<Door> doors, Optional<Store> tank) {
+        Couplers couplers, double mass, Optional<Engine> engine, Optional<Cab> cab, List<Door> doors, Optional<Store> tank, List<Fan> fans) {
     // Blocks per px.
     public static final double PX = 1 / 16.0;
 
@@ -402,6 +402,19 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
     // The most doors a stock has.
     public static final int MAX_DOORS = 8;
 
+    // A fan whose rotor spins while a locomotive's engine runs (a radiator's, a dynamic brake's): the model group that
+    // turns, and where its shaft stands, across and along the stock. The rotor turns about the upright through there.
+    // It's only drawn: nothing to stand on, bump into or aim at, and the server has no use for it.
+    public record Fan(String group, double pivotX, double pivotZ) {
+        static final Codec<Fan> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.fieldOf("group").forGetter(Fan::group),
+                Codec.DOUBLE.listOf(2, 2).fieldOf("pivot").forGetter(fan -> List.of(fan.pivotX, fan.pivotZ))
+        ).apply(i, (group, pivot) -> new Fan(group, pivot.get(0), pivot.get(1))));
+    }
+
+    // The most fans a stock has.
+    public static final int MAX_FANS = 16;
+
     public static final Codec<StockDefinition> CODEC = RecordCodecBuilder.<StockDefinition>create(i -> i.group(
             Kind.CODEC.fieldOf("kind").forGetter(StockDefinition::kind),
             Identifier.CODEC.fieldOf("model").forGetter(StockDefinition::model),
@@ -415,7 +428,8 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
             Engine.CODEC.optionalFieldOf("engine").forGetter(StockDefinition::engine),
             Cab.CODEC.optionalFieldOf("cab").forGetter(StockDefinition::cab),
             Door.CODEC.listOf(0, MAX_DOORS).optionalFieldOf("doors", List.of()).forGetter(StockDefinition::doors),
-            Store.CODEC.optionalFieldOf("tank").forGetter(StockDefinition::tank)
+            Store.CODEC.optionalFieldOf("tank").forGetter(StockDefinition::tank),
+            Fan.CODEC.listOf(0, MAX_FANS).optionalFieldOf("fans", List.of()).forGetter(StockDefinition::fans)
     ).apply(i, StockDefinition::new)).validate(StockDefinition::check);
 
     // z in the model, as blocks ahead of the stock's middle: the front is at -z.

@@ -43,9 +43,10 @@ import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 // Pure Java, so the game tests can read a model on a server.
 //
 // Its doors, in the definition's order, the driver's chair (a piece of nothing when there's none) and the control
-// stand's handles, in the definition's order, are pieces too.
+// stand's handles, in the definition's order, are pieces too. So are its fans' rotors, in the definition's order: those
+// are only drawn, and have no solid parts. A group the definition names that the model hasn't is a piece of nothing.
 public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler, Piece rearCoupler, Piece frontKnuckle, Piece rearKnuckle,
-        List<Piece> doors, Piece chair, List<Piece> levers) {
+        List<Piece> doors, Piece chair, List<Piece> levers, List<Piece> fans) {
     // Floats per vertex: position, UV (0..1, v down as Minecraft has it), normal.
     public static final int STRIDE = 8;
 
@@ -142,10 +143,16 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
         List<StockDefinition.Lever> levers = definition.cab().map(StockDefinition.Cab::levers).orElse(List.of());
         int firstLever = count;
         count += levers.size();
+        int firstFan = count, fans = definition.fans().size();
+        count += fans;
         int body = count++;
         for (int i = 0; i < levers.size(); i++) {
             groups.add(levers.get(i).group());
             owners.add(firstLever + i);
+        }
+        for (int i = 0; i < fans; i++) {
+            groups.add(definition.fans().get(i).group());
+            owners.add(firstFan + i);
         }
         definition.cab().flatMap(StockDefinition.Cab::chair).ifPresent(seat -> {
             groups.add(seat.group());
@@ -226,14 +233,16 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
                     boxes.get(i).add(slant);
                 }
             }
-            pieces.add(new Piece(solid.get(i).mesh(), open.get(i).mesh(), List.copyOf(boxes.get(i)), List.copyOf(ladders)));
+            // (A fan's rotor spins: it's nothing to stand on.)
+            boolean rotor = i >= firstFan && i < firstFan + fans;
+            pieces.add(new Piece(solid.get(i).mesh(), open.get(i).mesh(), rotor ? List.of() : List.copyOf(boxes.get(i)), rotor ? List.of() : List.copyOf(ladders)));
         }
         return new StockModel(pieces.get(body),
                 new Truck(pieces.get(frontFrame), List.copyOf(pieces.subList(0, frontAxles))),
                 new Truck(pieces.get(rearFrame), List.copyOf(pieces.subList(frontAxles, frontAxles + rearAxles))),
                 pieces.get(frontCoupler), pieces.get(rearCoupler), pieces.get(frontKnuckle), pieces.get(rearKnuckle),
                 List.copyOf(pieces.subList(firstDoor, firstDoor + definition.doors().size())), pieces.get(chair),
-                List.copyOf(pieces.subList(firstLever, firstLever + levers.size())));
+                List.copyOf(pieces.subList(firstLever, firstLever + levers.size())), List.copyOf(pieces.subList(firstFan, firstFan + fans)));
     }
 
     // A face's edge, from one corner to the next, the corners rounded off so that those that meet are equal.

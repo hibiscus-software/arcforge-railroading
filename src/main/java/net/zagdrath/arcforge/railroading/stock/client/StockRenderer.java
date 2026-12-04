@@ -31,7 +31,8 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 
 // Draws a piece of stock from its model (StockModel): the body the way the stock faces, each truck turned about its
 // pivot to the way it faces on the track, each wheelset turned on its axle by how far the stock has rolled, and each
-// coupled coupler swung to the one it's coupled to. The
+// coupled coupler swung to the one it's coupled to; its doors, the driver's chair and the control stand's handles where
+// they stand, and a locomotive's fans as far round as they've spun. The
 // entity's position is the model's origin, and the directions are the ones the entity has eased to (StockEntity).
 //
 // The whole model is sent each frame, lit by the light above the stock's middle: its solid objects one-sided, the rest
@@ -58,6 +59,8 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         float chair;
         // How far each of a locomotive's controls is from its first place to its last, 0 to 1, by the control's number.
         final float[] levers = new float[StockDefinition.Control.values().length];
+        // How far round each of a locomotive's fans has turned, in degrees.
+        final float[] fans = new float[StockDefinition.MAX_FANS];
     }
 
     public StockRenderer(EntityRendererProvider.Context context) {
@@ -92,6 +95,9 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
             for (StockDefinition.Control control : StockDefinition.Control.values()) {
                 state.levers[control.ordinal()] = locomotive.drawnLever(control, partialTicks);
             }
+        }
+        for (int fan = 0; fan < state.fans.length; fan++) {
+            state.fans[fan] = stock instanceof LocomotiveEntity locomotive ? locomotive.drawnFan(fan, partialTicks) : 0;
         }
     }
 
@@ -132,6 +138,11 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
                 poseStack.translate(slid.x(), slid.y(), slid.z());
                 turned(collector, poseStack, types, model.levers().get(i), (float) Math.toRadians(lever.angle(share)), lever.pivotX(), lever.pivotZ(), light);
                 poseStack.popPose();
+            }
+            // And each fan's rotor, turned on its shaft. (One the model hasn't is a piece of nothing.)
+            for (int fan = 0; fan < model.fans().size() && fan < definition.fans().size() && fan < state.fans.length; fan++) {
+                StockDefinition.Fan rotor = definition.fans().get(fan);
+                turned(collector, poseStack, types, model.fans().get(fan), (float) Math.toRadians(state.fans[fan]), rotor.pivotX(), rotor.pivotZ(), light);
             }
             poseStack.popPose();
             submit(collector, poseStack, types, model.front(), body, definition, definition.trucks().front(), state.frontForward, state.wheelTurn, light);
@@ -193,7 +204,7 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
     }
 
     // A piece turned about an upright through a point of the model (px): a door on its hinge, the chair on its post, a
-    // handle on its shaft.
+    // handle or a fan on its shaft.
     private static void turned(SubmitNodeCollector collector, PoseStack poseStack, RenderType[] types, StockModel.Piece piece, float angle, double x, double z,
             int light) {
         poseStack.pushPose();
