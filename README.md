@@ -70,9 +70,11 @@ the new track and the curve have to be 3 blocks apart before either of them ends
 thrown from a switch stand or from the cab: use a Switch Stand on any of the junction's tracks to pick its switch, then
 on the ground beside its points.
 
-A turnout's switch is set for the straight route to start with (with none, the rightmost). Use the turnout with an empty
-hand, on its node or any block it covers, to set it for the next route along: the blades swing across, and trains will
-take the route it's set for.
+A turnout's switch is set for its through route to start with: the straight line, or at a junction on a curve the curve
+carrying on (with neither, the rightmost). It's thrown at its switch stand, or from the cab (see below). Use a Switch
+Stand on the turnout's track to pick its switch, then on the ground beside its points, in line with them and 2 to 4
+blocks out from the track, to put the stand there. Use the stand to set the switch for the next route along: the blades
+swing across, and trains will take the route it's set for.
 
 A straight run laid across track running another way makes a crossing, built as a diamond: the first line's ties under
 the square where the lines overlap, and both lines' rails cut a flangeway clear of each other where they cross. It breaks
