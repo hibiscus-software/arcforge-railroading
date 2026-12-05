@@ -243,7 +243,7 @@ Every locomotive has a **horn** and a **bell**. The horn is a five-chime air hor
 unless you change it in Controls) in the seat and it comes on, its chimes speaking one after another, holds its chord
 for as long as the key is down, and dies away with its echo when you let go. The **Bell On / Off** key (B) starts the
 bell ringing, two and a half strikes a second, and stops it. Both are heard from the locomotive by everyone near it:
-the horn from as far off as the locomotive is seen from (160 blocks), fainter with distance, and the bell from 48
+the horn from 192 blocks off, fainter with distance, and the bell from 48
 blocks. The horn is the loudest thing a locomotive has, and the bell rings well under it. The horn stops when whoever's sounding it lets go, gets up or leaves; the bell rings on after its driver has
 got out, as the controls stay as they're left, until someone turns it off.
 
@@ -628,6 +628,12 @@ Section `stock`:
 |---|---|---|
 | `fuelUse` | 1.0 | How fast locomotives use what they run on (fuel, water, coal, FE), as a multiple of what the real engine uses. 72 is a day's worth in a Minecraft day; at 0 they need it to run but never use any up |
 | `fePerKwh` | 128.0 | The FE an electric locomotive draws for each kWh |
+
+Section `view`, which is each player's own:
+
+| Key | Default | What it does |
+|---|---|---|
+| `viewDistance` | 512 | How far off curves, turnouts and stock are drawn, in blocks: further than other entities and block entities are, so a yard doesn't lose its switches and its trains before its straight track. Never further than the game's render distance, nor stock further than the server's view distance. Lower it if a big yard far off slows the game |
 
 ## For mod developers
 

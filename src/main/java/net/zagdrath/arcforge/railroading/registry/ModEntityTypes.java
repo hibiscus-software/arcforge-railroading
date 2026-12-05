@@ -29,10 +29,11 @@ public final class ModEntityTypes {
 
     private ModEntityTypes() {}
 
-    // Seen from as far as a train should be, and told where it is every tick, as it's eased there over a few; it doesn't
+    // Clients are told of it from 32 chunks off, or as far as the server's view distance reaches if that's less (how
+    // far off a client draws it is its own config's viewDistance), and told where it is every tick, as it's eased there over a few; it doesn't
     // burn, and it isn't summoned. (It isn't saved either, but says so itself: a type that can't be saved can't be ridden.)
     private static <E extends StockEntity> EntityType.Builder<E> stock(EntityType.Builder<E> builder) {
-        return builder.sized(1, 1).eyeHeight(2).clientTrackingRange(10).updateInterval(1).fireImmune().noSummon().noLootTable();
+        return builder.sized(1, 1).eyeHeight(2).clientTrackingRange(32).updateInterval(1).fireImmune().noSummon().noLootTable();
     }
 
     public static EntityType<? extends StockEntity> of(StockDefinition.Kind kind) {

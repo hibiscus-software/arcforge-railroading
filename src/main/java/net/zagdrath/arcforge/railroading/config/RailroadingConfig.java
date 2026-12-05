@@ -61,6 +61,17 @@ public final class RailroadingConfig {
 
     static {
         BUILDER.pop();
+        BUILDER.comment("What's drawn, on this client.").push("view");
+    }
+
+    public static final ModConfigSpec.IntValue VIEW_DISTANCE = BUILDER
+            .comment("How far off curves, turnouts and stock are drawn, in blocks. They're never drawn further off than the game's",
+                    "own render distance reaches, nor stock further than the server tells of it: 512 blocks, or the server's view",
+                    "distance if that's less. Lower it if a big yard far off slows the game.")
+            .defineInRange("viewDistance", 512, 64, 1024);
+
+    static {
+        BUILDER.pop();
     }
 
     public static final ModConfigSpec SPEC = BUILDER.build();

@@ -45,6 +45,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.entity.PartEntity;
 import net.neoforged.neoforge.fluids.FluidStack;
+import net.zagdrath.arcforge.railroading.config.RailroadingConfig;
 import net.zagdrath.arcforge.railroading.registry.ModItems;
 import net.zagdrath.arcforge.railroading.registry.ModSounds;
 import net.zagdrath.arcforge.railroading.registry.ModRegistries;
@@ -667,6 +668,13 @@ public abstract class StockEntity extends VehicleEntity {
     @Override
     protected boolean canRide(Entity vehicle) {
         return false;
+    }
+
+    // A client draws it from as far off as its config says, whatever its size.
+    @Override
+    public boolean shouldRenderAtSqrDistance(double distance) {
+        double far = RailroadingConfig.VIEW_DISTANCE.get();
+        return distance < far * far;
     }
 
     // Its light is taken above the rails at its middle, clear of the track block it stands in.

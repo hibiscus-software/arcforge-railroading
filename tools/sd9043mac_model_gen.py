@@ -1135,7 +1135,7 @@ def build():
     glass = []
     for side in (-1, 1):
         wall = names["wall", side]
-        glass += [(names["wind", side], f"windshield:5:0.56:{lr(side)}", pane(side * 1.6, 90.5), pane(side * 30.4, 75.3))]
+        glass += [(names["wind", side], f"windshield:5:0.56:{lr(-side)}", pane(side * 1.6, 90.5), pane(side * 30.4, 75.3))]
         glass += [(wall, "sash") + h for h in side_windows]
         glass += [(wall, f"num:white:{ROAD_NUMBER}", (0, 61.5, -188.5), (0, 68.5, -165.5))]
     glass += doors("east", -198.5, -150.5, 4, 40.5, 52.5)
@@ -1206,7 +1206,7 @@ def build():
         slab = cut(cut(cut(cut(whole_cab, -n, -(d - 1), "lining", key="inner"), (side, 0, 0), CAB_W - 1, "lining"), (-side, 0, 0), 0, "lining"), (0, -1, 0), -66.0, "lining")
         for face in slab:
             if face["key"] == "inner":
-                face["skin"] = Skin(face["poly"], face["n"], "lining", decals=[(f"windshield:5:0.56:{lr(-side)}", tuple(V(*pane(side * 1.6, 90.5)) - n), tuple(V(*pane(side * 30.4, 75.3)) - n))])
+                face["skin"] = Skin(face["poly"], face["n"], "lining", decals=[(f"windshield:5:0.56:{lr(side)}", tuple(V(*pane(side * 1.6, 90.5)) - n), tuple(V(*pane(side * 30.4, 75.3)) - n))])
         carved(f"windshield_{s}_inner", cab, cut(cut(slab, (side, 0, 0), 17.9, "lining"), (0, -1, 0), -(NOSE_TOP - 0.5), "lining"))
         carved(f"windshield_{s}_outer", cab, cut(slab, (-side, 0, 0), -17.9, "lining"))
     n, d = unit(n_wind(1))

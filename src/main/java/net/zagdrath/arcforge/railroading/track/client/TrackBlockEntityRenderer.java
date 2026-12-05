@@ -35,6 +35,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
+import net.zagdrath.arcforge.railroading.config.RailroadingConfig;
 import net.zagdrath.arcforge.railroading.track.TrackBlock;
 import net.zagdrath.arcforge.railroading.track.TrackBlockEntity;
 import net.zagdrath.arcforge.railroading.track.TrackConnection;
@@ -63,8 +64,6 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
             TrackMesher.Texture.PAINT_GREEN, ArcforgeRailroading.id("block/track/green_paint")));
     // How often (ticks) a curve's light is sampled again.
     private static final int LIGHT_INTERVAL = 10;
-    // Curves are up to 64 blocks long, and drawn from one end.
-    private static final int VIEW_DISTANCE = 160;
 
     // A diagonal block's segment is the same at every position, relative to its block: one mesh per diagonal shape.
     private static final Map<TrackShape, TrackMesher.Mesh> DIAGONALS = new EnumMap<>(TrackShape.class);
@@ -434,8 +433,10 @@ public class TrackBlockEntityRenderer implements BlockEntityRenderer<TrackBlockE
         return true;
     }
 
+    // Curves and turnouts are drawn from as far off as the config says (512 blocks, left alone), where straight
+    // track, which is the chunk's own, is drawn as far as the game's render distance.
     @Override
     public int getViewDistance() {
-        return VIEW_DISTANCE;
+        return RailroadingConfig.VIEW_DISTANCE.get();
     }
 }
