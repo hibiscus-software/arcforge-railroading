@@ -23,6 +23,8 @@ import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.Identifier;
+import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
 import net.zagdrath.arcforge.railroading.stock.LocomotiveEntity;
 import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 import net.zagdrath.arcforge.railroading.stock.StockEntity;
@@ -40,6 +42,11 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.State> {
     // How far a knuckle swings between shut and wide open, in radians.
     private static final float KNUCKLE_SWING = (float) Math.toRadians(40);
+    // A lit lamp's glow: its texture, a round spot of light that fades to its edge; how many times the lens's size its
+    // halo is, dim and bright; and the light it's drawn in, the most there is.
+    private static final Identifier GLOW = ArcforgeRailroading.id("textures/entity/stock/lamp_glow.png");
+    private static final double HALO_DIM = 2.2, HALO_BRIGHT = 4;
+    private static final int FULL_BRIGHT = 0xF000F0;
 
     public static class State extends EntityRenderState {
         // Null when there's nothing to draw: the stock doesn't know what it is yet, or its model is missing.
@@ -59,6 +66,8 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         float chair;
         // How many of its cargo's goods are there.
         int goods;
+        // What each set of a locomotive's lights is switched to, by the set's number.
+        final int[] lights = new int[StockDefinition.Lights.values().length];
         // How far each of a locomotive's controls is from its first place to its last, 0 to 1, by the control's number.
         final float[] levers = new float[StockDefinition.Control.values().length];
         // How far round each of a locomotive's fans has turned, in degrees.
@@ -94,6 +103,9 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         }
         state.chair = stock.drawnChair(partialTicks);
         state.goods = stock.goods();
+        for (StockDefinition.Lights set : StockDefinition.Lights.values()) {
+            state.lights[set.ordinal()] = stock instanceof LocomotiveEntity locomotive ? locomotive.light(set) : 0;
+        }
         if (stock instanceof LocomotiveEntity locomotive) {
             for (StockDefinition.Control control : StockDefinition.Control.values()) {
                 state.levers[control.ordinal()] = locomotive.drawnLever(control, partialTicks);
@@ -130,6 +142,18 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
                 poseStack.translate(slid.x(), slid.y(), slid.z());
                 turned(collector, poseStack, types, model.doors().get(door), (float) hung.angle(state.doors[door]), hung.hingeX(), hung.hingeZ(), light);
                 poseStack.popPose();
+            }
+            // Its lit lamps: each glows, whatever light it stands in.
+            int[] lights = state.lights.clone();
+            if (definition.lights().stream().anyMatch(lamp -> lights[lamp.set().ordinal()] != StockDefinition.Lights.OFF)) {
+                collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucentEmissive(GLOW), (pose, buffer) -> {
+                    for (StockDefinition.Light lamp : definition.lights()) {
+                        int to = lights[lamp.set().ordinal()];
+                        if (to != StockDefinition.Lights.OFF) {
+                            glow(pose, buffer, lamp, to == StockDefinition.Lights.BRIGHT);
+                        }
+                    }
+                });
             }
             // What's there of its cargo's goods, all in one go.
             int goods = Math.min(state.goods, model.goods().size());
@@ -228,6 +252,43 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         poseStack.rotateAround(new Quaternionf().rotationY(angle), (float) (x * StockDefinition.PX), 0, (float) (z * StockDefinition.PX));
         submit(collector, poseStack, types, piece, light);
         poseStack.popPose();
+    }
+
+    // A lit lamp: its lens, full of light, and round it a halo, wider and stronger when it's bright than when it's
+    // dim. Both are flat, just in front of the lens, and seen from both sides.
+    private static void glow(PoseStack.Pose pose, VertexConsumer buffer, StockDefinition.Light lamp, boolean bright) {
+        Vec3d facing = lamp.facing(), up = Math.abs(facing.y()) > 0.99 ? new Vec3d(0, 0, 1) : new Vec3d(0, 1, 0);
+        Vec3d across = cross(up, facing).normalize();
+        up = cross(facing, across).normalize();
+        double halo = bright ? HALO_BRIGHT : HALO_DIM;
+        disc(pose, buffer, lamp, across, up, 0.06, 1, bright ? 255 : 200);
+        disc(pose, buffer, lamp, across, up, 0.12, halo, bright ? 150 : 80);
+    }
+
+    // A lamp's glow as a flat face so many px in front of its lens, so many times the lens's size.
+    private static void disc(PoseStack.Pose pose, VertexConsumer buffer, StockDefinition.Light lamp, Vec3d across, Vec3d up, double proud, double times, int alpha) {
+        Vec3d middle = lamp.at().add(lamp.facing().scale(proud)).scale(StockDefinition.PX);
+        // (A halo is as wide as it's high: round, whatever the lens's shape.)
+        double wide = (times > 1 ? Math.max(lamp.width(), lamp.height()) : lamp.width()) * times / 2 * StockDefinition.PX;
+        double high = (times > 1 ? Math.max(lamp.width(), lamp.height()) : lamp.height()) * times / 2 * StockDefinition.PX;
+        Vec3d a = across.scale(wide), b = up.scale(high), n = lamp.facing();
+        Vec3d[] corners = {middle.subtract(a).subtract(b), middle.add(a).subtract(b), middle.add(a).add(b), middle.subtract(a).add(b)};
+        float[][] uv = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+        for (int side = 0; side < 2; side++) {
+            for (int i = 0; i < 4; i++) {
+                int corner = side == 0 ? i : 3 - i;
+                buffer.addVertex(pose, (float) corners[corner].x(), (float) corners[corner].y(), (float) corners[corner].z())
+                        .setColor(255, 240, 205, alpha)
+                        .setUv(uv[corner][0], uv[corner][1])
+                        .setOverlay(OverlayTexture.NO_OVERLAY)
+                        .setLight(FULL_BRIGHT)
+                        .setNormal(pose, (float) n.x(), (float) n.y(), (float) n.z());
+            }
+        }
+    }
+
+    private static Vec3d cross(Vec3d a, Vec3d b) {
+        return new Vec3d(a.y() * b.z() - a.z() * b.y(), a.z() * b.x() - a.x() * b.z(), a.x() * b.y() - a.y() * b.x());
     }
 
     // A piece: its solid faces one-sided, its open ones two-sided.

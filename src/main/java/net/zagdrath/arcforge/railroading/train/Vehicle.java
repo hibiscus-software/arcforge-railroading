@@ -50,7 +50,8 @@ public final class Vehicle {
             Stowed.CODEC.listOf().optionalFieldOf("cargo", List.of()).forGetter(Vehicle::stowed),
             Codec.BOOL.optionalFieldOf("started", false).forGetter(vehicle -> vehicle.started),
             Codec.doubleRange(0, 1).optionalFieldOf("warmth", 0.0).forGetter(Vehicle::warmth),
-            Codec.BOOL.optionalFieldOf("bell", false).forGetter(Vehicle::bell)
+            Codec.BOOL.optionalFieldOf("bell", false).forGetter(Vehicle::bell),
+            Codec.intRange(0, 63).optionalFieldOf("lights", 0).forGetter(Vehicle::lights)
     ).apply(i, Vehicle::new));
 
     // What a locomotive's engine is doing: off, being started (a diesel's starter cranking it), or running.
@@ -109,6 +110,9 @@ public final class Vehicle {
     private int idled;
     // Whether a locomotive's bell is ringing: it rings until it's turned off.
     private boolean bell;
+    // What each set of a locomotive's lights is switched to (StockDefinition.Lights' OFF, DIM or BRIGHT): two bits a
+    // set, in the sets' order.
+    private int lights;
     // Not saved: the train it's in, the entity showing it, and how many checks in a row have found its track gone.
     @Nullable Train train;
     @Nullable StockEntity entity;
@@ -119,12 +123,14 @@ public final class Vehicle {
 
     // New stock stands with its brake on.
     public Vehicle(ResourceKey<StockDefinition> stock, StockPose pose) {
-        this(UUID.randomUUID(), stock, pose, false, 0, 0, NOTCHES, 0, Tank.NONE, 0, 0, List.of(), false, 0, false);
+        this(UUID.randomUUID(), stock, pose, false, 0, 0, NOTCHES, 0, Tank.NONE, 0, 0, List.of(), false, 0, false, 0);
     }
 
     private Vehicle(UUID id, ResourceKey<StockDefinition> stock, StockPose pose, boolean flipped, int throttle, int reverser, int brake, int doors,
-            Tank tank, double coal, double energy, List<Stowed> cargo, boolean started, double warmth, boolean bell) {
+            Tank tank, double coal, double energy, List<Stowed> cargo, boolean started, double warmth, boolean bell,
+            int lights) {
         this.bell = bell;
+        this.lights = lights;
         this.doors = doors;
         this.started = started;
         this.warmth = warmth;
@@ -226,6 +232,21 @@ public final class Vehicle {
     // Whether a locomotive's bell is ringing.
     public boolean bell() {
         return bell;
+    }
+
+    // What its sets of lights are switched to, two bits a set.
+    public int lights() {
+        return lights;
+    }
+
+    // What one set of its lights is switched to: off, dim or bright.
+    public int light(StockDefinition.Lights set) {
+        return Math.min(lights >> 2 * set.ordinal() & 3, StockDefinition.Lights.BRIGHT);
+    }
+
+    // Switches a set of its lights. Whoever does marks the Trains changed.
+    public void setLight(StockDefinition.Lights set, int to) {
+        lights = lights & ~(3 << 2 * set.ordinal()) | Math.clamp(to, StockDefinition.Lights.OFF, StockDefinition.Lights.BRIGHT) << 2 * set.ordinal();
     }
 
     // Starts its bell ringing, or stops it. Whoever does marks the Trains changed.

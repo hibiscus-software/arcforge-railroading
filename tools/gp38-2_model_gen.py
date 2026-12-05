@@ -870,6 +870,13 @@ def build():
         box(f"platform_{e}", frame, "steel", -CUT_X, CUT_X, SLAB, DECK, *z(WELL, w1))
         prism(f"pilot_{e}", frame, "steel", [(-27.5, 30), (-27.5, 9), (-22, 3.5), (22, 3.5), (27.5, 9), (27.5, 30)], *z(w1, E))
         box(f"pilot_top_{e}", frame, "steel", -23, 23, 30, DECK, *z(w1, E))
+        if end < 0:
+            # A ditch light each side of the coupler, on the plate's face.
+            for side in (-1, 1):
+                x0, x1 = sorted((side * 13.0, side * 17.6))
+                box(f"ditch_light_{'l' if side < 0 else 'r'}", frame, "steel", x0, x1, 20.6, 25.2, -(END[-1] + 1.8), -END[-1],
+                    decals=[("north", "lamp", (x0, 20.6, 0), (x1, 25.2, 0))])
+                LIGHTS.append(dict(name=f"ditch_light_front_{'l' if side < 0 else 'r'}", at=[side * 15.3, 22.9, -(END[-1] + 1.8)], facing="-z", size=[4, 4]))
         prism(f"pilot_lip_{e}", frame, "steel", [(-19, end * E), (-17, end * (E + 3)), (17, end * (E + 3)), (19, end * E)], SLAB, DECK, axis="y")
         box(f"draft_gear_{e}", frame, "shade", -6, 6, 12.5, SILL, *z(156, w1))
         for side in (-1, 1):
@@ -1186,6 +1193,18 @@ def build():
     cylinder("knob", "lever_bell", "brass", "x", (face + 1.6, bell, along), 0.9, 0.65, 8)
     LEVERS.update(horn=dict(group="lever_horn", pivot=[face - 0.5, along], swing=[0, -HORN_SWING]),
                   bell=dict(group="lever_bell", pivot=[face, along], swing=[0, 0], slide=[-BELL_PUSH, 0, 0]))
+
+    # Between them, one under another, the three light switches: the front headlight's, the rear headlight's and the
+    # ditch lights'. Each a small paddle straight out of the face on an upright shaft in it, a bright tip on its end,
+    # a group of its own as the handles are: turned to the far side it's off, straight out dim, towards the engineer
+    # bright. A small plate behind each.
+    for k, name in enumerate(("front_light", "rear_light", "ditch_lights")):
+        y = deck + 11.2 - 2.5 * k
+        box(f"stand_plate_{name}", cab, "gen", face, face + 0.3, y - 1.0, y + 1.0, along - 1.2, along + 1.2)
+        PIVOTS[f"lever_{name}"] = (face, y, along)
+        box("paddle", f"lever_{name}", "gen", face, face + 1.5, y - 0.6, y + 0.6, along - 0.25, along + 0.25)
+        cylinder("tip", f"lever_{name}", "bright", "x", (face + 1.5, y, along), 0.5, 0.45, 8)
+        LEVERS[name] = dict(group=f"lever_{name}", pivot=[round(face, 3), round(along, 3)], swing=[35, -35])
 
     # The number board housing over the windshields, peaked like the hoods: a board on each slanted face, and in the
     # narrow front between them the twin headlight, one lamp over the other.

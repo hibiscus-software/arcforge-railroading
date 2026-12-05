@@ -14,6 +14,9 @@ import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -48,6 +51,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LightBlock;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
@@ -96,6 +100,7 @@ import net.zagdrath.arcforge.railroading.track.graph.TrackGraphs;
 import net.zagdrath.arcforge.railroading.track.graph.TrackPosition;
 import net.zagdrath.arcforge.railroading.track.graph.TrackStretch;
 import net.zagdrath.arcforge.railroading.train.Train;
+import net.zagdrath.arcforge.railroading.train.TrainLights;
 import net.zagdrath.arcforge.railroading.train.Trains;
 import net.zagdrath.arcforge.railroading.train.Vehicle;
 
@@ -1196,10 +1201,11 @@ final class StockGameTests {
         helper.assertTrue(definition.holds(diesel) && !definition.holds(Fluids.WATER) && near(Train.pull(engine, Vehicle.NOTCHES, 0), 278000),
                 Component.literal("it burns diesel, and pulls 278 kN from a stand"));
         StockDefinition.Cab cab = definition.cab().get();
-        helper.assertTrue(definition.doors().size() == 2 && cab.chair().isPresent() && cab.levers().size() == 5 && cab.exit().isPresent(),
-                Component.literal("two doors, a chair and five handles, got " + definition.doors() + " and " + cab));
-        helper.assertTrue(cab.levers().stream().map(lever -> lever.group()).toList().equals(List.of("lever_throttle", "lever_reverser", "lever_brake", "lever_horn", "lever_bell")),
-                Component.literal("the throttle, the reverser, the dynamic brake, the horn and the bell, got " + cab.levers()));
+        helper.assertTrue(definition.doors().size() == 2 && cab.chair().isPresent() && cab.levers().size() == 8 && cab.exit().isPresent(),
+                Component.literal("two doors, a chair and eight handles, got " + definition.doors() + " and " + cab));
+        helper.assertTrue(cab.levers().stream().map(lever -> lever.group()).toList().equals(List.of("lever_throttle", "lever_reverser", "lever_brake", "lever_horn", "lever_bell",
+                "lever_front_light", "lever_rear_light", "lever_ditch_lights")),
+                Component.literal("the throttle, the reverser, the dynamic brake, the horn, the bell and the three light switches, got " + cab.levers()));
         helper.assertTrue(definition.fans().stream().map(fan -> fan.group()).toList().equals(List.of("fan_dynamic_brake", "fan_radiator_0", "fan_radiator_1")),
                 Component.literal("the dynamic brake's fan and two radiator fans, got " + definition.fans()));
 
@@ -1215,8 +1221,8 @@ final class StockGameTests {
                 && chair.maxZ() > -107 * px, Component.literal("the chair stands on the floor about its post, got " + chair));
         // The throttle, the reverser and the dynamic brake are on the controller, the stand's front two thirds; the horn
         // and the bell on the face of the tall box behind it, the horn over the bell.
-        helper.assertTrue(model.levers().size() == 5 && model.levers().stream().allMatch(lever -> lever.bounds() != null && lever.bounds().minX() > 8 * px
-                && lever.bounds().maxX() < 20 * px), Component.literal("the five handles are out of the stand's faces"));
+        helper.assertTrue(model.levers().size() == 8 && model.levers().stream().allMatch(lever -> lever.bounds() != null && lever.bounds().minX() > 8 * px
+                && lever.bounds().maxX() < 20 * px), Component.literal("the eight handles are out of the stand's faces"));
         helper.assertTrue(model.levers().subList(0, 3).stream().allMatch(lever -> lever.bounds().maxZ() < -111 * px),
                 Component.literal("the throttle, the reverser and the dynamic brake are on the controller"));
         StockCollision.Box horn = model.levers().get(3).bounds(), bell = model.levers().get(4).bounds();
@@ -1328,10 +1334,11 @@ final class StockGameTests {
         helper.assertTrue(definition.holds(diesel) && near(Train.pull(engine, Vehicle.NOTCHES, 0), 823000), Component.literal("it burns diesel, and pulls 823 kN from a stand"));
         StockDefinition.Cab cab = definition.cab().get();
         helper.assertTrue(definition.doors().size() == 2 && definition.doors().get(0).name().equals("rear_cab_door") && definition.doors().get(1).name().equals("nose_door")
-                && cab.chair().isPresent() && cab.levers().size() == 5 && cab.exit().isPresent(),
-                Component.literal("the cab's back door and the nose's, a chair and five handles, got " + definition.doors() + " and " + cab));
-        helper.assertTrue(cab.levers().stream().map(lever -> lever.group()).toList().equals(List.of("lever_throttle", "lever_reverser", "lever_brake", "lever_horn", "lever_bell")),
-                Component.literal("the throttle, the reverser, the dynamic brake, the horn and the bell, got " + cab.levers()));
+                && cab.chair().isPresent() && cab.levers().size() == 8 && cab.exit().isPresent(),
+                Component.literal("the cab's back door and the nose's, a chair and eight handles, got " + definition.doors() + " and " + cab));
+        helper.assertTrue(cab.levers().stream().map(lever -> lever.group()).toList().equals(List.of("lever_throttle", "lever_reverser", "lever_brake", "lever_horn", "lever_bell",
+                "lever_front_light", "lever_rear_light", "lever_ditch_lights")),
+                Component.literal("the throttle, the reverser, the dynamic brake, the horn, the bell and the three light switches, got " + cab.levers()));
         helper.assertTrue(definition.fans().stream().map(fan -> fan.group()).toList().equals(List.of("fan_radiator_0", "fan_radiator_1", "fan_radiator_2", "fan_dynamic_brake")),
                 Component.literal("three radiator fans and the dynamic brake's, got " + definition.fans()));
 
@@ -1348,8 +1355,8 @@ final class StockGameTests {
                 Component.literal("the nose's door, got " + nose));
         helper.assertTrue(chair != null && near(chair.minY(), 54.8 * px) && chair.minX() < 20 * px && chair.maxX() > 20 * px && chair.minZ() < -187.5 * px
                 && chair.maxZ() > -187.5 * px, Component.literal("the chair stands on the floor about its post, got " + chair));
-        helper.assertTrue(model.levers().size() == 5 && model.levers().stream().allMatch(lever -> lever.bounds() != null),
-                Component.literal("each of the five handles is a piece of the model"));
+        helper.assertTrue(model.levers().size() == 8 && model.levers().stream().allMatch(lever -> lever.bounds() != null),
+                Component.literal("each of the eight handles is a piece of the model"));
         // The throttle, the reverser and the dynamic brake are on the controller, the front 14 px of the stand's 21:
         // the dynamic brake over the throttle and nearer the engineer, the reverser under the throttle. The horn's lever
         // and the bell's knob are on the face of the tall box by the engineer, its last 7 px, the horn over the bell.
@@ -1496,8 +1503,8 @@ final class StockGameTests {
         helper.assertTrue(definition.holds(diesel) && near(Train.pull(engine, Vehicle.NOTCHES, 0), 439000), Component.literal("it burns diesel, and pulls 439 kN from a stand"));
         StockDefinition.Cab cab = definition.cab().get();
         helper.assertTrue(definition.doors().size() == 2 && definition.doors().get(0).name().equals("rear_cab_door") && definition.doors().get(1).name().equals("nose_door")
-                && cab.chair().isPresent() && cab.levers().size() == 5 && cab.exit().isPresent(),
-                Component.literal("the cab's back door and the nose's, a chair and five handles, got " + definition.doors() + " and " + cab));
+                && cab.chair().isPresent() && cab.levers().size() == 8 && cab.exit().isPresent(),
+                Component.literal("the cab's back door and the nose's, a chair and eight handles, got " + definition.doors() + " and " + cab));
         // Its four fans: the dynamic brake's behind the cab, and the radiators' three in a row at the rear.
         helper.assertTrue(definition.fans().size() == 4 && definition.fans().get(0).group().equals("fan_dynamic_brake")
                 && definition.fans().get(3).group().equals("fan_radiator_2"), Component.literal("four fans, got " + definition.fans()));
@@ -1523,7 +1530,7 @@ final class StockGameTests {
                 && chair.maxZ() > -159.5 * px, Component.literal("the chair stands on the floor about its post, got " + chair));
         // (The throttle, the reverser and the dynamic brake on the stand's wing; the horn's lever and the bell's knob
         // on the face of its tall box, beside the chair.)
-        helper.assertTrue(model.levers().size() == 5 && model.levers().stream().allMatch(lever -> lever.bounds() != null && lever.bounds().minX() > 3 * px
+        helper.assertTrue(model.levers().size() == 8 && model.levers().stream().allMatch(lever -> lever.bounds() != null && lever.bounds().minX() > 3 * px
                 && lever.bounds().maxX() < 19 * px && lever.bounds().minZ() > -186 * px && lever.bounds().maxZ() < -159.5 * px),
                 Component.literal("the five handles are on the stand, ahead of the chair's post and left of it, got "
                         + model.levers().stream().map(lever -> lever.bounds()).toList()));
@@ -1654,7 +1661,7 @@ final class StockGameTests {
     private static StockDefinition with(GameTestHelper helper, StockDefinition.Engine engine) {
         StockDefinition base = mp15dc(helper);
         return new StockDefinition(base.kind(), base.model(), base.texture(), base.bounds(), base.bodyWidth(), base.wheelRadius(), base.trucks(), base.couplers(),
-                base.mass(), Optional.of(engine), base.cab(), base.doors(), Optional.empty(), base.cargo(), base.fans());
+                base.mass(), Optional.of(engine), base.cab(), base.doors(), Optional.empty(), base.cargo(), base.fans(), base.lights());
     }
 
     private static StockDefinition.Engine engine(String json) {
@@ -1942,9 +1949,10 @@ final class StockGameTests {
         // Its five handles, each a piece of the model on its own. Three are on their shafts, out of the face of the
         // controller (the stand's front two thirds) towards the engineer: the dynamic brake, set to the left, above the
         // throttle above the reverser.
-        helper.assertTrue(cab.levers().size() == 5 && model.levers().size() == 5, Component.literal("the stand's five handles, got " + cab.levers()));
-        helper.assertTrue(cab.levers().stream().map(lever -> lever.group()).toList().equals(List.of("lever_throttle", "lever_reverser", "lever_brake", "lever_horn", "lever_bell")),
-                Component.literal("the throttle, the reverser, the dynamic brake, the horn and the bell, got " + cab.levers()));
+        helper.assertTrue(cab.levers().size() == 8 && model.levers().size() == 8, Component.literal("the stand's eight handles, got " + cab.levers()));
+        helper.assertTrue(cab.levers().stream().map(lever -> lever.group()).toList().equals(List.of("lever_throttle", "lever_reverser", "lever_brake", "lever_horn", "lever_bell",
+                "lever_front_light", "lever_rear_light", "lever_ditch_lights")),
+                Component.literal("the throttle, the reverser, the dynamic brake, the horn, the bell and the three light switches, got " + cab.levers()));
         helper.assertTrue(cab.lever(StockDefinition.Control.BRAKE).orElseThrow().pivotZ() > cab.lever(StockDefinition.Control.THROTTLE).orElseThrow().pivotZ() + 5,
                 Component.literal("the dynamic brake's shaft is left of the throttle's as the engineer looks at them"));
         // The other two are on the face of the tall box behind the controller: the horn's lever at the top, the bell's
@@ -2052,6 +2060,116 @@ final class StockGameTests {
 
     private static boolean near(double value, double wanted) {
         return Math.abs(value - wanted) < 1e-4;
+    }
+
+    // A locomotive's lights: a headlight at its front and one at its rear, and a pair of ditch lights low on its
+    // front, each set switched off, dim or bright by its own switch on the control stand. Lit, a lamp lights the world
+    // with light blocks in the air the way it faces: a headlight a little way dim and a long way bright, a ditch light
+    // the ground to its own side. They're taken away again when the lamp is switched off or the locomotive is gone,
+    // and nothing that isn't air is taken for one.
+    static void lights(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        List<StockDefinition.Control> switches = List.of(StockDefinition.Control.FRONT_LIGHT, StockDefinition.Control.REAR_LIGHT, StockDefinition.Control.DITCH_LIGHTS);
+        for (ResourceKey<StockDefinition> key : List.of(MP15DC, GP38_2, SD9043MAC, SD60M)) {
+            StockDefinition definition = ModRegistries.stock(level.registryAccess(), key);
+            StockDefinition.Cab cab = definition.cab().orElseThrow();
+            StockModel model = model(helper, definition);
+            for (StockDefinition.Lights set : StockDefinition.Lights.values()) {
+                List<StockDefinition.Light> lamps = definition.lights().stream().filter(lamp -> lamp.set() == set).toList();
+                helper.assertTrue(lamps.size() == (set == StockDefinition.Lights.DITCH ? 2 : 1) && lamps.stream().allMatch(lamp -> near(lamp.facing().length(), 1)
+                        && lamp.facing().z() == (set == StockDefinition.Lights.REAR ? 1 : -1) && lamp.at().z() * lamp.facing().z() > 100 && lamp.width() >= 3 && lamp.height() >= 3),
+                        Component.literal(key.identifier() + " has its " + set.getSerializedName() + " lamps at its end, facing out, got " + lamps));
+                helper.assertTrue(set != StockDefinition.Lights.DITCH || near(lamps.get(0).at().x(), -lamps.get(1).at().x()) && Math.abs(lamps.get(0).at().x()) > 10
+                        && lamps.get(0).at().y() < 45, Component.literal(key.identifier() + " has a ditch light low on each side, got " + lamps));
+            }
+            for (StockDefinition.Control control : switches) {
+                StockDefinition.Lever lever = cab.lever(control).orElse(null);
+                helper.assertTrue(control.places() == 3 && !control.pressed() && control.lights() != null && lever != null
+                        && model.levers().get(cab.levers().indexOf(lever)).bounds() != null, Component.literal(key.identifier() + " has a switch for " + control.getSerializedName()));
+            }
+        }
+        helper.assertTrue(StockDefinition.Control.THROTTLE.lights() == null && StockDefinition.Control.BELL.lights() == null
+                && StockDefinition.Control.FRONT_LIGHT.lights() == StockDefinition.Lights.FRONT && StockDefinition.Control.REAR_LIGHT.lights() == StockDefinition.Lights.REAR
+                && StockDefinition.Control.DITCH_LIGHTS.lights() == StockDefinition.Lights.DITCH, Component.literal("each switch has its set"));
+
+        line(helper, 0, 55, 1);
+        Vehicle vehicle = place(helper, MP15DC, new BlockPos(25, 2, 1), EAST);
+        LocomotiveEntity locomotive = (LocomotiveEntity) entity(helper, vehicle);
+        StockDefinition definition = locomotive.definition();
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        Vec3d far = vehicle.pose().point(new Vec3d(0, 51, 400)), beside = vehicle.pose().point(new Vec3d(16, 54, 90));
+        int off = StockDefinition.Lights.OFF, dim = StockDefinition.Lights.DIM, bright = StockDefinition.Lights.BRIGHT;
+        StockDefinition.Lights front = StockDefinition.Lights.FRONT, rear = StockDefinition.Lights.REAR, ditch = StockDefinition.Lights.DITCH;
+        helper.assertTrue(vehicle.lights() == 0 && locomotive.light(front) == off, Component.literal("new, its lights are off"));
+        player.setPos(far.x(), far.y(), far.z());
+        helper.assertFalse(locomotive.lever(player, StockDefinition.Control.FRONT_LIGHT, 1) || vehicle.light(front) != off, Component.literal("a switch isn't worked from far off"));
+        player.setPos(beside.x(), beside.y(), beside.z());
+        helper.assertFalse(locomotive.lever(player, StockDefinition.Control.FRONT_LIGHT, -1), Component.literal("off is as far down as it goes"));
+        helper.assertTrue(locomotive.lever(player, StockDefinition.Control.FRONT_LIGHT, 1) && vehicle.light(front) == dim && locomotive.light(front) == dim
+                && locomotive.place(StockDefinition.Control.FRONT_LIGHT) == 1 && vehicle.light(rear) == off && vehicle.light(ditch) == off && locomotive.light(rear) == off,
+                Component.literal("up a place, the front light is dim, and only it"));
+
+        // Dim: one block of light a little way ahead of the lens, in the air over the track.
+        StockDefinition.Light headlight = definition.lights().stream().filter(lamp -> lamp.set() == front).findFirst().orElseThrow();
+        Vec3d lens = vehicle.pose().point(headlight.at()), ahead = vehicle.pose().forward();
+        Map<Long, Integer> lit = new HashMap<>();
+        List<Train> own = List.of(vehicle.train());
+        helper.assertTrue(TrainLights.tick(level, own, lit) && lit.size() == 1, Component.literal("dim, one block of light, got " + lit));
+        BlockPos near = BlockPos.of(lit.keySet().iterator().next());
+        double out = TrackNodes.toVec3d(net.minecraft.world.phys.Vec3.atCenterOf(near)).subtract(lens).dot(ahead);
+        helper.assertTrue(level.getBlockState(near).is(Blocks.LIGHT) && level.getBlockState(near).getValue(LightBlock.LEVEL) == 10 && lit.get(near.asLong()) == 10
+                && out > 1.5 && out < 3.5 && near.getY() > vehicle.pose().origin().y(), Component.literal("ahead of the lens, got " + near + ", " + out + " out"));
+        helper.assertFalse(TrainLights.tick(level, own, lit), Component.literal("and nothing changes while it stands"));
+
+        // Bright: four, the furthest twenty blocks out, and the near one brighter.
+        helper.assertTrue(locomotive.lever(player, StockDefinition.Control.FRONT_LIGHT, 1) && vehicle.light(front) == bright && locomotive.light(front) == bright
+                && !locomotive.lever(player, StockDefinition.Control.FRONT_LIGHT, 1), Component.literal("up another, it's bright, and that's as far as it goes"));
+        helper.assertTrue(TrainLights.tick(level, own, lit) && lit.size() == 4 && lit.get(near.asLong()) == 15 && level.getBlockState(near).getValue(LightBlock.LEVEL) == 15,
+                Component.literal("bright, four blocks of light, got " + lit));
+        double furthest = 0;
+        for (long key : lit.keySet()) {
+            BlockPos pos = BlockPos.of(key);
+            helper.assertTrue(level.getBlockState(pos).is(Blocks.LIGHT), Component.literal("each is a light block, got " + level.getBlockState(pos)));
+            furthest = Math.max(furthest, TrackNodes.toVec3d(net.minecraft.world.phys.Vec3.atCenterOf(pos)).subtract(lens).dot(ahead));
+        }
+        helper.assertTrue(furthest > 19 && furthest < 21, Component.literal("the furthest twenty blocks out, got " + furthest));
+        Vehicle saved = Vehicle.CODEC.parse(NbtOps.INSTANCE, Vehicle.CODEC.encodeStart(NbtOps.INSTANCE, vehicle).getOrThrow()).getOrThrow();
+        helper.assertTrue(saved.light(front) == bright && saved.light(rear) == off && saved.light(ditch) == off, Component.literal("what they're switched to is saved"));
+
+        // Something built where one stands takes its place: it's left alone, and the light goes above it.
+        level.setBlockAndUpdate(near, Blocks.STONE.defaultBlockState());
+        helper.assertTrue(TrainLights.tick(level, own, lit) && lit.size() == 4 && !lit.containsKey(near.asLong()) && level.getBlockState(near).is(Blocks.STONE)
+                && lit.containsKey(near.above().asLong()) && level.getBlockState(near.above()).is(Blocks.LIGHT), Component.literal("a block in its place isn't touched, got " + lit));
+        level.setBlockAndUpdate(near, Blocks.AIR.defaultBlockState());
+
+        // The ditch lights: one more each, to its own side of the track. The rear light, dim: one behind.
+        helper.assertTrue(locomotive.lever(player, StockDefinition.Control.DITCH_LIGHTS, 1) && locomotive.lever(player, StockDefinition.Control.DITCH_LIGHTS, 1)
+                && vehicle.light(ditch) == bright && locomotive.lever(player, StockDefinition.Control.REAR_LIGHT, 1) && vehicle.light(rear) == dim && vehicle.light(front) == bright,
+                Component.literal("the ditch lights bright and the rear light dim"));
+        Set<Long> before = Set.copyOf(lit.keySet());
+        helper.assertTrue(TrainLights.tick(level, own, lit) && lit.size() == 7, Component.literal("three more, got " + lit));
+        Vec3d right = cross(ahead, new Vec3d(0, 1, 0));
+        int left = 0, rightward = 0, behind = 0;
+        for (long key : lit.keySet()) {
+            if (!before.contains(key)) {
+                Vec3d from = TrackNodes.toVec3d(net.minecraft.world.phys.Vec3.atCenterOf(BlockPos.of(key))).subtract(vehicle.pose().origin());
+                behind += from.dot(ahead) < 0 && lit.get(key) == 10 ? 1 : 0;
+                left += from.dot(ahead) > 0 && from.dot(right) < -1.5 && lit.get(key) == 13 ? 1 : 0;
+                rightward += from.dot(ahead) > 0 && from.dot(right) > 1.5 && lit.get(key) == 13 ? 1 : 0;
+            }
+        }
+        helper.assertTrue(left == 1 && rightward == 1 && behind == 1, Component.literal("one to each side ahead and one behind, got " + left + ", " + rightward + " and " + behind));
+
+        // Switched off, they're taken away; and when the locomotive is gone, so is what's left.
+        Set<Long> all = Set.copyOf(lit.keySet());
+        helper.assertTrue(locomotive.lever(player, StockDefinition.Control.FRONT_LIGHT, -1) && locomotive.lever(player, StockDefinition.Control.FRONT_LIGHT, -1)
+                && locomotive.lever(player, StockDefinition.Control.DITCH_LIGHTS, -1) && locomotive.lever(player, StockDefinition.Control.DITCH_LIGHTS, -1)
+                && vehicle.light(front) == off && vehicle.light(ditch) == off && locomotive.light(front) == off, Component.literal("switched off again"));
+        helper.assertTrue(TrainLights.tick(level, own, lit) && lit.size() == 1, Component.literal("only the rear light's is left, got " + lit));
+        helper.assertTrue(TrainLights.tick(level, List.of(), lit) && lit.isEmpty() && all.stream().allMatch(key -> level.getBlockState(BlockPos.of(key)).isAir()),
+                Component.literal("gone, it leaves no light behind, got " + lit));
+        helper.assertFalse(TrainLights.tick(level, List.of(), lit), Component.literal("and there's nothing more to do"));
+        done(helper, vehicle);
     }
 
     // The switch key: from the cab of a locomotive standing on a line short of a turnout, it throws that turnout, the
@@ -2868,7 +2986,7 @@ final class StockGameTests {
         StockDefinition.Cab cab = base.cab().get();
         return new StockDefinition(base.kind(), base.model(), base.texture(), base.bounds(), base.bodyWidth(), base.wheelRadius(), base.trucks(), base.couplers(),
                 base.mass(), base.engine(), Optional.of(new StockDefinition.Cab(cab.seat(), cab.exit(), cab.chair(), levers)), base.doors(), base.tank(),
-                base.cargo(), base.fans());
+                base.cargo(), base.fans(), base.lights());
     }
 
     // A model made of what a test writes for it, split up as a definition says.

@@ -1430,6 +1430,18 @@ def build():
     LEVERS.update(horn=dict(group="lever_horn", pivot=[round(face - 0.5, 3), round(along, 3)], swing=[0, -35]),
                   bell=dict(group="lever_bell", pivot=[round(face, 3), round(along, 3)], swing=[0, 0], slide=[-1, 0, 0]))
 
+    # Between them, one under another, the three light switches: the front headlight's, the rear headlight's and the
+    # ditch lights'. Each a small paddle straight out of the face on an upright shaft in it, a bright tip on its end,
+    # a group of its own as the handles are: turned to the far side it's off, straight out dim, towards the engineer
+    # bright. A small plate behind each.
+    for k, name in enumerate(("front_light", "rear_light", "ditch_lights")):
+        y = deck + 11.2 - 2.5 * k
+        box(f"stand_plate_{name}", cab, "gen", face, face + 0.3, y - 1.0, y + 1.0, along - 1.2, along + 1.2)
+        PIVOTS[f"lever_{name}"] = (face, y, along)
+        box("paddle", f"lever_{name}", "gen", face, face + 1.5, y - 0.6, y + 0.6, along - 0.25, along + 0.25)
+        cylinder("tip", f"lever_{name}", "bright", "x", (face + 1.5, y, along), 0.5, 0.45, 8)
+        LEVERS[name] = dict(group=f"lever_{name}", pivot=[round(face, 3), round(along, 3)], swing=[35, -35])
+
     # ---- the hood, in three lengths: the electrical cabinet, the taller section behind it, and the engine's and
     # radiators' hood, whose top edges are rounded and whose back end comes to a point in plan. Black, with the
     # orange band between its two stripes.

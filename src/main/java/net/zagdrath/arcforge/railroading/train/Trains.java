@@ -7,6 +7,7 @@ package net.zagdrath.arcforge.railroading.train;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,7 +54,8 @@ import net.zagdrath.arcforge.railroading.track.graph.TrackPosition;
 // that runs into another couples to it there.
 public final class Trains extends SavedData {
     public static final Codec<Trains> CODEC = RecordCodecBuilder.create(i -> i.group(
-            Train.CODEC.listOf().fieldOf("trains").forGetter(trains -> List.copyOf(trains.trains.values()))
+            Train.CODEC.listOf().fieldOf("trains").forGetter(trains -> List.copyOf(trains.trains.values())),
+            Codec.LONG.listOf().optionalFieldOf("lit", List.of()).forGetter(trains -> List.copyOf(trains.lit.keySet()))
     ).apply(i, Trains::new));
     public static final SavedDataType<Trains> TYPE = new SavedDataType<>(ArcforgeRailroading.id("trains"), Trains::new, CODEC);
 
@@ -82,11 +84,21 @@ public final class Trains extends SavedData {
     }
 
     private final Map<UUID, Train> trains = new LinkedHashMap<>();
+    // The light blocks its locomotives' lamps have put in the world, and how bright each is: where (BlockPos.asLong),
+    // so every one is taken away again, after a restart too (TrainLights).
+    private final Map<Long, Integer> lit = new HashMap<>();
 
     public Trains() {}
 
-    private Trains(List<Train> trains) {
+    private Trains(List<Train> trains, List<Long> lit) {
         trains.forEach(train -> this.trains.put(train.id(), train));
+        // (How bright isn't saved: the first tick puts each right, or takes it away.)
+        lit.forEach(at -> this.lit.put(at, 0));
+    }
+
+    // Where its lamps' light blocks are, and how bright.
+    public Map<Long, Integer> lit() {
+        return Map.copyOf(lit);
     }
 
     public static Trains get(ServerLevel level) {
@@ -388,6 +400,9 @@ public final class Trains extends SavedData {
                     checkTrack(level, vehicle);
                 }
             }
+        }
+        if (TrainLights.tick(level, trains(), lit)) {
+            setDirty();
         }
     }
 

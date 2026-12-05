@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Optional;
 
 import com.mojang.serialization.Codec;
+import org.jspecify.annotations.Nullable;
+
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 
@@ -43,7 +45,8 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // steam locomotive's bunker of coal; an electric one's battery. Players open each by looking at it on the stock and
 // using it (StockStoreMenu). A wagon may hold items instead, in slots, as a chest does (Cargo, StockCargoMenu).
 public record StockDefinition(Kind kind, Identifier model, Identifier texture, Bounds bounds, double bodyWidth, double wheelRadius, Trucks trucks,
-        Couplers couplers, double mass, Optional<Engine> engine, Optional<Cab> cab, List<Door> doors, Optional<Store> tank, Optional<Cargo> cargo, List<Fan> fans) {
+        Couplers couplers, double mass, Optional<Engine> engine, Optional<Cab> cab, List<Door> doors, Optional<Store> tank, Optional<Cargo> cargo, List<Fan> fans,
+        List<Light> lights) {
     // Blocks per px.
     public static final double PX = 1 / 16.0;
 
@@ -381,13 +384,17 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
     // brake's are off and their eight notches, a reverser's are reverse, neutral and forward, and a horn's and a bell's
     // are off and on. The first three are moved a place at a time, with the scroll wheel. A horn's and a bell's are
     // pressed, with the use key: the horn sounds while its handle is held, and each press of the bell's turns the bell
-    // on or off. (A locomotive has its horn and its bell without them: they have keys.)
+    // on or off. (A locomotive has its horn and its bell without them: they have keys.) And a switch for each set of
+    // its lights, moved a place at a time as the first three are: off, dim and bright.
     public enum Control implements StringRepresentable {
         THROTTLE("throttle", 9),
         REVERSER("reverser", 3),
         BRAKE("brake", 9),
         HORN("horn", 2),
-        BELL("bell", 2);
+        BELL("bell", 2),
+        FRONT_LIGHT("front_light", 3),
+        REAR_LIGHT("rear_light", 3),
+        DITCH_LIGHTS("ditch_lights", 3);
 
         public static final Codec<Control> CODEC = StringRepresentable.fromEnum(Control::values);
 
@@ -406,6 +413,11 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         // Whether its handle is pressed, and not moved a place at a time.
         public boolean pressed() {
             return this == HORN || this == BELL;
+        }
+
+        // The set of lights it switches, or null when it's no light switch.
+        public @Nullable Lights lights() {
+            return this == FRONT_LIGHT ? Lights.FRONT : this == REAR_LIGHT ? Lights.REAR : this == DITCH_LIGHTS ? Lights.DITCH : null;
         }
 
         @Override
@@ -517,6 +529,44 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         ).apply(i, (group, pivot) -> new Fan(group, pivot.get(0), pivot.get(1))));
     }
 
+    // A locomotive's lights go in sets, each switched as one: the headlight at its front, the one at its rear, and the
+    // ditch lights, the pair low on its front that light the sides of the track.
+    public enum Lights implements StringRepresentable {
+        FRONT("front"),
+        REAR("rear"),
+        DITCH("ditch");
+
+        public static final Codec<Lights> CODEC = StringRepresentable.fromEnum(Lights::values);
+        // What a set is switched to.
+        public static final int OFF = 0, DIM = 1, BRIGHT = 2;
+
+        private final String name;
+
+        Lights(String name) {
+            this.name = name;
+        }
+
+        @Override
+        public String getSerializedName() {
+            return name;
+        }
+    }
+
+    // A lamp: the set it's in, where the middle of its lens is in the model and which way it faces, and how wide and
+    // how high the lens is, in px. Lit, it glows there, and it lights the world the way it faces (TrainLights).
+    public record Light(Lights set, Vec3d at, Vec3d facing, double width, double height) {
+        static final Codec<Light> CODEC = RecordCodecBuilder.<Light>create(i -> i.group(
+                Lights.CODEC.fieldOf("set").forGetter(Light::set),
+                VECTOR.fieldOf("at").forGetter(Light::at),
+                VECTOR.fieldOf("facing").forGetter(Light::facing),
+                Codec.doubleRange(0.5, 64).listOf(2, 2).fieldOf("size").forGetter(light -> List.of(light.width, light.height))
+        ).apply(i, (set, at, facing, size) -> new Light(set, at, facing.normalize(), size.get(0), size.get(1))))
+                .validate(light -> light.facing.length() < 0.5 ? DataResult.error(() -> "A light faces some way") : DataResult.success(light));
+    }
+
+    // The most lamps a stock has.
+    public static final int MAX_LIGHTS = 32;
+
     // The most fans a stock has.
     public static final int MAX_FANS = 16;
 
@@ -535,7 +585,8 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
             Door.CODEC.listOf(0, MAX_DOORS).optionalFieldOf("doors", List.of()).forGetter(StockDefinition::doors),
             Store.CODEC.optionalFieldOf("tank").forGetter(StockDefinition::tank),
             Cargo.CODEC.optionalFieldOf("cargo").forGetter(StockDefinition::cargo),
-            Fan.CODEC.listOf(0, MAX_FANS).optionalFieldOf("fans", List.of()).forGetter(StockDefinition::fans)
+            Fan.CODEC.listOf(0, MAX_FANS).optionalFieldOf("fans", List.of()).forGetter(StockDefinition::fans),
+            Light.CODEC.listOf(0, MAX_LIGHTS).optionalFieldOf("lights", List.of()).forGetter(StockDefinition::lights)
     ).apply(i, StockDefinition::new)).validate(StockDefinition::check);
 
     // z in the model, as blocks ahead of the stock's middle: the front is at -z.

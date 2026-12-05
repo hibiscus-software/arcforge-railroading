@@ -115,6 +115,27 @@
         "pivot": [11, 92.5],
         "swing": [0, 0],
         "slide": [-1, 0, 0]
+      },
+      {
+        "control": "front_light",
+        "name": "front_light",
+        "group": "lever_front_light",
+        "pivot": [11, 92.5],
+        "swing": [35, -35]
+      },
+      {
+        "control": "rear_light",
+        "name": "rear_light",
+        "group": "lever_rear_light",
+        "pivot": [11, 92.5],
+        "swing": [35, -35]
+      },
+      {
+        "control": "ditch_lights",
+        "name": "ditch_lights",
+        "group": "lever_ditch_lights",
+        "pivot": [11, 92.5],
+        "swing": [35, -35]
       }
     ]
   },
@@ -131,5 +152,11 @@
       "hinge": [-7.5, 115],
       "swing": 90
     }
+  ],
+  "lights": [
+    {"set": "ditch", "at": [-15.3, 22.9, -141.8], "facing": [0, 0, -1], "size": [4, 4]},
+    {"set": "ditch", "at": [15.3, 22.9, -141.8], "facing": [0, 0, -1], "size": [4, 4]},
+    {"set": "front", "at": [0, 75.4, -128], "facing": [0, 0, -1], "size": [8, 4]},
+    {"set": "rear", "at": [0, 92.1, 121], "facing": [0, 0, 1], "size": [8, 4]}
   ]
 }

@@ -78,6 +78,8 @@ public class LocomotiveEntity extends StockEntity {
     private static final EntityDataAccessor<Integer> DATA_PLANT = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Integer> DATA_FIRING = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.INT);
     // Whether its horn is sounding and its bell ringing, a bit each.
+    // What each set of its lights is switched to, two bits a set (Vehicle.lights).
+    private static final EntityDataAccessor<Byte> DATA_LIGHTS = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.BYTE);
     private static final EntityDataAccessor<Byte> DATA_SIGNALS = SynchedEntityData.defineId(LocomotiveEntity.class, EntityDataSerializers.BYTE);
     private static final int SIGNAL_HORN = 1, SIGNAL_BELL = 2;
 
@@ -137,6 +139,7 @@ public class LocomotiveEntity extends StockEntity {
         entityData.define(DATA_PLANT, 0);
         entityData.define(DATA_FIRING, 0);
         entityData.define(DATA_SIGNALS, (byte) 0);
+        entityData.define(DATA_LIGHTS, (byte) 0);
     }
 
     // What its engine can't run for want of, as a client has it: "fuel", "water", "coal" or "power"; or null when it has
@@ -206,7 +209,13 @@ public class LocomotiveEntity extends StockEntity {
             case BRAKE -> brake();
             case HORN -> hornSounding() ? 1 : 0;
             case BELL -> bellRinging() ? 1 : 0;
+            case FRONT_LIGHT, REAR_LIGHT, DITCH_LIGHTS -> light(control.lights());
         };
+    }
+
+    // What a set of its lights is switched to, as a client has it: off, dim or bright (StockDefinition.Lights).
+    public int light(StockDefinition.Lights set) {
+        return Math.min(entityData.get(DATA_LIGHTS) >> 2 * set.ordinal() & 3, StockDefinition.Lights.BRIGHT);
     }
 
     // How far a client draws a control's handle from its first place to its last, 0 to 1, part way through a tick.
@@ -218,7 +227,7 @@ public class LocomotiveEntity extends StockEntity {
     private void easeLevers() {
         for (StockDefinition.Control control : StockDefinition.Control.values()) {
             int i = control.ordinal();
-            float set = (float) place(control) / (control.places() - 1), ease = control.pressed() ? PRESS_EASE : LEVER_EASE;
+            float set = (float) place(control) / (control.places() - 1), ease = control.pressed() || control.lights() != null ? PRESS_EASE : LEVER_EASE;
             leversBefore[i] = leversSet ? levers[i] : set;
             levers[i] = leversSet ? Mth.clamp(set, levers[i] - ease, levers[i] + ease) : set;
         }
@@ -270,11 +279,28 @@ public class LocomotiveEntity extends StockEntity {
         if (vehicle == null || lever == null || steps == 0 || control.pressed() || !reaches(player, definition, lever)) {
             return false;
         }
+        StockDefinition.Lights lights = control.lights();
+        if (lights != null) {
+            // A light switch: a place at a time, between off and bright.
+            int to = Math.clamp(vehicle.light(lights) + steps, StockDefinition.Lights.OFF, StockDefinition.Lights.BRIGHT);
+            if (to == vehicle.light(lights)) {
+                return false;
+            }
+            vehicle.setLight(lights, to);
+            entityData.set(DATA_LIGHTS, (byte) vehicle.lights());
+            if (level() instanceof ServerLevel level) {
+                Trains.get(level).setDirty();
+                Vec3 heard = bodyPoint(definition.cab().get().seat());
+                level.playSound(null, heard.x, heard.y, heard.z, ModSounds.LEVER.get(), SoundSource.NEUTRAL, 0.5F, 1.4F);
+            }
+            return true;
+        }
         int throttle = vehicle.throttle(), reverser = vehicle.reverser(), brake = vehicle.brake();
         switch (control) {
             case THROTTLE -> throttle += steps;
             case REVERSER -> reverser = throttle == 0 ? reverser + steps : reverser;
             case BRAKE -> brake += steps;
+            default -> {}
         }
         return set(vehicle, throttle, reverser, brake);
     }
@@ -507,6 +533,7 @@ public class LocomotiveEntity extends StockEntity {
         entityData.set(DATA_CONTROLS, vehicle.throttle() | vehicle.reverser() + 1 << 4 | vehicle.brake() << 8 | vehicle.engine() << 12
                 | (int) Math.round(vehicle.warmth() * 255) << 14 | Math.min(255, vehicle.idled() / 40) << 22);
         entityData.set(DATA_SPEED, (int) Math.round(Math.abs(vehicle.train().speed()) * 3.6));
+        entityData.set(DATA_LIGHTS, (byte) vehicle.lights());
         double fuelUse = RailroadingConfig.FUEL_USE.get();
         entityData.set(DATA_PLANT, (int) Math.clamp(Math.round(vehicle.output() / 1000), 0, 0xFFFF)
                 | (int) Math.clamp(Math.round(vehicle.using() * fuelUse), 0, 0x7FFF) << 16);

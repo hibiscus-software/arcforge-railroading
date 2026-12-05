@@ -59,6 +59,8 @@ public final class StockTargets {
     private static final String STOCK = "message." + ArcforgeRailroading.MODID + ".stock.";
     // The reverser's places, as the language file has them, from reverse up.
     private static final List<String> REVERSER = List.of("reverse", "neutral", "forward");
+    // And a light switch's.
+    private static final List<String> LIGHT = List.of("off", "dim", "bright");
     // How near a handle a look that's on none of them has to pass to be on it, in blocks.
     private static final double LEVER_MARGIN = 1.5 * StockDefinition.PX;
     // How much nearer than a part something solid has to be to hide it, in blocks: a part set in a wall, or standing
@@ -261,7 +263,8 @@ public final class StockTargets {
                 row.append(Component.literal(" / ").withStyle(ChatFormatting.DARK_GRAY));
             }
             MutableComponent name = control == StockDefinition.Control.REVERSER ? Component.translatable(STOCK + REVERSER.get(i))
-                    : control.pressed() ? Component.translatable(STOCK + (i == 0 ? "off" : "on")) : Component.literal(Integer.toString(i));
+                    : control.pressed() ? Component.translatable(STOCK + (i == 0 ? "off" : "on"))
+                    : control.lights() != null ? Component.translatable(STOCK + LIGHT.get(i)) : Component.literal(Integer.toString(i));
             row.append(name.withStyle(i == place ? ChatFormatting.GREEN : ChatFormatting.GRAY));
         }
         return row;

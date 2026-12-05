@@ -115,6 +115,27 @@
         "pivot": [11, -107.5],
         "swing": [0, 0],
         "slide": [-1, 0, 0]
+      },
+      {
+        "control": "front_light",
+        "name": "front_light",
+        "group": "lever_front_light",
+        "pivot": [11, -107.5],
+        "swing": [35, -35]
+      },
+      {
+        "control": "rear_light",
+        "name": "rear_light",
+        "group": "lever_rear_light",
+        "pivot": [11, -107.5],
+        "swing": [35, -35]
+      },
+      {
+        "control": "ditch_lights",
+        "name": "ditch_lights",
+        "group": "lever_ditch_lights",
+        "pivot": [11, -107.5],
+        "swing": [35, -35]
       }
     ]
   },
@@ -136,5 +157,11 @@
     {"group": "fan_dynamic_brake", "pivot": [0, 20]},
     {"group": "fan_radiator_0", "pivot": [0, 110]},
     {"group": "fan_radiator_1", "pivot": [0, 140]}
+  ],
+  "lights": [
+    {"set": "ditch", "at": [-15.3, 22.9, -179.3], "facing": [0, 0, -1], "size": [4, 4]},
+    {"set": "ditch", "at": [15.3, 22.9, -179.3], "facing": [0, 0, -1], "size": [4, 4]},
+    {"set": "rear", "at": [0, 83, 167.5], "facing": [0, 0, 1], "size": [8, 4]},
+    {"set": "front", "at": [0, 87, -135.5], "facing": [0, 0, -1], "size": [4, 9]}
   ]
 }
