@@ -41,9 +41,9 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 //
 // What it holds is in its stores (Hold): a tank of fluid, which is a locomotive's fuel or water or a wagon's load; a
 // steam locomotive's bunker of coal; an electric one's battery. Players open each by looking at it on the stock and
-// using it (StockStoreMenu).
+// using it (StockStoreMenu). A wagon may hold items instead, in slots, as a chest does (Cargo, StockCargoMenu).
 public record StockDefinition(Kind kind, Identifier model, Identifier texture, Bounds bounds, double bodyWidth, double wheelRadius, Trucks trucks,
-        Couplers couplers, double mass, Optional<Engine> engine, Optional<Cab> cab, List<Door> doors, Optional<Store> tank, List<Fan> fans) {
+        Couplers couplers, double mass, Optional<Engine> engine, Optional<Cab> cab, List<Door> doors, Optional<Store> tank, Optional<Cargo> cargo, List<Fan> fans) {
     // Blocks per px.
     public static final double PX = 1 / 16.0;
 
@@ -201,6 +201,36 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
                 return 0;
             }
             return amount * litres() * density.orElseGet(() -> Math.max(0, fluid.getFluidType().getDensity()) / 1000.0);
+        }
+    }
+
+    // A wagon's room for items, opened as a chest is by looking at it on the stock and using it: the name it goes by
+    // (see StockEntity.partName), the box in the model that's looked at, how many slots it has, and what it carries
+    // with every slot full, in kg: it weighs that share of it that its slots are full (none, left out).
+    public record Cargo(String name, Bounds box, int slots, double load) {
+        // The most slots: nine rows of eighteen, which is as much as fits on a screen with the player's own.
+        public static final int MAX_SLOTS = 162;
+
+        static final Codec<Cargo> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.fieldOf("name").forGetter(Cargo::name),
+                Bounds.CODEC.fieldOf("box").forGetter(Cargo::box),
+                Codec.intRange(1, MAX_SLOTS).fieldOf("slots").forGetter(Cargo::slots),
+                Codec.doubleRange(0, 1e7).optionalFieldOf("load", 0.0).forGetter(Cargo::load)
+        ).apply(i, Cargo::new));
+
+        // How many slots are in a row of it on screen: nine as a chest's, up to six rows of them; then twelve, up to
+        // nine rows; then eighteen.
+        public int columns() {
+            return slots <= 54 ? 9 : slots <= 108 ? 12 : 18;
+        }
+
+        public int rows() {
+            return (slots + columns() - 1) / columns();
+        }
+
+        // What it weighs with so many slots' worth of items in it, in kg.
+        public double weight(double full) {
+            return load * Math.clamp(full / slots, 0, 1);
         }
     }
 
@@ -460,6 +490,7 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
             Cab.CODEC.optionalFieldOf("cab").forGetter(StockDefinition::cab),
             Door.CODEC.listOf(0, MAX_DOORS).optionalFieldOf("doors", List.of()).forGetter(StockDefinition::doors),
             Store.CODEC.optionalFieldOf("tank").forGetter(StockDefinition::tank),
+            Cargo.CODEC.optionalFieldOf("cargo").forGetter(StockDefinition::cargo),
             Fan.CODEC.listOf(0, MAX_FANS).optionalFieldOf("fans", List.of()).forGetter(StockDefinition::fans)
     ).apply(i, StockDefinition::new)).validate(StockDefinition::check);
 
@@ -497,6 +528,9 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         }
         if (definition.tank.isPresent() && definition.engine.flatMap(Engine::tank).isPresent()) {
             return DataResult.error(() -> "Stock has one tank: its engine's, or one for a load");
+        }
+        if (definition.cargo.isPresent() && definition.kind != Kind.ROLLING_STOCK) {
+            return DataResult.error(() -> "Only rolling stock has cargo");
         }
         return DataResult.success(definition);
     }

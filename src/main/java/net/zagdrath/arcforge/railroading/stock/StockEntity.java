@@ -22,6 +22,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
+import net.minecraft.world.Containers;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -66,7 +67,9 @@ import net.zagdrath.arcforge.railroading.train.Vehicle;
 // stock back and forth a little as it does.
 //
 // What its vehicle holds (its tank's fluid, its coal, its charge) is synced to every client too, for the screens of its
-// stores: each is opened by looking at it on the stock and using it (StockTargets, StockStoreMenu).
+// stores: each is opened by looking at it on the stock and using it (StockTargets, StockStoreMenu). A wagon's cargo is
+// opened the same way, as a chest (StockCargoMenu), and isn't synced but to whoever has it open; destroyed, the stock
+// drops what's in it.
 //
 // A long thing on a diagonal doesn't fit in one upright box, so it's clicked and hit by its parts (StockPart), a row of
 // boxes along the body, which creatures bump into too. Players are stopped by its real shape, on their own clients
@@ -344,13 +347,38 @@ public abstract class StockEntity extends VehicleEntity {
     // Whether a player is near enough one of its stores to have it open: their eyes within reach of its box.
     public boolean storeReached(Player player, StockDefinition.Hold hold) {
         StockDefinition.Store store = store(hold);
-        if (store == null) {
+        return store != null && reached(player, store.box());
+    }
+
+    // Its cargo, or null when it has none; and whether a player is near enough it to have it open.
+    public StockDefinition.@Nullable Cargo cargo() {
+        StockDefinition definition = definition();
+        return definition == null ? null : definition.cargo().orElse(null);
+    }
+
+    public boolean cargoReached(Player player) {
+        StockDefinition.Cargo cargo = cargo();
+        return cargo != null && reached(player, cargo.box());
+    }
+
+    // A player opens its cargo, which they have to be near. Says whether it's theirs to open.
+    public boolean useCargo(Player player) {
+        StockDefinition.Cargo cargo = cargo();
+        Vehicle vehicle = vehicle();
+        if (cargo == null || vehicle == null || !cargoReached(player)) {
             return false;
         }
+        player.openMenu(new SimpleMenuProvider((containerId, inventory, opener) -> new StockCargoMenu(containerId, inventory, this, new StockCargo(this, vehicle, cargo.slots()),
+                cargo.columns()), partName(cargo.name())), buffer -> buffer.writeVarInt(getId()).writeVarInt(cargo.slots()).writeVarInt(cargo.columns()));
+        return true;
+    }
+
+    // Whether a player's eyes are within a store's reach of a box in the model.
+    private boolean reached(Player player, StockDefinition.Bounds box) {
         Vec3d eye = TrackNodes.toVec3d(player.getEyePosition().subtract(position()));
         StockFrame frame = frame();
         double[] at = {eye.dot(frame.right()), eye.dot(frame.up()), -eye.dot(frame.forward())};
-        Vec3d min = store.box().min().scale(StockDefinition.PX), max = store.box().max().scale(StockDefinition.PX);
+        Vec3d min = box.min().scale(StockDefinition.PX), max = box.max().scale(StockDefinition.PX);
         double[] low = {min.x(), min.y(), min.z()}, high = {max.x(), max.y(), max.z()};
         double square = 0;
         for (int axis = 0; axis < 3; axis++) {
@@ -589,14 +617,17 @@ public abstract class StockEntity extends VehicleEntity {
 
     // Taking it off the track.
 
-    // However it's destroyed (hit, killed by a command), its vehicle comes off the track with it; unloaded with its
-    // chunk, the vehicle stays.
+    // However it's destroyed (hit, killed by a command), its vehicle comes off the track with it, and what's in its
+    // cargo is dropped where it stood, as a chest's is; unloaded with its chunk, the vehicle stays.
     @Override
     public void remove(RemovalReason reason) {
         Vehicle bound = vehicle();
         super.remove(reason);
         if (bound != null && reason.shouldDestroy() && level() instanceof ServerLevel level) {
             Trains.get(level).remove(level.registryAccess(), bound);
+            for (ItemStack stack : bound.emptyCargo()) {
+                Containers.dropItemStack(level, getX(), getY() + 1, getZ(), stack);
+            }
         }
     }
 

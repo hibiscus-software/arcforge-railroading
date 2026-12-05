@@ -68,6 +68,8 @@ import net.zagdrath.arcforge.api.gas.GasRegistry;
 import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
 import net.zagdrath.arcforge.railroading.registry.ModBlocks;
 import net.zagdrath.arcforge.railroading.registry.ModRegistries;
+import net.zagdrath.arcforge.railroading.stock.StockCargo;
+import net.zagdrath.arcforge.railroading.stock.StockCargoMenu;
 import net.zagdrath.arcforge.railroading.stock.StockStoreMenu;
 import net.zagdrath.arcforge.railroading.stock.client.DriverPanel;
 import net.zagdrath.arcforge.railroading.stock.client.LeverAim;
@@ -111,6 +113,7 @@ final class StockGameTests {
     private static final ResourceKey<StockDefinition> MP15DC = ModRegistries.stock(ArcforgeRailroading.id("mp15dc"));
     private static final ResourceKey<StockDefinition> TANK_CAR = ModRegistries.stock(ArcforgeRailroading.id("dot-111_tank_car_23000_gal"));
     private static final ResourceKey<StockDefinition> PRESSURE_CAR = ModRegistries.stock(ArcforgeRailroading.id("dot-112_tank_car_33700_gal"));
+    private static final ResourceKey<StockDefinition> COVERED_HOPPER = ModRegistries.stock(ArcforgeRailroading.id("covered_hopper_3bay"));
     private static final ResourceKey<StockDefinition> GP38_2 = ModRegistries.stock(ArcforgeRailroading.id("gp38-2"));
     private static final ResourceKey<StockDefinition> SD9043MAC = ModRegistries.stock(ArcforgeRailroading.id("sd9043mac"));
     private static final ResourceKey<StockDefinition> SD60M = ModRegistries.stock(ArcforgeRailroading.id("sd60m"));
@@ -943,6 +946,126 @@ final class StockGameTests {
         done(helper, vehicle);
     }
 
+    // The covered hopper's load is items: 162 slots, three double chests' worth, opened as one big chest of nine rows
+    // of eighteen over the player's inventory. The slots are the vehicle's own: saved with it, the same for everyone
+    // who has it open, weight the train has to move (full, the 91 t the real car carries), and dropped when the car is
+    // destroyed.
+    static void coveredHopperCargo(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        StockDefinition definition = ModRegistries.stock(level.registryAccess(), COVERED_HOPPER);
+        helper.assertTrue(definition != null && definition.kind() == StockDefinition.Kind.ROLLING_STOCK && definition.engine().isEmpty() && definition.cab().isEmpty(),
+                Component.literal("the covered hopper is rolling stock"));
+        checkModel(helper, definition, false);
+        StockModel.Piece body = model(helper, definition).body();
+        helper.assertTrue(body.boxes().stream().anyMatch(box -> box.maxZ() - box.minZ() > 8 && box.maxY() > 90 * StockDefinition.PX),
+                Component.literal("its roof is solid, to walk on"));
+        StockDefinition.Cargo cargo = definition.cargo().orElse(null);
+        helper.assertTrue(cargo != null && cargo.slots() == 162 && cargo.columns() == 18 && cargo.rows() == 9 && cargo.load() == 91100
+                && definition.tank().isEmpty() && definition.store(StockDefinition.Hold.TANK).isEmpty(), Component.literal("three double chests of slots and no tank, got " + cargo));
+        helper.assertTrue(near(cargo.weight(162), 91100) && cargo.weight(0) == 0 && near(cargo.weight(81), 45550) && near(cargo.weight(500), 91100),
+                Component.literal("it weighs the share of its load that its slots are full"));
+        StockDefinition.Cargo chest = new StockDefinition.Cargo("cargo", cargo.box(), 27, 0), wide = new StockDefinition.Cargo("cargo", cargo.box(), 100, 0);
+        helper.assertTrue(chest.columns() == 9 && chest.rows() == 3 && wide.columns() == 12 && wide.rows() == 9, Component.literal("fewer slots stand in narrower rows"));
+        helper.assertTrue(ModRegistries.stock(level.registryAccess(), TANK_CAR).cargo().isEmpty(), Component.literal("a tank car has no cargo"));
+
+        line(helper, 0, 55, 1);
+        TrackGraph graph = TrackGraph.get(level);
+        Trains trains = Trains.get(level);
+        Vehicle vehicle = place(helper, COVERED_HOPPER, new BlockPos(20, 2, 1), EAST);
+        StockEntity stock = entity(helper, vehicle);
+        helper.assertTrue(stock instanceof RollingStockEntity, Component.literal("rolling stock, got " + stock));
+        List<Vec3d> axles = axlePoints(helper, vehicle);
+        helper.assertTrue(Math.abs(axles.getFirst().x() - axles.getLast().x() - 2 * 153.72 / 16) < 1e-6, Component.literal("its axles are where its trucks put them"));
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL), other = helper.makeMockPlayer(GameType.SURVIVAL);
+        Vec3d by = vehicle.pose().point(new Vec3d(50, 0, 0)), far = vehicle.pose().point(new Vec3d(400, 0, 0));
+        player.setPos(by.x(), by.y(), by.z());
+        other.setPos(far.x(), far.y(), far.z());
+        helper.assertTrue(stock.cargoReached(player) && !stock.cargoReached(other) && !stock.storeReached(player, StockDefinition.Hold.TANK),
+                Component.literal("its cargo is opened from beside it, and it has no tank to open"));
+        StockCargoMenu menu = new StockCargoMenu(1, player.getInventory(), stock, new StockCargo(stock, vehicle, cargo.slots()), cargo.columns());
+        helper.assertTrue(menu.stillValid(player) && !menu.stillValid(other), Component.literal("and stays open while they're near"));
+
+        // A big chest: nine rows of eighteen, and the player's inventory under the middle of them.
+        helper.assertTrue(menu.cargoSlots() == 162 && menu.slots.size() == 162 + 36 && menu.columns() == 18 && menu.rows() == 9 && menu.width() == 338 && menu.height() == 276,
+                Component.literal("162 slots and the player's 36 on a panel of 338 by 276, got " + menu.slots.size() + " on " + menu.width() + " by " + menu.height()));
+        helper.assertTrue(menu.getSlot(0).x == 8 && menu.getSlot(0).y == 18 && menu.getSlot(17).x == 8 + 17 * 18 && menu.getSlot(18).x == 8 && menu.getSlot(18).y == 36
+                && menu.getSlot(161).x == 8 + 17 * 18 && menu.getSlot(161).y == 18 + 8 * 18, Component.literal("its slots in rows of eighteen from the panel's edge"));
+        helper.assertTrue(menu.getSlot(162).x == 89 && menu.getSlot(162).y == 194 && menu.getSlot(162 + 27).y == 252 && menu.getSlot(162 + 35).x == 89 + 8 * 18
+                && menu.getSlot(0).x + 18 * 18 - menu.getSlot(162 + 8).x - 18 == menu.getSlot(162).x - menu.getSlot(0).x,
+                Component.literal("the player's inventory under their middle, got " + menu.getSlot(162).x + ", " + menu.getSlot(162).y));
+        StockCargoMenu small = new StockCargoMenu(2, other.getInventory(), stock, new net.minecraft.world.SimpleContainer(27), 9);
+        helper.assertTrue(small.width() == 176 && small.height() == 168 && small.getSlot(0).x == 8 && small.getSlot(27).x == 8 && small.getSlot(27).y == 86,
+                Component.literal("27 slots make a chest's panel, got " + small.width() + " by " + small.height()));
+
+        // What's put in its slots is the vehicle's, any item in any slot.
+        menu.getSlot(0).set(new ItemStack(Items.WHEAT, 64));
+        menu.getSlot(161).set(new ItemStack(Items.DIAMOND_PICKAXE));
+        helper.assertTrue(vehicle.cargo(0).is(Items.WHEAT) && vehicle.cargo(0).getCount() == 64 && vehicle.cargo(161).is(Items.DIAMOND_PICKAXE) && vehicle.cargo(5).isEmpty()
+                && near(vehicle.cargoFull(), 2), Component.literal("a stack of wheat and a pickaxe are two slots' worth, got " + vehicle.cargoFull()));
+        // Shift-clicked from the player's inventory it goes to the first slot with room, and back again from there.
+        player.getInventory().setItem(9, new ItemStack(Items.ENDER_PEARL, 8));
+        menu.quickMoveStack(player, 162);
+        helper.assertTrue(vehicle.cargo(1).is(Items.ENDER_PEARL) && vehicle.cargo(1).getCount() == 8 && player.getInventory().getItem(9).isEmpty() && near(vehicle.cargoFull(), 2.5),
+                Component.literal("half a stack of pearls is half a slot's worth, got " + vehicle.cargo(1) + " and " + vehicle.cargoFull()));
+        menu.quickMoveStack(player, 161);
+        helper.assertTrue(vehicle.cargo(161).isEmpty() && player.getInventory().contains(new ItemStack(Items.DIAMOND_PICKAXE)) && near(vehicle.cargoFull(), 1.5),
+                Component.literal("the pickaxe comes back out, got " + vehicle.cargoFull()));
+        // Someone else who opens it has the same items.
+        other.setPos(by.x(), by.y(), by.z());
+        StockCargoMenu second = new StockCargoMenu(3, other.getInventory(), stock, new StockCargo(stock, vehicle, cargo.slots()), cargo.columns());
+        helper.assertTrue(second.getSlot(0).getItem() == vehicle.cargo(0) && second.getSlot(1).getItem().is(Items.ENDER_PEARL), Component.literal("it's one cargo, whoever opens it"));
+        second.getSlot(1).remove(3);
+        helper.assertTrue(menu.getSlot(1).getItem().getCount() == 5 && near(vehicle.cargoFull(), 1 + 5 / 16.0), Component.literal("what one takes the other sees gone"));
+
+        // It's saved with the vehicle, slot by slot.
+        var ops = level.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+        Tag saved = Vehicle.CODEC.encodeStart(ops, vehicle).getOrThrow();
+        Vehicle read = Vehicle.CODEC.parse(ops, saved).getOrThrow();
+        helper.assertTrue(read.cargo(0).is(Items.WHEAT) && read.cargo(0).getCount() == 64 && read.cargo(1).is(Items.ENDER_PEARL) && read.cargo(1).getCount() == 5
+                && read.cargo(2).isEmpty() && near(read.cargoFull(), vehicle.cargoFull()), Component.literal("its cargo is saved with it"));
+        Vehicle empty = Vehicle.CODEC.parse(ops, Vehicle.CODEC.encodeStart(ops, new Vehicle(COVERED_HOPPER, vehicle.pose())).getOrThrow()).getOrThrow();
+        helper.assertTrue(empty.cargoFull() == 0 && empty.cargo(0).isEmpty(), Component.literal("and an empty one is saved empty"));
+
+        // Full it's 91 t heavier, and the air slows it less than it slows the empty car.
+        Train train = vehicle.train();
+        vehicle.setControls(0, 0, 0);
+        for (int slot = 0; slot < cargo.slots(); slot++) {
+            menu.getSlot(slot).set(new ItemStack(Items.WHEAT, 64));
+        }
+        helper.assertTrue(near(vehicle.cargoFull(), 162), Component.literal("full, got " + vehicle.cargoFull()));
+        train.setSpeed(10);
+        for (int tick = 0; tick < 20; tick++) {
+            train.tick(level.registryAccess(), graph, trains);
+        }
+        double full = train.speed();
+        for (int slot = 2; slot < cargo.slots(); slot++) {
+            menu.getSlot(slot).set(ItemStack.EMPTY);
+        }
+        menu.getSlot(1).set(new ItemStack(Items.ENDER_PEARL, 5));
+        train.setSpeed(10);
+        for (int tick = 0; tick < 20; tick++) {
+            train.tick(level.registryAccess(), graph, trains);
+        }
+        helper.assertTrue(full > train.speed() + 0.005 && train.speed() > 9.9, Component.literal("full it runs on further: " + full + " against " + train.speed()));
+        train.setSpeed(0);
+        vehicle.setControls(0, 0, Vehicle.NOTCHES);
+
+        // Destroyed, it drops what's in it, and its menu shuts.
+        AABB around = stock.getBoundingBox().inflate(3);
+        helper.assertTrue(level.getEntitiesOfClass(ItemEntity.class, around).isEmpty(), Component.literal("nothing lying about before"));
+        stock.discard();
+        List<ItemEntity> dropped = level.getEntitiesOfClass(ItemEntity.class, around);
+        // (Scattered in a few stacks, as a chest's are.)
+        helper.assertTrue(dropped.stream().filter(item -> item.getItem().is(Items.WHEAT)).mapToInt(item -> item.getItem().getCount()).sum() == 64
+                && dropped.stream().filter(item -> item.getItem().is(Items.ENDER_PEARL)).mapToInt(item -> item.getItem().getCount()).sum() == 5
+                && dropped.stream().allMatch(item -> item.getItem().is(Items.WHEAT) || item.getItem().is(Items.ENDER_PEARL)),
+                Component.literal("its wheat and its pearls are dropped, got " + dropped.stream().map(ItemEntity::getItem).toList()));
+        helper.assertTrue(vehicle.cargoFull() == 0 && vehicle.cargo(0).isEmpty() && !menu.stillValid(player) && vehicle.entity() == null,
+                Component.literal("and it's gone, empty"));
+        dropped.forEach(ItemEntity::discard);
+        helper.succeed();
+    }
+
     // The GP38-2 is a second diesel-electric, a road engine longer and stronger than the MP15DC, and fitted out as it
     // is: a cab that's a room, with a door in its front wall on the left and one in its back wall on the right, the
     // engineer's chair and the control stand with its five handles; a diesel tank under its frame; two exhaust stacks;
@@ -1419,7 +1542,7 @@ final class StockGameTests {
     private static StockDefinition with(GameTestHelper helper, StockDefinition.Engine engine) {
         StockDefinition base = mp15dc(helper);
         return new StockDefinition(base.kind(), base.model(), base.texture(), base.bounds(), base.bodyWidth(), base.wheelRadius(), base.trucks(), base.couplers(),
-                base.mass(), Optional.of(engine), base.cab(), base.doors(), Optional.empty(), base.fans());
+                base.mass(), Optional.of(engine), base.cab(), base.doors(), Optional.empty(), base.cargo(), base.fans());
     }
 
     private static StockDefinition.Engine engine(String json) {
@@ -2606,7 +2729,7 @@ final class StockGameTests {
         StockDefinition.Cab cab = base.cab().get();
         return new StockDefinition(base.kind(), base.model(), base.texture(), base.bounds(), base.bodyWidth(), base.wheelRadius(), base.trucks(), base.couplers(),
                 base.mass(), base.engine(), Optional.of(new StockDefinition.Cab(cab.seat(), cab.exit(), cab.chair(), levers)), base.doors(), base.tank(),
-                base.fans());
+                base.cargo(), base.fans());
     }
 
     // A model made of what a test writes for it, split up as a definition says.

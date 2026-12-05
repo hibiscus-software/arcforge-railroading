@@ -50,9 +50,9 @@ import net.zagdrath.arcforge.railroading.track.geom.Vec3d;
 // players bump into. StockHud says what it is and what working it does; the use key or the wheel does it (the server
 // is asked to), and nothing else that press or that turn of the wheel.
 public final class StockTargets {
-    // A part aimed at: the stock; which part (a door's place in the definition, StockUsePayload.CHAIR, or one of its
-    // stores as StockUsePayload.store has it) or, for a handle, which control; what it's called; for a handle, where
-    // it's set, among its places; and what working it does.
+    // A part aimed at: the stock; which part (a door's place in the definition, StockUsePayload.CHAIR, one of its
+    // stores as StockUsePayload.store has it, or StockUsePayload.CARGO) or, for a handle, which control; what it's
+    // called; for a handle, where it's set, among its places; and what working it does.
     public record Target(StockEntity stock, int part, StockDefinition.@Nullable Control lever, Component name, @Nullable Component state, Component action) {}
 
     private static final String PREFIX = "message." + ArcforgeRailroading.MODID + ".stock.use.";
@@ -190,6 +190,16 @@ public final class StockTargets {
                 if (at < reach && at <= hidden(stock, definition, model, from, way, -1, held) + HIDES) {
                     reach = at;
                     best = new Target(stock, StockUsePayload.store(hold), null, stock.partName(store.name()), null, Component.translatable(PREFIX + "open", key));
+                }
+            }
+            StockDefinition.Cargo cargo = definition.cargo().orElse(null);
+            if (cargo != null) {
+                Vec3d min = cargo.box().min().scale(StockDefinition.PX), max = cargo.box().max().scale(StockDefinition.PX);
+                StockCollision.Box held = new StockCollision.Box(min.x(), min.y(), min.z(), max.x(), max.y(), max.z());
+                double at = StockCollision.enters(held, from, way);
+                if (at < reach && at <= hidden(stock, definition, model, from, way, -1, held) + HIDES) {
+                    reach = at;
+                    best = new Target(stock, StockUsePayload.CARGO, null, stock.partName(cargo.name()), null, Component.translatable(PREFIX + "open", key));
                 }
             }
             List<StockDefinition.Lever> levers = definition.cab().map(StockDefinition.Cab::levers).orElse(List.of());

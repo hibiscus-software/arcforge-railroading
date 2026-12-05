@@ -5,6 +5,9 @@
 
 package net.zagdrath.arcforge.railroading.train;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
@@ -16,6 +19,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
 import net.zagdrath.arcforge.railroading.registry.ModRegistries;
@@ -43,6 +47,7 @@ public final class Vehicle {
             Tank.CODEC.optionalFieldOf("tank", Tank.NONE).forGetter(vehicle -> new Tank(vehicle.fluid, vehicle.fluidAmount, vehicle.fluidUsed)),
             Codec.doubleRange(0, 1e12).optionalFieldOf("coal", 0.0).forGetter(Vehicle::coal),
             Codec.doubleRange(0, 1e12).optionalFieldOf("energy", 0.0).forGetter(Vehicle::energy),
+            Stowed.CODEC.listOf().optionalFieldOf("cargo", List.of()).forGetter(Vehicle::stowed),
             Codec.BOOL.optionalFieldOf("started", false).forGetter(vehicle -> vehicle.started),
             Codec.doubleRange(0, 1).optionalFieldOf("warmth", 0.0).forGetter(Vehicle::warmth),
             Codec.BOOL.optionalFieldOf("bell", false).forGetter(Vehicle::bell)
@@ -61,6 +66,15 @@ public final class Vehicle {
         ).apply(i, Tank::new));
     }
 
+    // What's in one of its cargo's slots, as it's saved. One whose item is no longer known (its mod is gone) is read as
+    // nothing, and the rest of the trains with it are still read.
+    private record Stowed(int slot, Optional<ItemStack> stack) {
+        static final Codec<Stowed> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.intRange(0, StockDefinition.Cargo.MAX_SLOTS - 1).fieldOf("slot").forGetter(Stowed::slot),
+                ItemStack.CODEC.lenientOptionalFieldOf("item").forGetter(Stowed::stack)
+        ).apply(i, Stowed::new));
+    }
+
     private final UUID id;
     private final ResourceKey<StockDefinition> stock;
     private StockPose pose;
@@ -72,13 +86,19 @@ public final class Vehicle {
     private int throttle, reverser, brake;
     // Which of its doors stand open: a bit each, in its definition's order.
     private int doors;
-    // What it holds (see StockDefinition.Hold). Its tank, which is a locomotive's fuel or water or a wagon's load: the
+    // What it holds (see StockDefinition.Hold, and Cargo below). Its tank, which is a locomotive's fuel or water or a wagon's load: the
     // fluid in it (none when it's empty), how many mB, and how much of the next mB is used already. A steam
     // locomotive's coal, in kg. An electric one's charge, in FE.
     private Fluid fluid;
     private int fluidAmount;
     private double fluidUsed;
     private double coal, energy;
+    // A wagon's cargo: the items in its slots, as far along them as any has been used (a slot beyond is empty). And
+    // how many slots' worth that is, each stack counting as the share of a full one it is: worked out when it's asked
+    // for after the cargo has changed.
+    private final List<ItemStack> cargo = new ArrayList<>();
+    private double cargoFull;
+    private boolean cargoCounted;
     // A locomotive's engine: whether it's started, and running; and how many ticks of starting it has left, which isn't
     // saved (one saved part way through starting is off).
     private boolean started;
@@ -99,11 +119,11 @@ public final class Vehicle {
 
     // New stock stands with its brake on.
     public Vehicle(ResourceKey<StockDefinition> stock, StockPose pose) {
-        this(UUID.randomUUID(), stock, pose, false, 0, 0, NOTCHES, 0, Tank.NONE, 0, 0, false, 0, false);
+        this(UUID.randomUUID(), stock, pose, false, 0, 0, NOTCHES, 0, Tank.NONE, 0, 0, List.of(), false, 0, false);
     }
 
     private Vehicle(UUID id, ResourceKey<StockDefinition> stock, StockPose pose, boolean flipped, int throttle, int reverser, int brake, int doors,
-            Tank tank, double coal, double energy, boolean started, double warmth, boolean bell) {
+            Tank tank, double coal, double energy, List<Stowed> cargo, boolean started, double warmth, boolean bell) {
         this.bell = bell;
         this.doors = doors;
         this.started = started;
@@ -112,6 +132,9 @@ public final class Vehicle {
         this.fluidUsed = this.fluidAmount > 0 ? tank.used : 0;
         this.coal = coal;
         this.energy = energy;
+        for (Stowed stowed : cargo) {
+            stowed.stack.ifPresent(stack -> setCargo(stowed.slot, stack));
+        }
         this.id = id;
         this.stock = stock;
         this.pose = pose;
@@ -251,6 +274,60 @@ public final class Vehicle {
 
     public void setEnergy(double energy) {
         this.energy = Math.max(0, energy);
+    }
+
+    // What's in one of its cargo's slots: the stack itself, which whoever changes it says so of (cargoChanged).
+    public ItemStack cargo(int slot) {
+        return slot >= 0 && slot < cargo.size() ? cargo.get(slot) : ItemStack.EMPTY;
+    }
+
+    // Puts this in one of its cargo's slots, in place of what's there. Whoever does marks the Trains changed.
+    public void setCargo(int slot, ItemStack stack) {
+        if (slot < 0 || slot >= StockDefinition.Cargo.MAX_SLOTS) {
+            return;
+        }
+        while (cargo.size() <= slot) {
+            cargo.add(ItemStack.EMPTY);
+        }
+        cargo.set(slot, stack);
+        cargoCounted = false;
+    }
+
+    // What's in its cargo's slots has changed (a stack in one has grown or shrunk).
+    public void cargoChanged() {
+        cargoCounted = false;
+    }
+
+    // How many slots' worth of items its cargo holds: a full stack is one, half a stack a half.
+    public double cargoFull() {
+        if (!cargoCounted) {
+            cargoFull = 0;
+            for (ItemStack stack : cargo) {
+                if (!stack.isEmpty()) {
+                    cargoFull += Math.min(1, (double) stack.getCount() / stack.getMaxStackSize());
+                }
+            }
+            cargoCounted = true;
+        }
+        return cargoFull;
+    }
+
+    // Takes everything out of its cargo, and gives it.
+    public List<ItemStack> emptyCargo() {
+        List<ItemStack> taken = cargo.stream().filter(stack -> !stack.isEmpty()).toList();
+        cargo.clear();
+        cargoCounted = false;
+        return taken;
+    }
+
+    private List<Stowed> stowed() {
+        List<Stowed> stowed = new ArrayList<>();
+        for (int slot = 0; slot < cargo.size(); slot++) {
+            if (!cargo.get(slot).isEmpty()) {
+                stowed.add(new Stowed(slot, Optional.of(cargo.get(slot))));
+            }
+        }
+        return stowed;
     }
 
     // Uses some of what's in its tank, in mB (a small part of one, most ticks), some of its coal, in kg, and some of

@@ -12,6 +12,7 @@ import net.neoforged.neoforge.common.extensions.IMenuTypeExtension;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
+import net.zagdrath.arcforge.railroading.stock.StockCargoMenu;
 import net.zagdrath.arcforge.railroading.stock.StockStoreMenu;
 
 public final class ModMenuTypes {
@@ -21,6 +22,10 @@ public final class ModMenuTypes {
     // which stock and which store.
     public static final DeferredHolder<MenuType<?>, MenuType<StockStoreMenu>> STOCK_STORE = MENU_TYPES.register("stock_store",
             () -> IMenuTypeExtension.create(StockStoreMenu::new));
+
+    // A wagon's cargo, opened as a chest. The client is told which stock, how many slots and how many to a row.
+    public static final DeferredHolder<MenuType<?>, MenuType<StockCargoMenu>> STOCK_CARGO = MENU_TYPES.register("stock_cargo",
+            () -> IMenuTypeExtension.create(StockCargoMenu::new));
 
     private ModMenuTypes() {}
 

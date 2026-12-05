@@ -19,11 +19,12 @@ import net.zagdrath.arcforge.railroading.stock.StockEntity;
 
 // Client to server: the player used a part of a stock they were looking at (StockTargets). The stock by its entity's
 // id; the part is one of its doors, by its place in the definition, which opens or shuts; or CHAIR, the driver's chair,
-// which they sit down in; or one of its stores (see store), which they open. The stock checks they're near enough.
+// which they sit down in; or CARGO, its cargo, or one of its stores (see store), which they open. The stock checks
+// they're near enough.
 public record StockUsePayload(int stock, int part) implements CustomPacketPayload {
-    public static final int CHAIR = -1;
-    // The stores come after the chair, in Hold's order.
-    private static final int STORES = -2;
+    public static final int CHAIR = -1, CARGO = -2;
+    // The stores come after those, in Hold's order.
+    private static final int STORES = -3;
 
     // The part that's one of a stock's stores.
     public static int store(StockDefinition.Hold hold) {
@@ -48,6 +49,10 @@ public record StockUsePayload(int stock, int part) implements CustomPacketPayloa
         if (payload.part() == CHAIR) {
             if (entity instanceof LocomotiveEntity locomotive) {
                 locomotive.sit(player);
+            }
+        } else if (payload.part() == CARGO) {
+            if (entity instanceof StockEntity stock) {
+                stock.useCargo(player);
             }
         } else if (payload.part() <= STORES) {
             StockDefinition.Hold[] holds = StockDefinition.Hold.values();

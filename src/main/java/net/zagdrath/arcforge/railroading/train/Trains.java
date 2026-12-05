@@ -24,8 +24,10 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.Containers;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
@@ -442,9 +444,9 @@ public final class Trains extends SavedData {
         return other.pivot(otherDefinition, ahead == other.flipped()).subtract(vehicle.pivot(definition, front)).scale(reach / (reach + otherReach));
     }
 
-    // With the track gone from under an axle, a vehicle comes off as its item: at the second check in a row that finds
-    // it gone. Stock whose definition is missing is left as it is, for the data pack to come back. Run every
-    // TRACK_CHECK_INTERVAL ticks for vehicles in loaded chunks; public for tests.
+    // With the track gone from under an axle, a vehicle comes off as its item, with what's in its cargo: at the second
+    // check in a row that finds it gone. Stock whose definition is missing is left as it is, for the data pack to come
+    // back. Run every TRACK_CHECK_INTERVAL ticks for vehicles in loaded chunks; public for tests.
     public void checkTrack(ServerLevel level, Vehicle vehicle) {
         if (vehicle.definition(level.registryAccess()) == null || vehicle.train == null || !trains.containsKey(vehicle.train.id())) {
             return;
@@ -456,6 +458,9 @@ public final class Trains extends SavedData {
             remove(level.registryAccess(), vehicle);
             Vec3d at = vehicle.pose().origin();
             level.addFreshEntity(new ItemEntity(level, at.x(), at.y(), at.z(), StockItem.stack(vehicle.stock())));
+            for (ItemStack stack : vehicle.emptyCargo()) {
+                Containers.dropItemStack(level, at.x(), at.y() + 1, at.z(), stack);
+            }
         }
     }
 }

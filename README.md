@@ -129,12 +129,12 @@ placed, and a junction copied without any of its tracks' other ends isn't placed
 
 There are two kinds of stock: **locomotives**, which move themselves, and **rolling stock**, which they pull and push.
 Both are carried as **Stock** items, one for each locomotive or wagon there is, found in the
-**Arcforge: Railroading** creative tab. There's no crafting recipe yet. There are six so far: the **EMD MP15DC**, a
+**Arcforge: Railroading** creative tab. There's no crafting recipe yet. There are seven so far: the **EMD MP15DC**, a
 diesel-electric switcher in Burlington Northern green; the **EMD GP38-2**, a 2,000 hp diesel-electric road engine as
 Milwaukee Road 363, in orange and black; the **EMD SD9043MAC**, a 4,300 hp wide-cab diesel-electric on two three-axle
 trucks, as Canadian Pacific 9100 in red; the **EMD SD60M**, a 3,800 hp wide-cab diesel-electric with the three-pane
-windshield, on the same trucks, as BNSF 1409 in orange and black; the **DOT-111 Tank Car (23,000 gal)**, for liquids; and the
-**DOT-112 Tank Car (33,700 gal)**, a pressure car, for gases.
+windshield, on the same trucks, as BNSF 1409 in orange and black; the **DOT-111 Tank Car (23,000 gal)**, for liquids; the
+**DOT-112 Tank Car (33,700 gal)**, a pressure car, for gases; and the **Covered Hopper (3-Bay)**, for items.
 
 A locomotive is one of three kinds by what moves it: **diesel-electric**, whose diesel engine turns a generator that
 feeds the motors on its axles; **steam**, which boils water over a coal fire; and **electric**, which runs on FE. The
@@ -369,6 +369,15 @@ Pressurized Cylinder's slots do. A gas weighs nothing of its own in the game, so
 one's does, whichever gas it is: full, its 33,700 US gallons (127,568 litres) of liquefied petroleum gas, 65 tonnes on
 top of the 45.4 it weighs empty.
 
+### The covered hopper
+
+The **Covered Hopper (3-Bay)** carries items. Look at its body and the strip says
+`Covered Hopper` / `[Right Click] to Open`: it opens as one big chest of **162 slots**, three double chests' worth, in
+nine rows of eighteen over your own inventory. Any item goes in any slot, and everyone who opens it sees the same
+slots. What's in it is weight: each stack counts as the share of a full one it is, and with every slot full the car
+carries the real one's 91 tonnes on top of the 28.2 it weighs empty. Its hatches and its gates don't work yet: it's
+loaded and emptied by hand.
+
 ### Coupling
 
 Run a locomotive into other stock and the two couple where they meet: the couplers' knuckles swing shut, the stock
@@ -401,7 +410,8 @@ called the right. A switch stand says it the same way.
 
 Hit it a few times, as you would a minecart, and it drops as its item. In creative mode one hit removes it. Middle-click
 picks its item. It also comes off, as its item, when the track under any of its wheels is broken. Taken out of the
-middle of a train, it leaves the stock either side of it as two trains.
+middle of a train, it leaves the stock either side of it as two trains. What's in a tank is lost with it; the items in a
+wagon's cargo are dropped where it stood, as a chest's are.
 
 ### Walking on it
 
@@ -495,6 +505,7 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
 | `engine.steam` | A steam locomotive. Its water `tank` and its coal `bunker`, each a store as below (the bunker's `capacity` in kg). Optionally `water`, the fluid tag that's water to it (`#minecraft:water`), and how it uses them: `steam_rate`, the mB of water boiled for each kWh (10, a superheated engine; about 14 for a saturated one); `evaporation`, the mB a kg of coal boils (7); and `standby`, the share of its full rate it uses standing in steam (0.03) |
 | `engine.electric` | An electric locomotive. Its `battery`, a store as below (its `capacity` in FE), and optionally `auxiliary`, the share of its power its auxiliaries draw whenever it's switched on (0.02) |
 | `tank` | A tank for a load, on rolling stock: a store as below, its `capacity` in mB. It takes any liquid, or with `"holds": "gas"` any gas and no liquid |
+| `cargo` | Room for items, on rolling stock, opened as a chest: its `name`, the `box` in the model players look at to open it, and its `slots`, 162 at most (up to 54 stand in rows of nine, up to 108 in rows of twelve, more in rows of eighteen). Optionally `load`, what it carries in kg with every slot full: it weighs the share of that its slots are full |
 | `engine.diesel` | A diesel-electric. The fuel `tank`: its `name`, the `box` in the model players look at to open it (`min` and `max`), and its `capacity` in mB. The `fuel` it burns, a fluid tag. What it burns in mB an hour, `idle` and at `full` power. And its `rpm`, idling and in notch 8: turning over unloaded in a notch it burns `idle` times that notch's rpm over the idle rpm, and its load adds the rest in proportion. And `start`, the seconds its starter cranks it before it runs (3). A steam or an electric locomotive starts at once |
 | `engine.exhausts` | Where the engine's exhaust comes out, as points in the model: the tops of its stacks, which smoke while it runs |
 | `cab` | A locomotive's cab: the point in the model its driver's `seat` is at (the top of the cushion; the driver's eyes are about a block above it). Optionally the point they're stood at when they get up (`exit`: without it they're put down on the ground beside the locomotive), and the `chair`: its `name`, the model `group` it's made of, and where its post stands, across and along the stock (`pivot`), which it turns on. With a chair, a player drives by using the chair; without one, by using the locomotive anywhere. And `levers`, the handles on the control stand that the model has, one at most for each `control` (`throttle`, `reverser`, `brake`, `horn`, `bell`): its `name`, the model `group` that moves, where its shaft stands, across and along the stock (`pivot`), and how it moves from its first place to its last: its `swing`, how far round the upright through its shaft it's turned in its first place and in its last, in degrees from where the model has it, and its `slide`, how far it has moved by its last place from where the model has it, as `[x, y, z]` in px (a knob that's pushed in). Either can be left out, and a handle with both is swung and then slid. A throttle and a brake have nine places, a reverser three, and a horn and a bell two, off and on. A locomotive has its horn and its bell whether or not it has handles for them |
@@ -581,7 +592,10 @@ car's is `blockbench/DOT-111 Tank Car (23,000 gal).bbmodel`, from `tools/dot-111
 the game's own files it's `dot-111_tank_car_23000_gal`, as near its name as a resource can be called. The pressure
 car's is `blockbench/DOT-112 Tank Car (33,700 gal).bbmodel`, from `tools/dot-112_tank_car_33700_gal_model_gen.py`,
 which was measured off a model of an ACF 33,100 gallon LPG tank car, none of whose mesh is in it; its length and truck
-centres are the published ones for a 33,700 gallon DOT-112J340W. The GP38-2's is
+centres are the published ones for a 33,700 gallon DOT-112J340W. The covered hopper's is
+`blockbench/Covered Hopper (3-Bay).bbmodel`, from `tools/covered_hopper_3bay_model_gen.py`, which was measured off a
+model of a Santa Fe ACF Center Flow three-bay covered hopper, none of whose mesh is in it; its length is the published
+one for a 4,600 cubic foot car. The GP38-2's is
 `blockbench/gp38-2.bbmodel`, from `tools/gp38-2_model_gen.py`; the railroad's name and emblem on it were painted by
 hand, and the generator lays them on again from `tools/gp38-2_lettering.png`. The SD9043MAC's is
 `blockbench/sd9043mac.bbmodel`, from `tools/sd9043mac_model_gen.py`. The SD60M's is `blockbench/sd60m.bbmodel`, from

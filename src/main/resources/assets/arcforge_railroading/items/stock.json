@@ -45,6 +45,13 @@
           "type": "minecraft:model",
           "model": "arcforge_railroading:item/stock/dot-112_tank_car_33700_gal"
         }
+      },
+      {
+        "when": "arcforge_railroading:covered_hopper_3bay",
+        "model": {
+          "type": "minecraft:model",
+          "model": "arcforge_railroading:item/stock/covered_hopper_3bay"
+        }
       }
     ],
     "fallback": {
