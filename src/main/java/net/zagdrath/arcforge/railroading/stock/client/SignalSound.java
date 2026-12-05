@@ -31,8 +31,9 @@ public class SignalSound extends AbstractTickableSoundInstance {
 
     // How many ticks the horn's loop waits for its start, and how many it takes to come in.
     private static final int HORN_HELD = 8, HORN_RISE = 4;
-    // How loud they are, at the locomotive and to its own driver.
-    private static final float VOLUME = 1.0F, OWN_HORN_VOLUME = 0.8F, OWN_BELL_VOLUME = 0.6F;
+    // How loud they are, at the locomotive and to its own driver: the horn as loud as the game plays anything, and
+    // the bell well under it.
+    private static final float HORN_VOLUME = 1.0F, BELL_VOLUME = 0.6F, OWN_HORN_VOLUME = 1.0F, OWN_BELL_VOLUME = 0.4F;
     // How fast they die away, as the share of itself each keeps a tick: the horn let go, and the bell turned off.
     private static final float HORN_CUT = 0.55F, BELL_CUT = 0.8F;
 
@@ -53,7 +54,7 @@ public class SignalSound extends AbstractTickableSoundInstance {
         this.part = part;
         this.own = own;
         this.held = held ? HORN_HELD : 0;
-        full = !own ? VOLUME : part == Part.BELL ? OWN_BELL_VOLUME : OWN_HORN_VOLUME;
+        full = part == Part.BELL ? own ? OWN_BELL_VOLUME : BELL_VOLUME : own ? OWN_HORN_VOLUME : HORN_VOLUME;
         relative = own;
         attenuation = own ? SoundInstance.Attenuation.NONE : SoundInstance.Attenuation.LINEAR;
         looping = part == Part.HORN || part == Part.BELL;

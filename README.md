@@ -244,7 +244,7 @@ unless you change it in Controls) in the seat and it comes on, its chimes speaki
 for as long as the key is down, and dies away with its echo when you let go. The **Bell On / Off** key (B) starts the
 bell ringing, two and a half strikes a second, and stops it. Both are heard from the locomotive by everyone near it:
 the horn from as far off as the locomotive is seen from (160 blocks), fainter with distance, and the bell from 48
-blocks. The horn stops when whoever's sounding it lets go, gets up or leaves; the bell rings on after its driver has
+blocks. The horn is the loudest thing a locomotive has, and the bell rings well under it. The horn stops when whoever's sounding it lets go, gets up or leaves; the bell rings on after its driver has
 got out, as the controls stay as they're left, until someone turns it off.
 
 The control stand has handles for the two as well, on the box at its back end, by the engineer: the **Horn**, a lever

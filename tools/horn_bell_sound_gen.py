@@ -12,10 +12,14 @@
 #   bell.ogg        the bell ringing: a loop of eight strikes, two and a half a second
 #
 # The horn is a five-chime air horn tuned as a Nathan K5LA is: D sharp, F sharp, G sharp, B and the D sharp above, a B
-# major sixth. Each chime is a diaphragm that air sets buzzing at the mouth of a short horn: a note with every
-# multiple of itself in it, strong up to a couple of thousand Hz where the horn's bell throws them best, never quite
-# steady, with the hiss of the air over it. The harder the air blows the brighter it is, so coming on it starts dull
-# and a little flat and let go it sags the same way. The game plays the start, brings the loop in under its last
+# major sixth. Each chime is a diaphragm that air sets slapping at the throat of a short horn: it lets the air
+# through in puffs, so its note has every multiple of itself in it, all in step, and the horn, which is too short to
+# carry its own note well, throws the multiples from five hundred Hz to three thousand hardest: as much blare as
+# note. It's never quite steady, with the hiss of the air over it. Five of them at that loudness are more than
+# the air or an ear carries cleanly, so the chord is rough with the tones between its notes. The harder the air blows
+# the brighter it is, so coming on it starts dull and a little flat, the chimes speaking one after another over a
+# tenth of a second, and let go it sags the same way. Heard in the open it comes back off the ground and whatever
+# stands near, a few hundredths of a second late, all the time it sounds, and off the country round after it stops. The game plays the start, brings the loop in under its last
 # fifth of a second and holds it, and when the horn's let go fades the loop under the end (the client's HornSound).
 #
 # The bell is a locomotive's: a bronze bell a foot across, rung by an air ringer that throws its clapper two and a
@@ -29,7 +33,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from engine_sound_gen import RATE, band, decay, level, unit
+from engine_sound_gen import RATE, band, decay, level, place, unit
 
 # The horn's chimes, in Hz: D sharp 4, F sharp 4, G sharp 4, B 4, D sharp 5. None is quite in tune, as none is.
 CHIMES = (311.13, 369.99, 415.30, 493.88, 622.25)
@@ -40,9 +44,11 @@ CHIME_LEVEL = (1.0, 0.95, 1.0, 0.9, 0.8)
 # how long the end takes to come in over it.
 HORN_LOOP, HORN_START, HORN_END, START_FADE, END_RISE = 3.0, 0.6, 1.8, 0.2, 0.08
 # How hard the chord is driven into its own rounding off: loud horns are rough.
-HORN_DRIVE = 1.5
+HORN_DRIVE = 3.2
 # The hiss of the air through the chimes, against their notes; and the horn's echo, against the horn.
 HISS, ECHO = 0.07, 0.22
+# What comes back of the held chord from near by, against the chord.
+NEAR = 0.3
 
 # The bell's partials: each its frequency in Hz, how loud it's struck, and how long it rings, in seconds (the time it
 # takes to fall to about a third).
@@ -54,6 +60,9 @@ WARBLE = 0.0022
 STRIKE_RATE, STRIKES = 2.5, 8
 # The clapper's knock, against the bell's ring.
 KNOCK = 0.5
+# Where the bell's run of chances starts: no two of its strikes are alike, and which they are is this.
+BELL_CHANCES = {"bit_generator": "PCG64", "state": {"state": 144022126848963667292974697831998980393, "inc": 233193750087604940414945475171846202189},
+                "has_uint32": 0, "uinteger": 0}
 
 
 def wander(n, random, low, high):
@@ -73,15 +82,17 @@ def chime(note, pressure, pitch, random, phases):
     sound = np.zeros(len(pressure))
     for k in range(1, int(9000 / note) + 1):
         at = k * note
-        # What the diaphragm gives, falling off above 1,500 Hz; and the horn's bell, which throws best about 2,000.
-        gain = 1 / (1 + (at / 1500) ** 2) * (1 + 0.9 * np.exp(-((at - 2000) / 800) ** 2))
+        # What the diaphragm's puffs give, falling off above 1,400 Hz and faster above 4,500; what the horn carries,
+        # less below 350; and its bell, which throws best about 1,700 and again about 3,000.
+        gain = 1 / (1 + (at / 1400) ** 2) ** 0.75 / (1 + (at / 4500) ** 4) * at ** 2 / (at ** 2 + 350 ** 2)
+        gain *= 1 + 0.9 * np.exp(-((at - 1700) / 500) ** 2) + 0.5 * np.exp(-((at - 3000) / 600) ** 2)
         sound += gain * pressure ** (1 + 0.45 * (k - 1) ** 0.6) * np.sin(2 * np.pi * k * turns + phases[k - 1])
     return sound
 
 
 def chime_phases(random):
-    """Where each multiple of each chime's note starts: near enough together to buzz, as a diaphragm does."""
-    return [random.uniform(-0.9, 0.9, 40) for _ in CHIMES]
+    """Where each multiple of each chime's note starts: all but together, as a diaphragm's puffs have them."""
+    return [random.uniform(-0.35, 0.35, 40) for _ in CHIMES]
 
 
 def hiss(n, random, pressure):
@@ -99,8 +110,8 @@ def horn_loop(random, phases):
         # A whole number of swings in the loop, so its end meets its start.
         tuned = round(note * DETUNE[i] * HORN_LOOP) / HORN_LOOP
         notes.append(tuned)
-        unsteady = 1 + 0.0022 * wander(n, random, 1.5, 9)
-        flutter = 1 + 0.05 * wander(n, random, 3, 14)
+        unsteady = 1 + 0.003 * wander(n, random, 1.5, 9)
+        flutter = 1 + 0.08 * wander(n, random, 3, 14)
         sound += CHIME_LEVEL[i] * flutter * chime(tuned, np.ones(n), unsteady, random, phases[i])
     return sound + HISS * np.abs(sound).max() * hiss(n, random, np.ones(n)), notes
 
@@ -110,11 +121,11 @@ def horn_start(random, phases, notes):
     t = np.arange(n) / RATE
     sound, blown = np.zeros(n), np.zeros(n)
     # The valve opens and the air reaches the chimes one after another, the long ones last.
-    for i, (note, late) in enumerate(zip(notes, (0.045, 0.03, 0.02, 0.012, 0.0))):
+    for i, (note, late) in enumerate(zip(notes, (0.11, 0.075, 0.05, 0.025, 0.0))):
         since = np.maximum(t - late, 0)
-        pressure = 1 - np.exp(-since / 0.04)
+        pressure = 1 - np.exp(-since / 0.055)
         # Each starts flat and climbs to its note as the air comes up.
-        pitch = 1 - 0.055 * np.exp(-since / 0.045)
+        pitch = 1 - 0.07 * np.exp(-since / 0.06)
         sound += CHIME_LEVEL[i] * chime(note, pressure, pitch, random, phases[i])
         blown += pressure / len(notes)
     # The rush of air before the chimes speak, and its hiss after.
@@ -149,15 +160,32 @@ def echo(sound, random):
     return np.fft.irfft(np.fft.rfft(sound) * np.fft.rfft(back / np.sqrt(np.sum(back ** 2))), n)
 
 
+def near(sound, random, round_loop):
+    """What comes back of a sound from near by: a few copies of it, a few hundredths of a second late, each fainter
+    and duller than the last. Round the sound's own length for a loop."""
+    n = len(sound)
+    f = np.fft.rfftfreq(n, 1 / RATE)
+    f[0] = 1e-6
+    back = np.zeros(n)
+    for late, loud in ((0.017, 0.5), (0.031, -0.4), (0.048, 0.33), (0.071, -0.27), (0.103, 0.2), (0.148, 0.14)):
+        place(back, (late + random.uniform(-0.002, 0.002)) * RATE, loud)
+    came = np.fft.irfft(np.fft.rfft(sound) * np.fft.rfft(back) * band(f, 200, 3500), n)
+    if not round_loop:
+        # (What would have come round from the sound's end isn't there at its start.)
+        came[:int(0.15 * RATE)] *= np.linspace(0, 1, int(0.15 * RATE)) ** 2
+    return came
+
+
 def rounded(sound, full):
     """A horn sound brought to the loop's own loudness (`full` is the held chord's highest peak) and rounded off as
     the loop is, so the three run into each other."""
-    return 0.92 * np.tanh(HORN_DRIVE * sound / full) / np.tanh(HORN_DRIVE)
+    return 0.86 * np.tanh(HORN_DRIVE * sound / full) / np.tanh(HORN_DRIVE)
 
 
 def horn(random):
     phases = chime_phases(random)
     held, notes = horn_loop(random, phases)
+    held = held + NEAR * near(held, random, True)
     full = np.abs(held).max()
     # The loop's ends meet where it's quietest.
     loop = rounded(held, full)
@@ -165,13 +193,15 @@ def horn(random):
     loop = np.roll(loop, -int(np.argmin(quiet)))
 
     chord, air = horn_start(random, phases, notes)
-    start = rounded(chord + air * full, full)
+    start = chord + air * full
+    start = rounded(start + NEAR * near(start, random, False), full)
     fade = int(START_FADE * RATE)
     start[len(start) - fade:] *= 0.5 + 0.5 * np.cos(np.pi * np.arange(fade) / fade)
     start[:int(0.002 * RATE)] *= np.linspace(0, 1, int(0.002 * RATE))
 
     chord, air, lead = horn_end(random, phases, notes)
-    dry = rounded(chord + air * full, full)
+    dry = chord + air * full
+    dry = rounded(dry + NEAR * near(dry, random, False), full)
     end = (dry + ECHO * echo(dry, random))[lead:]
     end *= min(1, 0.98 / np.abs(end).max())
     rise = int(END_RISE * RATE)
@@ -220,6 +250,9 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     random = np.random.default_rng(5)
     start, loop, end = horn(random)
+    # The bell has its own chances, the ones it has always been made from, whatever the horn takes of its.
+    random = np.random.Generator(np.random.PCG64())
+    random.bit_generator.state = BELL_CHANCES
     for name, sound in (("horn_start", start), ("horn", loop), ("horn_end", end), ("bell", bell(random))):
         sf.write(out / f"{name}.ogg", sound.astype(np.float32), RATE, format="OGG", subtype="VORBIS")
         print(f"{name}.ogg: {len(sound) / RATE:.3f} s, peak {np.abs(sound).max():.2f}, level {level(sound):.3f}")
