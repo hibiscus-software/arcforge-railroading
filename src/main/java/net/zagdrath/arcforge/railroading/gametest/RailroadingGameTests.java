@@ -158,6 +158,7 @@ public final class RailroadingGameTests {
         TESTS.put("stock_cab", StockGameTests::cab);
         TESTS.put("stock_fuel", StockGameTests::fuel);
         TESTS.put("stock_tank_car_tank", StockGameTests::tankCarTank);
+        TESTS.put("stock_pressure_car_tank", StockGameTests::pressureCarTank);
         TESTS.put("stock_gp38", StockGameTests::gp38);
         TESTS.put("stock_sd9043mac", StockGameTests::sd9043mac);
         TESTS.put("stock_sd60m", StockGameTests::sd60m);

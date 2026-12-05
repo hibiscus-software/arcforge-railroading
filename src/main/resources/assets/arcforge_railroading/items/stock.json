@@ -38,6 +38,13 @@
           "type": "minecraft:model",
           "model": "arcforge_railroading:item/stock/dot-111_tank_car_23000_gal"
         }
+      },
+      {
+        "when": "arcforge_railroading:dot-112_tank_car_33700_gal",
+        "model": {
+          "type": "minecraft:model",
+          "model": "arcforge_railroading:item/stock/dot-112_tank_car_33700_gal"
+        }
       }
     ],
     "fallback": {

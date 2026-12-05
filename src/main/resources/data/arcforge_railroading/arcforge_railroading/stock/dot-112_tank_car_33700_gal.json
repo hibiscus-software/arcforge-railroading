@@ -1,0 +1,61 @@
+{
+  "kind": "rolling_stock",
+  "model": "arcforge_railroading:models/stock/dot-112_tank_car_33700_gal.obj",
+  "texture": "arcforge_railroading:textures/entity/stock/dot-112_tank_car_33700_gal.png",
+  "bounds": {
+    "min": [-32.05, -1, -210.62],
+    "max": [32.05, 95.2, 210.62]
+  },
+  "body_width": 62,
+  "wheel_radius": 9.56,
+  "trucks": {
+    "front": {
+      "group": "truck_front",
+      "pivot": -165.68,
+      "axles": [
+        {"group": "truck_front.wheelset_front", "z": -184.28},
+        {"group": "truck_front.wheelset_rear", "z": -147.08}
+      ]
+    },
+    "rear": {
+      "group": "truck_rear",
+      "pivot": 165.68,
+      "axles": [
+        {"group": "truck_rear.wheelset_front", "z": 147.08},
+        {"group": "truck_rear.wheelset_rear", "z": 184.28}
+      ]
+    }
+  },
+  "couplers": {
+    "front": {
+      "group": "coupler_front",
+      "pivot": [0, 18.3, -195.82],
+      "face": -208.82,
+      "knuckle": {
+        "groups": ["coupler_front.knuckle", "coupler_front.knuckle_nose"],
+        "pin": [2.8, -207.32]
+      }
+    },
+    "rear": {
+      "group": "coupler_rear",
+      "pivot": [0, 18.3, 195.82],
+      "face": 208.82,
+      "knuckle": {
+        "groups": ["coupler_rear.knuckle", "coupler_rear.knuckle_nose"],
+        "pin": [-2.8, 207.32]
+      }
+    }
+  },
+  "mass": 45400,
+  "tank": {
+    "name": "tank",
+    "box": {
+      "min": [-30, 21.2, -188.7],
+      "max": [30, 81.2, 188.7]
+    },
+    "capacity": 750000,
+    "volume": 127568,
+    "holds": "gas",
+    "density": 0.51
+  }
+}

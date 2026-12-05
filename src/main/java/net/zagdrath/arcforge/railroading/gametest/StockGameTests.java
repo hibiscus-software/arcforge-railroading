@@ -57,10 +57,13 @@ import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.entity.PartEntity;
 import net.neoforged.neoforge.transfer.access.ItemAccess;
+import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.energy.EnergyHandler;
+import net.neoforged.neoforge.transfer.fluid.FluidResource;
 import net.neoforged.neoforge.transfer.item.ItemResource;
 import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler;
 import net.neoforged.neoforge.transfer.transaction.Transaction;
+import net.zagdrath.arcforge.api.gas.Gas;
 import net.zagdrath.arcforge.api.gas.GasRegistry;
 import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
 import net.zagdrath.arcforge.railroading.registry.ModBlocks;
@@ -107,6 +110,7 @@ import net.zagdrath.arcforge.railroading.train.Vehicle;
 final class StockGameTests {
     private static final ResourceKey<StockDefinition> MP15DC = ModRegistries.stock(ArcforgeRailroading.id("mp15dc"));
     private static final ResourceKey<StockDefinition> TANK_CAR = ModRegistries.stock(ArcforgeRailroading.id("dot-111_tank_car_23000_gal"));
+    private static final ResourceKey<StockDefinition> PRESSURE_CAR = ModRegistries.stock(ArcforgeRailroading.id("dot-112_tank_car_33700_gal"));
     private static final ResourceKey<StockDefinition> GP38_2 = ModRegistries.stock(ArcforgeRailroading.id("gp38-2"));
     private static final ResourceKey<StockDefinition> SD9043MAC = ModRegistries.stock(ArcforgeRailroading.id("sd9043mac"));
     private static final ResourceKey<StockDefinition> SD60M = ModRegistries.stock(ArcforgeRailroading.id("sd60m"));
@@ -139,9 +143,15 @@ final class StockGameTests {
     }
 
     private static void checkModel(GameTestHelper helper, StockDefinition definition) {
+        checkModel(helper, definition, true);
+    }
+
+    // solid: whether most of its body is closed objects. (The pressure car's isn't: its rails, rungs and rods are bars
+    // without ends, which are drawn two-sided.)
+    private static void checkModel(GameTestHelper helper, StockDefinition definition, boolean solid) {
         StockModel model = model(helper, definition);
         helper.assertTrue(model.body().quads() > 1000, Component.literal("the body has most of the faces, got " + model.body().quads()));
-        helper.assertTrue(model.body().solid().quads() > 2 * model.body().open().quads() && model.body().open().quads() > 0,
+        helper.assertTrue(!solid || model.body().solid().quads() > 2 * model.body().open().quads() && model.body().open().quads() > 0,
                 Component.literal("most of the body is solid, got " + model.body().solid().quads() + " solid and " + model.body().open().quads() + " open"));
         List<StockModel.Piece> pieces = new ArrayList<>(List.of(model.body()));
         for (StockModel.Truck truck : new StockModel.Truck[] {model.front(), model.rear()}) {
@@ -793,6 +803,130 @@ final class StockGameTests {
         vehicle.setFluid(Fluids.WATER, 512000);
         Vehicle saved = Vehicle.CODEC.parse(NbtOps.INSTANCE, Vehicle.CODEC.encodeStart(NbtOps.INSTANCE, vehicle).getOrThrow()).getOrThrow();
         helper.assertTrue(saved.fluid() == Fluids.WATER && saved.fluidAmount() == 512000, Component.literal("its load is saved"));
+        train.setSpeed(10);
+        for (int tick = 0; tick < 20; tick++) {
+            train.tick(level.registryAccess(), graph, trains);
+        }
+        double full = train.speed();
+        vehicle.setFluid(Fluids.EMPTY, 0);
+        train.setSpeed(10);
+        for (int tick = 0; tick < 20; tick++) {
+            train.tick(level.registryAccess(), graph, trains);
+        }
+        helper.assertTrue(full > train.speed() + 0.005 && train.speed() > 9.9, Component.literal("full it runs on further: " + full + " against " + train.speed()));
+        train.setSpeed(0);
+        vehicle.setControls(0, 0, Vehicle.NOTCHES);
+        done(helper, vehicle);
+    }
+
+    // The DOT-112 is a pressure car, rolling stock as the DOT-111 is, on the same trucks set further apart, with a
+    // ladder up each side. Its tank is its load too: 750,000 mB of any gas, but not a liquid, filled and drained through
+    // the same menu from what holds gas (a Gas Cartridge). A gas has no weight of its own to go by, so the tank says
+    // what a litre of its load weighs: full, the 33,700 gallons (127,568 litres) of liquefied petroleum gas the real
+    // car carries, 65 t.
+    static void pressureCarTank(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        StockDefinition definition = ModRegistries.stock(level.registryAccess(), PRESSURE_CAR);
+        helper.assertTrue(definition != null && definition.kind() == StockDefinition.Kind.ROLLING_STOCK && definition.engine().isEmpty() && definition.cab().isEmpty(),
+                Component.literal("the pressure car is rolling stock"));
+        checkModel(helper, definition, false);
+        StockModel.Piece body = model(helper, definition).body();
+        helper.assertValueEqual(body.ladders().size(), 2, Component.literal("the pressure car's ladders"));
+        double px = StockDefinition.PX, halfWidth = StockCollision.HALF_WIDTH, height = 1.8;
+        StockCollision.Ladder left = null;
+        for (StockCollision.Ladder ladder : body.ladders()) {
+            // Its eighth rung, in over the tank's shoulder, is too far in from the seventh to be the ladder's: it's a
+            // bar to step on.
+            helper.assertTrue(ladder.heights().length == 7 && ladder.axis() == 0 && Math.abs(ladder.space().minY() - 17.55 * px) < 1e-4
+                    && Math.abs(ladder.space().maxY() - 70 * px) < 1e-4, Component.literal("a ladder of seven rungs up its side, got " + ladder.heights().length + " in " + ladder.space()));
+            left = ladder.out() < 0 ? ladder : left;
+        }
+        helper.assertTrue(left != null, Component.literal("one on the left"));
+        // Up the left ladder from the ground, holding forward at it: up its rungs, in over the tank's shoulder and onto
+        // the running board on top. Its foot is under the tank's belly and it leans out round it: it holds them out
+        // as far as it is at their head, so the tank's side isn't in their way.
+        Vec3d at = new Vec3d(-46 * px, -5 * px, -88.3 * px);
+        boolean standing = true;
+        double rise = 0;
+        int ticks = 0;
+        for (; ticks < 400 && !(standing && at.y() > 81 * px); ticks++) {
+            StockCollision.Hold hold = StockCollision.hold(left, at, halfWidth, height);
+            StockCollision.Move move = StockCollision.move(body.boxes(), at, halfWidth, height, new Vec3d(0.1, rise, 0), standing || hold != null);
+            at = at.add(move.moved());
+            standing = move.landed();
+            if (at.y() <= -5 * px) {
+                at = new Vec3d(at.x(), -5 * px, at.z());
+                standing = true;
+            }
+            hold = StockCollision.hold(left, at, halfWidth, height);
+            if (hold != null) {
+                at = hold.at();
+            }
+            rise = hold != null && hold.against() ? 0.15 : standing ? -0.0784 : Math.max(rise - 0.08, hold != null ? -0.15 : -3);
+        }
+        helper.assertTrue(standing && at.y() > 81 * px && at.x() > -24 * px, Component.literal("up the ladder to the top in " + ticks + " ticks, at " + at));
+        helper.assertTrue(body.boxes().stream().anyMatch(box -> box.maxZ() - box.minZ() > 8 && Math.abs(box.maxY() - 81.2 * px) < 1e-3 && box.maxX() < 14 * px),
+                Component.literal("the tank's top is solid along its middle"));
+        helper.assertTrue(body.boxes().stream().anyMatch(box -> box.maxZ() - box.minZ() > 8 && Math.abs(box.minX() - 8.4 * px) < 1e-3 && box.maxY() > 81.2 * px),
+                Component.literal("and so are the running boards on it"));
+        StockDefinition.Store tank = definition.tank().orElse(null);
+        helper.assertTrue(tank != null && tank.capacity() == 750000 && near(tank.volume(), 127568) && tank.holds() == StockDefinition.Contents.GAS
+                && definition.store(StockDefinition.Hold.BUNKER).isEmpty() && definition.store(StockDefinition.Hold.BATTERY).isEmpty(),
+                Component.literal("the pressure car's tank, for gas, and nothing else"));
+        StockDefinition liquids = ModRegistries.stock(level.registryAccess(), TANK_CAR);
+        helper.assertTrue(liquids.tank().get().holds() == StockDefinition.Contents.LIQUID && liquids.tank().get().density().isEmpty(),
+                Component.literal("the DOT-111's is for liquids, at their own weight"));
+
+        // A Gas Cartridge with some gas in it: the first gas one takes.
+        Item cartridge = BuiltInRegistries.ITEM.getValue(Identifier.parse("arcforge:wrought_gas_cartridge"));
+        Fluid gas = null;
+        ItemStack filled = ItemStack.EMPTY;
+        for (Gas candidate : GasRegistry.all()) {
+            ItemStacksResourceHandler one = new ItemStacksResourceHandler(1);
+            one.set(0, ItemResource.of(new ItemStack(cartridge)), 1);
+            ResourceHandler<FluidResource> held = ItemAccess.forHandlerIndexStrict(one, 0).getCapability(Capabilities.Fluid.ITEM);
+            helper.assertTrue(held != null, Component.literal("a Gas Cartridge holds fluid, got " + cartridge));
+            try (Transaction transaction = Transaction.openRoot()) {
+                if (held.insert(FluidResource.of(candidate.fluid()), 1000, transaction) > 0) {
+                    transaction.commit();
+                    gas = candidate.fluid();
+                    filled = one.getResource(0).toStack(1);
+                    break;
+                }
+            }
+        }
+        helper.assertTrue(gas != null, Component.literal("a Gas Cartridge takes some gas"));
+        helper.assertTrue(definition.holds(gas) && !definition.holds(Fluids.WATER) && !definition.holds(Fluids.LAVA) && !definition.holds(Fluids.EMPTY)
+                && !liquids.holds(gas), Component.literal("it takes any gas, and no liquid"));
+        helper.assertTrue(near(tank.weight(gas, 750000), 127568 * 0.51) && tank.weight(gas, 0) == 0 && tank.weight(Fluids.EMPTY, 1000) == 0
+                && near(liquids.tank().get().weight(Fluids.WATER, 512000), 87064),
+                Component.literal("full it carries 65 t whatever the gas, got " + tank.weight(gas, 750000)));
+
+        line(helper, 0, 55, 1);
+        TrackGraph graph = TrackGraph.get(level);
+        Trains trains = Trains.get(level);
+        Vehicle vehicle = place(helper, PRESSURE_CAR, new BlockPos(20, 2, 1), EAST);
+        StockEntity stock = entity(helper, vehicle);
+        helper.assertTrue(stock instanceof RollingStockEntity, Component.literal("rolling stock, got " + stock));
+        List<Vec3d> axles = axlePoints(helper, vehicle);
+        helper.assertTrue(Math.abs(axles.getFirst().x() - axles.getLast().x() - 2 * 184.28 / 16) < 1e-6, Component.literal("its axles are where its trucks put them"));
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        Vec3d by = vehicle.pose().point(new Vec3d(50, 0, 0));
+        player.setPos(by.x(), by.y(), by.z());
+        helper.assertTrue(stock.storeReached(player, StockDefinition.Hold.TANK), Component.literal("its tank is opened from beside it"));
+        StockStoreMenu menu = new StockStoreMenu(1, player.getInventory(), stock, StockDefinition.Hold.TANK);
+        menu.getSlot(StockStoreMenu.SLOT_IN).set(new ItemStack(Items.WATER_BUCKET));
+        helper.assertTrue(!menu.transfer() && vehicle.fluidAmount() == 0 && menu.getSlot(StockStoreMenu.SLOT_IN).getItem().is(Items.WATER_BUCKET),
+                Component.literal("a bucket of water doesn't go in"));
+        menu.getSlot(StockStoreMenu.SLOT_IN).set(filled);
+        helper.assertTrue(menu.transfer() && vehicle.fluid() == gas && vehicle.fluidAmount() > 0 && menu.getSlot(StockStoreMenu.SLOT_OUT).getItem().is(cartridge),
+                Component.literal("a cartridge of gas does, got " + vehicle.fluidAmount() + " of " + BuiltInRegistries.FLUID.getKey(vehicle.fluid())));
+        menu.getSlot(StockStoreMenu.SLOT_OUT).set(ItemStack.EMPTY);
+
+        // Full it's 65 t heavier, and the air slows it less than it slows the empty car.
+        Train train = vehicle.train();
+        vehicle.setControls(0, 0, 0);
+        vehicle.setFluid(gas, 750000);
         train.setSpeed(10);
         for (int tick = 0; tick < 20; tick++) {
             train.tick(level.registryAccess(), graph, trains);

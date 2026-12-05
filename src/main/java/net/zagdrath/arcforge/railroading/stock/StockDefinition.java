@@ -155,21 +155,52 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         TANK, BUNKER, BATTERY
     }
 
+    // What a tank that's a load is built to carry: liquids, or gases, which want a pressure vessel.
+    public enum Contents implements StringRepresentable {
+        LIQUID("liquid"),
+        GAS("gas");
+
+        public static final Codec<Contents> CODEC = StringRepresentable.fromEnum(Contents::values);
+
+        private final String name;
+
+        Contents(String name) {
+            this.name = name;
+        }
+
+        @Override
+        public String getSerializedName() {
+            return name;
+        }
+    }
+
     // A store on a stock that players open by looking at it and using it: the name it goes by (see
     // StockEntity.partName), the box in the model that's looked at, and how much it holds, in its hold's units. And
     // for a tank that holds more mB than the real one has litres, the litres the real one has: full, it weighs as
-    // that much (left out, a mB is a litre).
-    public record Store(String name, Bounds box, int capacity, double volume) {
+    // that much (left out, a mB is a litre). For a tank that's a load, what it carries, liquids (left out) or gases;
+    // and what a litre of that weighs in it, in kg, when that isn't the fluid's own density: a gas has none to weigh
+    // by, and goes in a pressure car as a liquid (left out, the fluid's own, which for a gas is nothing).
+    public record Store(String name, Bounds box, int capacity, double volume, Contents holds, Optional<Double> density) {
         static final Codec<Store> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.STRING.fieldOf("name").forGetter(Store::name),
                 Bounds.CODEC.fieldOf("box").forGetter(Store::box),
                 Codec.intRange(1, 2_000_000_000).fieldOf("capacity").forGetter(Store::capacity),
-                Codec.doubleRange(0, 2_000_000_000).optionalFieldOf("volume").forGetter(store -> store.volume == store.capacity ? Optional.empty() : Optional.of(store.volume))
-        ).apply(i, (name, box, capacity, volume) -> new Store(name, box, capacity, volume.orElse((double) capacity))));
+                Codec.doubleRange(0, 2_000_000_000).optionalFieldOf("volume").forGetter(store -> store.volume == store.capacity ? Optional.empty() : Optional.of(store.volume)),
+                Contents.CODEC.optionalFieldOf("holds", Contents.LIQUID).forGetter(Store::holds),
+                Codec.doubleRange(0, 100).optionalFieldOf("density").forGetter(Store::density)
+        ).apply(i, (name, box, capacity, volume, holds, density) -> new Store(name, box, capacity, volume.orElse((double) capacity), holds, density)));
 
         // The litres a mB in it stands for.
         public double litres() {
             return volume / capacity;
+        }
+
+        // What some mB of a fluid weigh in it, in kg: so many litres, at the tank's density or else the fluid's own.
+        public double weight(Fluid fluid, int amount) {
+            if (amount <= 0 || fluid == Fluids.EMPTY) {
+                return 0;
+            }
+            return amount * litres() * density.orElseGet(() -> Math.max(0, fluid.getFluidType().getDensity()) / 1000.0);
         }
     }
 
@@ -481,12 +512,12 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
     }
 
     // Whether a fluid goes in its tank: an engine's takes what the engine runs on; one for a load takes any liquid, but
-    // not a gas, which wants a pressure vessel.
+    // not a gas, or if it's a pressure vessel any gas, but not a liquid.
     public boolean holds(Fluid fluid) {
         if (fluid == Fluids.EMPTY || store(Hold.TANK).isEmpty()) {
             return false;
         }
-        return tank.isPresent() ? !GasRegistry.isGas(fluid) : fluid.defaultFluidState().is(engine.flatMap(Engine::fluids).orElseThrow());
+        return tank.isPresent() ? GasRegistry.isGas(fluid) == (tank.get().holds() == Contents.GAS) : fluid.defaultFluidState().is(engine.flatMap(Engine::fluids).orElseThrow());
     }
 
     // Its front coupler, or its rear one.

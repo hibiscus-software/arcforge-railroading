@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "arcforge_railroading:item/stock/dot-112_tank_car_33700_gal"
+  }
+}

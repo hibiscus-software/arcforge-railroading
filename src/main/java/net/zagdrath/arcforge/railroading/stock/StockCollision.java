@@ -97,6 +97,19 @@ public final class StockCollision {
             }
             return faces[faces.length - 1];
         }
+
+        // Where its outer face is furthest out between two heights: at one of them, or at a rung between. A ladder that
+        // leans out towards its top (up from under a tank's belly) is further out at a climber's head than at their
+        // feet.
+        public double outermost(double from, double to) {
+            double most = out * Math.max(out * face(from), out * face(to));
+            for (int i = 0; i < heights.length; i++) {
+                if (heights[i] > from && heights[i] < to && out * faces[i] > out * most) {
+                    most = faces[i];
+                }
+            }
+            return most;
+        }
     }
 
     // Someone at a ladder: where it holds them (it doesn't let them through its rungs), and whether they're against it,
@@ -105,7 +118,8 @@ public final class StockCollision {
 
     // How a ladder holds a box with its feet at at: null when it isn't at the ladder (not in line with its rungs, not at
     // their height, or further out than LADDER_REACH or further in than LADDER_DEPTH). Below the top rung the box is
-    // kept outside the line of the rungs; for a little above it, it still has hold but may go on in over the top.
+    // kept outside the line of the rungs, all the way up it, so its head is as clear of what a leaning ladder stands
+    // against as its feet are; for a little above it, it still has hold but may go on in over the top.
     public static @org.jspecify.annotations.Nullable Hold hold(Ladder ladder, Vec3d at, double halfWidth, double height) {
         Box space = ladder.space();
         boolean alongX = ladder.axis() == 2;
@@ -115,7 +129,7 @@ public final class StockCollision {
             return null;
         }
         // How far outside the line of the rungs its inner side is: less than nothing when it's through them.
-        double gap = ladder.out() * (across - ladder.out() * halfWidth - ladder.face(at.y()));
+        double gap = ladder.out() * (across - ladder.out() * halfWidth - ladder.outermost(at.y(), at.y() + height));
         if (gap > LADDER_REACH || gap < -LADDER_DEPTH) {
             return null;
         }
