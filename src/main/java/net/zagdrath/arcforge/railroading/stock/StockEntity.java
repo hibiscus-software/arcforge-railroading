@@ -94,6 +94,8 @@ public abstract class StockEntity extends VehicleEntity {
     private static final EntityDataAccessor<Vector3fc> DATA_FRONT_AIM = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.VECTOR3);
     private static final EntityDataAccessor<Vector3fc> DATA_REAR_AIM = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.VECTOR3);
     // Which of its couplers are coupled: 1 the front one, 2 the rear.
+    // How many slots' worth of items are in its cargo.
+    private static final EntityDataAccessor<Float> DATA_CARGO = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Byte> DATA_COUPLED = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.BYTE);
     // Which of its doors stand open, a bit each.
     private static final EntityDataAccessor<Integer> DATA_DOORS = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.INT);
@@ -165,6 +167,7 @@ public abstract class StockEntity extends VehicleEntity {
         entityData.define(DATA_FRONT_AIM, new Vector3f());
         entityData.define(DATA_REAR_AIM, new Vector3f());
         entityData.define(DATA_DOORS, 0);
+        entityData.define(DATA_CARGO, 0F);
         entityData.define(DATA_TANK, 0);
         entityData.define(DATA_TANK_FLUID, BuiltInRegistries.FLUID.getId(Fluids.EMPTY));
         entityData.define(DATA_COAL, 0);
@@ -186,6 +189,7 @@ public abstract class StockEntity extends VehicleEntity {
     // points.
     public void show(Vehicle vehicle, Vec3d frontAim, Vec3d rearAim) {
         entityData.set(DATA_DOORS, vehicle.doors());
+        entityData.set(DATA_CARGO, (float) vehicle.cargoFull());
         entityData.set(DATA_COUPLED, (byte) ((vehicle.train().coupled(vehicle, true) ? 1 : 0) | (vehicle.train().coupled(vehicle, false) ? 2 : 0)));
         entityData.set(DATA_FRONT_AIM, vector(frontAim));
         entityData.set(DATA_REAR_AIM, vector(rearAim));
@@ -276,6 +280,12 @@ public abstract class StockEntity extends VehicleEntity {
     // Whether one of its doors stands open (or is on its way there).
     public boolean doorOpen(int door) {
         return (entityData.get(DATA_DOORS) >> door & 1) != 0;
+    }
+
+    // How many of its cargo's goods are there: as many as it's full (StockDefinition.Cargo.goods).
+    public int goods() {
+        StockDefinition definition = definition();
+        return definition == null ? 0 : definition.cargo().map(cargo -> cargo.goods(entityData.get(DATA_CARGO))).orElse(0);
     }
 
     // How far open a client draws a door part way through a tick: 0 shut, 1 open.

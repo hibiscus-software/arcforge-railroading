@@ -44,9 +44,10 @@ import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 //
 // Its doors, in the definition's order, the driver's chair (a piece of nothing when there's none) and the control
 // stand's handles, in the definition's order, are pieces too. So are its fans' rotors, in the definition's order: those
-// are only drawn, and have no solid parts. A group the definition names that the model hasn't is a piece of nothing.
+// are only drawn, and have no solid parts. And so are its cargo's goods, in the order they're there as it fills. A group
+// the definition names that the model hasn't is a piece of nothing.
 public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler, Piece rearCoupler, Piece frontKnuckle, Piece rearKnuckle,
-        List<Piece> doors, Piece chair, List<Piece> levers, List<Piece> fans) {
+        List<Piece> doors, Piece chair, List<Piece> levers, List<Piece> fans, List<Piece> goods) {
     // Floats per vertex: position, UV (0..1, v down as Minecraft has it), normal.
     public static final int STRIDE = 8;
 
@@ -145,7 +146,13 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
         count += levers.size();
         int firstFan = count, fans = definition.fans().size();
         count += fans;
+        int firstGoods = count, goods = definition.cargo().flatMap(StockDefinition.Cargo::goods).map(StockDefinition.Goods::count).orElse(0);
+        count += goods;
         int body = count++;
+        for (int i = 0; i < goods; i++) {
+            groups.add(definition.cargo().flatMap(StockDefinition.Cargo::goods).orElseThrow().group() + "." + i);
+            owners.add(firstGoods + i);
+        }
         for (int i = 0; i < levers.size(); i++) {
             groups.add(levers.get(i).group());
             owners.add(firstLever + i);
@@ -242,7 +249,8 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
                 new Truck(pieces.get(rearFrame), List.copyOf(pieces.subList(frontAxles, frontAxles + rearAxles))),
                 pieces.get(frontCoupler), pieces.get(rearCoupler), pieces.get(frontKnuckle), pieces.get(rearKnuckle),
                 List.copyOf(pieces.subList(firstDoor, firstDoor + definition.doors().size())), pieces.get(chair),
-                List.copyOf(pieces.subList(firstLever, firstLever + levers.size())), List.copyOf(pieces.subList(firstFan, firstFan + fans)));
+                List.copyOf(pieces.subList(firstLever, firstLever + levers.size())), List.copyOf(pieces.subList(firstFan, firstFan + fans)),
+                List.copyOf(pieces.subList(firstGoods, firstGoods + goods)));
     }
 
     // A face's edge, from one corner to the next, the corners rounded off so that those that meet are equal.

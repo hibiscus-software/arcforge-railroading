@@ -1123,6 +1123,33 @@ final class StockGameTests {
         StockCollision.Move up = StockCollision.move(shut, new Vec3d(0, deck, 0), halfWidth, height, new Vec3d(0, 5, 0), false);
         helper.assertTrue(up.blockedUp() && up.moved().y() > 2.4, Component.literal("the roof is overhead, well clear of a head, got " + up));
 
+        // Its load is seen: 144 crates, as many there as it's full, from the ends towards the doors, and solid.
+        StockDefinition.Goods goods = cargo.goods().orElse(null);
+        helper.assertTrue(goods != null && goods.count() == 144 && model.goods().size() == 144
+                && model.goods().stream().allMatch(crate -> crate.boxes().size() == 1 && crate.quads() == 6 && crate.solid().quads() == 6),
+                Component.literal("144 crates, each a solid box, got " + goods + " and " + model.goods().size()));
+        helper.assertTrue(cargo.goods(0) == 0 && cargo.goods(0.01) == 1 && cargo.goods(1.5) == 1 && cargo.goods(1.6) == 2 && cargo.goods(108) == 72
+                && cargo.goods(215.9) == 144 && cargo.goods(216) == 144 && cargo.goods(500) == 144 && definition.cargo().get().goods().isPresent()
+                && ModRegistries.stock(level.registryAccess(), COVERED_HOPPER).cargo().get().goods(100) == 0,
+                Component.literal("as many crates as it's full: one with anything in it, all when it's full"));
+        StockCollision.Box first = model.goods().get(0).boxes().getFirst(), second = model.goods().get(9).boxes().getFirst(), last = model.goods().get(143).boxes().getFirst();
+        helper.assertTrue(first.minZ() < -150 * px && about(first.minY(), 22.66) && second.maxZ() > 150 * px && Math.abs(last.minZ() + last.maxZ()) < 25 * px
+                && last.maxY() < 80 * px && last.minY() > 55 * px, Component.literal("the first at the front end on the floor, the next row at the rear, the last by the doors on top, got "
+                + first + ", " + second + " and " + last));
+        List<StockCollision.Box> full = new ArrayList<>(open), half = new ArrayList<>(open);
+        for (int crate = 0; crate < 144; crate++) {
+            full.addAll(model.goods().get(crate).boxes());
+            if (crate < 72) {
+                half.addAll(model.goods().get(crate).boxes());
+            }
+        }
+        Vec3d crowded = walk(full, beside, in, 30, halfWidth, height);
+        helper.assertTrue(crowded.x() - halfWidth > 27 * px, Component.literal("full, there's no room in the doorway, got " + crowded));
+        Vec3d room = walk(half, beside, in, 30, halfWidth, height);
+        helper.assertTrue(Math.abs(room.x()) < 15 * px && about(room.y(), 22.66), Component.literal("half full, they still walk in, got " + room));
+        Vec3d stacked = walk(half, new Vec3d(0, 22.66 * px, 0), new Vec3d(0, -0.08, 0.25), 50, halfWidth, height);
+        helper.assertTrue(stacked.z() < 85 * px && stacked.z() > 60 * px, Component.literal("and are stopped by the crates, got " + stacked));
+
         // On the track: its cargo is a chest of twenty-four by nine, and its doors are worked from beside them and
         // from inside, not from far off.
         line(helper, 0, 55, 1);

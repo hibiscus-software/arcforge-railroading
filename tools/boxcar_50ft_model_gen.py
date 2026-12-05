@@ -14,7 +14,9 @@
 # The car can be walked into. Each door is a group of its own (door_r, door_l), hung outside the posts, which the mod
 # slides along its tracks; behind it the side sheet has its doorway. Inside are a plank floor, a plywood lining on the
 # sides and the ends, each a slab that's shut all round, so the mod makes a wall or a floor of it; and under each
-# doorway hang two steps, to get in by from the ground.
+# doorway hang two steps, to get in by from the ground. Its load is 144 crates, each a group of its own (goods/0 to
+# goods/143, in the order the car is loaded: from each end towards the doors, three across and three high), of which
+# the mod shows as many as the car is full.
 #
 # Scale: the track's rail heads are 4 px wide with centres 34 px apart (TrackMesher), so 30 px between their inner
 # faces is standard gauge, 1435 mm: 1 px = 47.83 mm, 1 block = 0.765 m. Everything is the real car at that scale,
@@ -94,6 +96,8 @@ MATS = {
     # Inside: the floor's planks, and the plywood that lines the sides and the ends.
     "wood": dict(ramp=WOOD, field=[60, 63, 66, 69], edges=(84, 46, 32), round=[48, 54, 60, 66, 72, 78, 84]),
     "lining": dict(ramp=WOOD, field=[88, 91, 94, 97], edges=(112, 70, 52), round=[70, 78, 86, 94, 102, 110, 118]),
+    # The crates' boards.
+    "crate": dict(ramp=WOOD, field=[100, 104, 108, 112], edges=(128, 80, 58), round=[80, 88, 96, 104, 112, 120, 128]),
     "yellow": dict(ramp=YELLOW, field=[158, 164, 170, 176], edges=(190, 140, 118), round=[130, 140, 150, 160, 170, 180, 190]),
 }
 GLASS = (0x16212B, 0x1D2B36, 0x6F93A6)
@@ -643,6 +647,43 @@ def truck(group, zc):
             cylinder(f"bearing_{s}", wheelset, "gen", "x", (min(side * 19.4, side * 24.2), WHEEL_R, za), 4.8, 2.4, 12, caps=outer("plain", "bearing"))
 
 
+# The car's load: wooden crates stood on the floor in sixteen rows of three across and three high, the rows from each
+# end in turn towards the doors, each row from the floor up. A crate is boards with a frame round each face; there are
+# four sorts, by the tone of their wood and which way their boards run, and all of a sort share their faces' places on
+# the sheet. None stands quite square in its row.
+def crates(group):
+    chance = random.Random(53)
+    rows, pitch = 16, 2 * (SHELL - 0.5) / 16
+    order = [r for pair in zip(range(rows // 2), range(rows - 1, rows // 2 - 1, -1)) for r in pair]
+    sorts, count = {}, 0
+    for row in order:
+        zc = -(SHELL - 0.5) + pitch * (row + 0.5)
+        for layer in range(3):
+            for across in (-1, 1, 0):
+                sort = chance.randrange(4)
+                x = across * 19.2 + (chance.random() - 0.5) * 0.6
+                z = zc + (chance.random() - 0.5) * 0.6
+                x0, x1, y0, y1, z0, z1 = x - 9.2, x + 9.2, DECK + layer * 18.4, DECK + (layer + 1) * 18.4, z - 9.6, z + 9.6
+                boards = [y0 + 4.6 * k for k in range(1, 4)] if sort % 2 == 0 else None
+                splits = {tag: ({"y": boards} if boards else {"z" if tag in ("east", "west") else "x": [(z0 if tag in ("east", "west") else x0) + 4.7 * k for k in range(1, 4)]})
+                          for tag in ("east", "west", "north", "south")}
+                splits["up"] = splits["down"] = {"z": [z0 + 4.8 * k for k in range(1, 4)]}
+                frames = [("east", "panel", (x1, y0 + 2, z0 + 2), (x1, y1 - 2, z1 - 2)), ("west", "panel", (x0, y0 + 2, z0 + 2), (x0, y1 - 2, z1 - 2)),
+                          ("north", "panel", (x0 + 2, y0 + 2, z0), (x1 - 2, y1 - 2, z0)), ("south", "panel", (x0 + 2, y0 + 2, z1), (x1 - 2, y1 - 2, z1)),
+                          ("up", "panel", (x0 + 2, y1, z0 + 2), (x1 - 2, y1, z1 - 2))]
+                box("crate", f"{group}/{count}", "crate", x0, x1, y0, y1, z0, z1, decals=frames, splits=splits)
+                faces = {face.tag: face for face in ELEMENTS[-1]["faces"]}
+                if sort in sorts:
+                    for tag, face in faces.items():
+                        face.region = sorts[sort][tag]
+                else:
+                    for face in faces.values():
+                        face.region.spec["tone"] = (-8, -3, 3, 8)[sort]
+                    sorts[sort] = {tag: face.region for tag, face in faces.items()}
+                count += 1
+    CARGO["goods"] = dict(group=group, count=count)
+
+
 def build():
     shell, frame, fit, rails = "body/shell", "body/frame", "body/fittings", "body/rails"
     seams = [s * c for c in CAPS for s in (-1, 1)]
@@ -684,6 +725,8 @@ def build():
     # The floor, between the side sheets and the end sheets: its underside, and on top its planks, laid across the car.
     box("floor", shell, "under", -30.0, 30.0, FLOOR, DECK, -(SHELL - 0.5), SHELL - 0.5, mats={"up": "wood"},
         splits={"up": {"z": [k * 4.0 for k in range(-39, 40)]}})
+
+    crates("goods")
 
     for s, side in ((1, "r"), (-1, "l")):
         # The left side is the right side turned half round: what is said here of the right side's +z is its -z.

@@ -203,7 +203,11 @@ public final class StockTargets {
                 } else {
                     // From inside it (standing in a boxcar): its floor, its walls and its roof are it, as far off as
                     // they are; a look out through a doorway isn't at it, nor one at a door.
+                    // (Or its goods, as many as are there.)
                     at = StockCollision.meets(model.body().boxes(), from, way, null);
+                    for (int piece = 0; piece < stock.goods() && piece < model.goods().size(); piece++) {
+                        at = Math.min(at, StockCollision.meets(model.goods().get(piece).boxes(), from, way, null));
+                    }
                     Vec3d met = at < reach ? from.add(way.scale(at)) : null;
                     found = met != null && met.x() >= min.x() - HIDES && met.x() <= max.x() + HIDES && met.y() >= min.y() - HIDES && met.y() <= max.y() + HIDES
                             && met.z() >= min.z() - HIDES && met.z() <= max.z() + HIDES && at <= hidden(stock, definition, model, from, way, -1, null);

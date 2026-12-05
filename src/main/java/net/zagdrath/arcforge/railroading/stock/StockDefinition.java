@@ -206,8 +206,9 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
 
     // A wagon's room for items, opened as a chest is by looking at it on the stock and using it: the name it goes by
     // (see StockEntity.partName), the box in the model that's looked at, how many slots it has, and what it carries
-    // with every slot full, in kg: it weighs that share of it that its slots are full (none, left out).
-    public record Cargo(String name, Bounds box, int slots, double load) {
+    // with every slot full, in kg: it weighs that share of it that its slots are full (none, left out). And, if the
+    // model has them, its goods: what's seen of its load.
+    public record Cargo(String name, Bounds box, int slots, double load, Optional<Goods> goods) {
         // The most slots: nine rows of eighteen, which is as much as fits on a screen with the player's own.
         public static final int MAX_SLOTS = 216;
 
@@ -215,8 +216,20 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
                 Codec.STRING.fieldOf("name").forGetter(Cargo::name),
                 Bounds.CODEC.fieldOf("box").forGetter(Cargo::box),
                 Codec.intRange(1, MAX_SLOTS).fieldOf("slots").forGetter(Cargo::slots),
-                Codec.doubleRange(0, 1e7).optionalFieldOf("load", 0.0).forGetter(Cargo::load)
+                Codec.doubleRange(0, 1e7).optionalFieldOf("load", 0.0).forGetter(Cargo::load),
+                Goods.CODEC.optionalFieldOf("goods").forGetter(Cargo::goods)
         ).apply(i, Cargo::new));
+
+        public Cargo(String name, Bounds box, int slots, double load) {
+            this(name, box, slots, load, Optional.empty());
+        }
+
+        // How many of its goods are there with so many slots' worth of items in it: none when it's empty, one as soon
+        // as there's anything in it, all of them when it's full.
+        public int goods(double full) {
+            int count = goods.map(Goods::count).orElse(0);
+            return full <= 0 || count == 0 ? 0 : Math.clamp((int) Math.ceil(count * full / slots - 1e-9), 1, count);
+        }
 
         // How many slots are in a row of it on screen: nine as a chest's, up to six rows of them; then twelve, up to
         // nine rows; then eighteen, up to nine rows; then twenty-four.
@@ -478,6 +491,17 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         public float ticks() {
             return (float) Math.max(1, time * 20);
         }
+    }
+
+    // What's seen of a wagon's load (a boxcar's crates): so many model groups, named <group>.0, <group>.1 and on, each
+    // there once the cargo is that full, in that order, and solid while it is.
+    public record Goods(String group, int count) {
+        public static final int MAX = 256;
+
+        static final Codec<Goods> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.fieldOf("group").forGetter(Goods::group),
+                Codec.intRange(1, MAX).fieldOf("count").forGetter(Goods::count)
+        ).apply(i, Goods::new));
     }
 
     // The most doors a stock has.

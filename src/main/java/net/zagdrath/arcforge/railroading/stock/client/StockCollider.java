@@ -259,6 +259,10 @@ public final class StockCollider {
                     boxes.addAll(model.doors().get(door).boxes());
                 }
             }
+            // And what's there of its cargo's goods.
+            for (int piece = 0; piece < stock.goods() && piece < model.goods().size(); piece++) {
+                boxes.addAll(model.goods().get(piece).boxes());
+            }
             spaces.add(new Space(new Key(stock.getId(), 0), origin, body, 0, boxes, model.body().ladders()));
             for (int truck = 1; truck <= 2; truck++) {
                 double pivot = (truck == 1 ? definition.trucks().front() : definition.trucks().rear()).pivot() * StockDefinition.PX;

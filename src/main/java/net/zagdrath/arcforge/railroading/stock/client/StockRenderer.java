@@ -57,6 +57,8 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         // How far open each door is, 0 shut to 1 open, and how far the driver's chair is turned, in radians.
         final float[] doors = new float[StockDefinition.MAX_DOORS];
         float chair;
+        // How many of its cargo's goods are there.
+        int goods;
         // How far each of a locomotive's controls is from its first place to its last, 0 to 1, by the control's number.
         final float[] levers = new float[StockDefinition.Control.values().length];
         // How far round each of a locomotive's fans has turned, in degrees.
@@ -91,6 +93,7 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
             state.doors[door] = stock.drawnDoor(door, partialTicks);
         }
         state.chair = stock.drawnChair(partialTicks);
+        state.goods = stock.goods();
         if (stock instanceof LocomotiveEntity locomotive) {
             for (StockDefinition.Control control : StockDefinition.Control.values()) {
                 state.levers[control.ordinal()] = locomotive.drawnLever(control, partialTicks);
@@ -127,6 +130,16 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
                 poseStack.translate(slid.x(), slid.y(), slid.z());
                 turned(collector, poseStack, types, model.doors().get(door), (float) hung.angle(state.doors[door]), hung.hingeX(), hung.hingeZ(), light);
                 poseStack.popPose();
+            }
+            // What's there of its cargo's goods, all in one go.
+            int goods = Math.min(state.goods, model.goods().size());
+            for (int i = 0; i < 2 && goods > 0; i++) {
+                int which = i;
+                collector.submitCustomGeometry(poseStack, types[i], (pose, buffer) -> {
+                    for (int piece = 0; piece < goods; piece++) {
+                        emit(pose, buffer, model.goods().get(piece).meshes().get(which), light);
+                    }
+                });
             }
             StockDefinition.Chair chair = definition.cab().flatMap(StockDefinition.Cab::chair).orElse(null);
             if (chair != null) {
