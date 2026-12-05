@@ -114,6 +114,7 @@ final class StockGameTests {
     private static final ResourceKey<StockDefinition> TANK_CAR = ModRegistries.stock(ArcforgeRailroading.id("dot-111_tank_car_23000_gal"));
     private static final ResourceKey<StockDefinition> PRESSURE_CAR = ModRegistries.stock(ArcforgeRailroading.id("dot-112_tank_car_33700_gal"));
     private static final ResourceKey<StockDefinition> COVERED_HOPPER = ModRegistries.stock(ArcforgeRailroading.id("covered_hopper_3bay"));
+    private static final ResourceKey<StockDefinition> BOXCAR = ModRegistries.stock(ArcforgeRailroading.id("boxcar_50ft"));
     private static final ResourceKey<StockDefinition> GP38_2 = ModRegistries.stock(ArcforgeRailroading.id("gp38-2"));
     private static final ResourceKey<StockDefinition> SD9043MAC = ModRegistries.stock(ArcforgeRailroading.id("sd9043mac"));
     private static final ResourceKey<StockDefinition> SD60M = ModRegistries.stock(ArcforgeRailroading.id("sd60m"));
@@ -1064,6 +1065,90 @@ final class StockGameTests {
                 Component.literal("and it's gone, empty"));
         dropped.forEach(ItemEntity::discard);
         helper.succeed();
+    }
+
+    // The boxcar is walked into. Its two doors slide along their tracks, each clear of its doorway when it's open and
+    // in the way where it stands; behind them the sides have their doorways, and inside are a floor, lined sides and
+    // ends and the roof overhead, all solid. Two steps hang under each doorway, to get in by from the ground. Its load
+    // is items: 216 slots, four double chests' worth, in nine rows of twenty-four.
+    static void boxcar(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        StockDefinition definition = ModRegistries.stock(level.registryAccess(), BOXCAR);
+        helper.assertTrue(definition != null && definition.kind() == StockDefinition.Kind.ROLLING_STOCK && definition.engine().isEmpty() && definition.cab().isEmpty()
+                && definition.tank().isEmpty(), Component.literal("the boxcar is rolling stock"));
+        checkModel(helper, definition, false);
+        StockDefinition.Cargo cargo = definition.cargo().orElse(null);
+        helper.assertTrue(cargo != null && cargo.slots() == 216 && cargo.slots() == StockDefinition.Cargo.MAX_SLOTS && cargo.columns() == 24 && cargo.rows() == 9
+                && cargo.load() == 71700, Component.literal("four double chests of slots, got " + cargo));
+        helper.assertValueEqual(definition.doors().size(), 2, Component.literal("doors"));
+        StockDefinition.Door right = definition.doors().get(0), left = definition.doors().get(1);
+        helper.assertTrue(right.swing() == 0 && left.swing() == 0 && near(right.slide().z(), -64.41) && near(left.slide().z(), 64.41) && right.slide().x() == 0
+                && right.angle(1) == 0 && near(right.slid(0.5).z(), -32.205) && right.ticks() == 30 && left.ticks() == 30,
+                Component.literal("its doors slide, each a doorway's width, in a second and a half, got " + right + " and " + left));
+        StockDefinition.Door cab = ModRegistries.stock(level.registryAccess(), MP15DC).doors().getFirst();
+        helper.assertTrue(cab.swing() != 0 && cab.slide().length() == 0 && cab.ticks() == 8 && near(cab.angle(0.5), Math.toRadians(cab.swing()) / 2),
+                Component.literal("a cab door swings, in 8 ticks, and doesn't slide, got " + cab));
+
+        StockModel model = model(helper, definition);
+        double px = StockDefinition.PX, halfWidth = StockCollision.HALF_WIDTH, height = 1.8, deck = 22.66 * px;
+        StockCollision.Box rightDoor = model.doors().get(0).bounds(), leftDoor = model.doors().get(1).bounds();
+        helper.assertTrue(rightDoor != null && leftDoor != null && rightDoor.minX() > 31.9 * px && leftDoor.maxX() < -31.9 * px && !model.doors().get(0).boxes().isEmpty()
+                && !model.doors().get(1).boxes().isEmpty(), Component.literal("each door is a piece of its own, outside the posts, and solid, got " + rightDoor + " and " + leftDoor));
+        // The car's parts with its doors shut, and with them open: slid to where they stand then.
+        List<StockCollision.Box> shut = new ArrayList<>(model.body().boxes()), open = new ArrayList<>(model.body().boxes());
+        for (int door = 0; door < 2; door++) {
+            Vec3d slid = definition.doors().get(door).slid(1).scale(px);
+            for (StockCollision.Box box : model.doors().get(door).boxes()) {
+                shut.add(box);
+                open.add(new StockCollision.Box(box.minX() + slid.x(), box.minY() + slid.y(), box.minZ() + slid.z(), box.maxX() + slid.x(), box.maxY() + slid.y(),
+                        box.maxZ() + slid.z()));
+            }
+        }
+        // From the ground beside the doorway: a shut door keeps them out, on its steps; through an open one they walk up
+        // the steps onto the floor, and on across it to the other door.
+        Vec3d beside = new Vec3d(45 * px, -5 * px, 0), in = new Vec3d(-0.1, -0.08, 0);
+        Vec3d kept = walk(shut, beside, in, 40, halfWidth, height);
+        helper.assertTrue(kept.x() - halfWidth > 32.3 * px && kept.y() > 8 * px, Component.literal("a shut door keeps them out, on its steps, got " + kept));
+        Vec3d entered = walk(open, beside, in, 30, halfWidth, height);
+        helper.assertTrue(entered.x() < 15 * px && entered.x() > -15 * px && about(entered.y(), 22.66),
+                Component.literal("they walk in through an open one, up its steps, got " + entered));
+        Vec3d across = walk(shut, new Vec3d(0, deck, 0), in, 30, halfWidth, height);
+        helper.assertTrue(about(across.x() - halfWidth, -32) && about(across.y(), 22.66),
+                Component.literal("a shut door keeps them in, on the floor, got " + across));
+        // Inside: the lining at the side, the end sheet at the end, the roof overhead.
+        Vec3d atSide = walk(shut, new Vec3d(0, deck, 80 * px), new Vec3d(0.1, -0.08, 0), 30, halfWidth, height);
+        helper.assertTrue(about(atSide.x() + halfWidth, 29.6) && about(atSide.y(), 22.66), Component.literal("the side's lining is a wall, got " + atSide));
+        Vec3d atEnd = walk(shut, new Vec3d(0, deck, 0), new Vec3d(0, -0.08, 0.25), 50, halfWidth, height);
+        helper.assertTrue(about(atEnd.z() + halfWidth, 161.11) && about(atEnd.y(), 22.66), Component.literal("the end is a wall, got " + atEnd));
+        StockCollision.Move up = StockCollision.move(shut, new Vec3d(0, deck, 0), halfWidth, height, new Vec3d(0, 5, 0), false);
+        helper.assertTrue(up.blockedUp() && up.moved().y() > 2.4, Component.literal("the roof is overhead, well clear of a head, got " + up));
+
+        // On the track: its cargo is a chest of twenty-four by nine, and its doors are worked from beside them and
+        // from inside, not from far off.
+        line(helper, 0, 55, 1);
+        Vehicle vehicle = place(helper, BOXCAR, new BlockPos(20, 2, 1), EAST);
+        StockEntity stock = entity(helper, vehicle);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL), other = helper.makeMockPlayer(GameType.SURVIVAL);
+        Vec3d by = vehicle.pose().point(new Vec3d(50, 0, 0)), far = vehicle.pose().point(new Vec3d(400, 0, 0)), within = vehicle.pose().point(new Vec3d(0, 23, 40));
+        player.setPos(by.x(), by.y(), by.z());
+        other.setPos(far.x(), far.y(), far.z());
+        StockCargoMenu menu = new StockCargoMenu(1, player.getInventory(), stock, new StockCargo(stock, vehicle, cargo.slots()), cargo.columns());
+        helper.assertTrue(menu.stillValid(player) && !menu.stillValid(other) && menu.cargoSlots() == 216 && menu.slots.size() == 216 + 36 && menu.columns() == 24
+                && menu.rows() == 9 && menu.width() == 446 && menu.height() == 276,
+                Component.literal("216 slots and the player's 36 on a panel of 446 by 276, got " + menu.slots.size() + " on " + menu.width() + " by " + menu.height()));
+        helper.assertTrue(menu.getSlot(0).x == 8 && menu.getSlot(23).x == 8 + 23 * 18 && menu.getSlot(24).x == 8 && menu.getSlot(215).x == 8 + 23 * 18
+                && menu.getSlot(215).y == 18 + 8 * 18 && menu.getSlot(216).x == 143 && menu.getSlot(216).y == 194,
+                Component.literal("its slots in rows of twenty-four, the player's inventory under their middle, got " + menu.getSlot(216).x + ", " + menu.getSlot(216).y));
+        menu.getSlot(215).set(new ItemStack(Items.WHEAT, 64));
+        helper.assertTrue(vehicle.cargo(215).is(Items.WHEAT) && near(vehicle.cargoFull(), 1) && near(cargo.weight(vehicle.cargoFull()), 71700.0 / 216),
+                Component.literal("its last slot is the vehicle's, got " + vehicle.cargo(215)));
+        menu.getSlot(215).set(ItemStack.EMPTY);
+        helper.assertFalse(stock.useDoor(other, 0) || vehicle.doorOpen(0), Component.literal("a door isn't worked from far off"));
+        helper.assertTrue(stock.useDoor(player, 0) && vehicle.doorOpen(0) && stock.doorOpen(0) && !vehicle.doorOpen(1), Component.literal("from beside it the right door opens"));
+        player.setPos(within.x(), within.y(), within.z());
+        helper.assertTrue(stock.useDoor(player, 1) && vehicle.doorOpen(1) && stock.useDoor(player, 0) && !vehicle.doorOpen(0),
+                Component.literal("from inside the left door opens and the right one shuts"));
+        done(helper, vehicle);
     }
 
     // The GP38-2 is a second diesel-electric, a road engine longer and stronger than the MP15DC, and fitted out as it

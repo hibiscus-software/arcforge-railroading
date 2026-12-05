@@ -164,7 +164,7 @@ public final class StockTargets {
                     continue;
                 }
                 StockDefinition.Door hung = definition.doors().get(door);
-                double at = entersTurned(box, from, way, hung.hingeX(), hung.hingeZ(), Math.toRadians(hung.swing()) * stock.drawnDoor(door, 1));
+                double at = entersMoved(box, from, way, hung, stock.drawnDoor(door, 1));
                 if (at < reach && at <= hidden(stock, definition, model, from, way, door, null) + HIDES) {
                     reach = at;
                     best = new Target(stock, door, null, stock.partName(hung.name()), null, Component.translatable(PREFIX + (stock.doorOpen(door) ? "close" : "open"), key));
@@ -197,7 +197,18 @@ public final class StockTargets {
                 Vec3d min = cargo.box().min().scale(StockDefinition.PX), max = cargo.box().max().scale(StockDefinition.PX);
                 StockCollision.Box held = new StockCollision.Box(min.x(), min.y(), min.z(), max.x(), max.y(), max.z());
                 double at = StockCollision.enters(held, from, way);
-                if (at < reach && at <= hidden(stock, definition, model, from, way, -1, held) + HIDES) {
+                boolean found;
+                if (at > 0) {
+                    found = at <= hidden(stock, definition, model, from, way, -1, held) + HIDES;
+                } else {
+                    // From inside it (standing in a boxcar): its floor, its walls and its roof are it, as far off as
+                    // they are; a look out through a doorway isn't at it, nor one at a door.
+                    at = StockCollision.meets(model.body().boxes(), from, way, null);
+                    Vec3d met = at < reach ? from.add(way.scale(at)) : null;
+                    found = met != null && met.x() >= min.x() - HIDES && met.x() <= max.x() + HIDES && met.y() >= min.y() - HIDES && met.y() <= max.y() + HIDES
+                            && met.z() >= min.z() - HIDES && met.z() <= max.z() + HIDES && at <= hidden(stock, definition, model, from, way, -1, null);
+                }
+                if (at < reach && found) {
                     reach = at;
                     best = new Target(stock, StockUsePayload.CARGO, null, stock.partName(cargo.name()), null, Component.translatable(PREFIX + "open", key));
                 }
@@ -230,9 +241,8 @@ public final class StockTargets {
                 continue;
             }
             StockDefinition.Door hung = definition.doors().get(door);
-            double angle = Math.toRadians(hung.swing()) * stock.drawnDoor(door, 1);
-            Vec3d pivot = new Vec3d(hung.hingeX() * StockDefinition.PX, 0, hung.hingeZ() * StockDefinition.PX);
-            at = Math.min(at, StockCollision.meets(model.doors().get(door).boxes(), turned(from.subtract(pivot), -angle).add(pivot), turned(way, -angle), apart));
+            double open = stock.drawnDoor(door, 1), angle = hung.angle(open);
+            at = Math.min(at, StockCollision.meets(model.doors().get(door).boxes(), back(from, hung, open), turned(way, -angle), apart));
         }
         return at;
     }
@@ -270,11 +280,16 @@ public final class StockTargets {
         return new Vec3d(v.x() * cos + v.z() * sin, v.y(), -v.x() * sin + v.z() * cos);
     }
 
-    // How far along a ray it enters a box that's been turned by an angle (in radians) about the upright through a point
-    // of the model (px): a door on its hinge. The box as it stands is its box turned; the ray is turned back the other
-    // way instead.
-    private static double entersTurned(StockCollision.Box box, Vec3d from, Vec3d way, double pivotX, double pivotZ, double angle) {
-        Vec3d pivot = new Vec3d(pivotX * StockDefinition.PX, 0, pivotZ * StockDefinition.PX);
-        return StockCollision.enters(box, turned(from.subtract(pivot), -angle).add(pivot), turned(way, -angle));
+    // How far along a ray it enters the box round a door that's open by some share: swung on its hinge and slid along
+    // its track. The box as it stands is its box moved; the ray is moved back the other way instead.
+    private static double entersMoved(StockCollision.Box box, Vec3d from, Vec3d way, StockDefinition.Door hung, double open) {
+        return StockCollision.enters(box, back(from, hung, open), turned(way, -hung.angle(open)));
+    }
+
+    // Where a point is in the space of a door as the model has it, shut, when the door is open by some share: slid back,
+    // then turned back about its hinge.
+    private static Vec3d back(Vec3d point, StockDefinition.Door hung, double open) {
+        Vec3d pivot = new Vec3d(hung.hingeX() * StockDefinition.PX, 0, hung.hingeZ() * StockDefinition.PX);
+        return turned(point.subtract(hung.slid(open).scale(StockDefinition.PX)).subtract(pivot), -hung.angle(open)).add(pivot);
     }
 }

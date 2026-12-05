@@ -129,12 +129,13 @@ placed, and a junction copied without any of its tracks' other ends isn't placed
 
 There are two kinds of stock: **locomotives**, which move themselves, and **rolling stock**, which they pull and push.
 Both are carried as **Stock** items, one for each locomotive or wagon there is, found in the
-**Arcforge: Railroading** creative tab. There's no crafting recipe yet. There are seven so far: the **EMD MP15DC**, a
+**Arcforge: Railroading** creative tab. There's no crafting recipe yet. There are eight so far: the **EMD MP15DC**, a
 diesel-electric switcher in Burlington Northern green; the **EMD GP38-2**, a 2,000 hp diesel-electric road engine as
 Milwaukee Road 363, in orange and black; the **EMD SD9043MAC**, a 4,300 hp wide-cab diesel-electric on two three-axle
 trucks, as Canadian Pacific 9100 in red; the **EMD SD60M**, a 3,800 hp wide-cab diesel-electric with the three-pane
 windshield, on the same trucks, as BNSF 1409 in orange and black; the **DOT-111 Tank Car (23,000 gal)**, for liquids; the
-**DOT-112 Tank Car (33,700 gal)**, a pressure car, for gases; and the **Covered Hopper (3-Bay)**, for items.
+**DOT-112 Tank Car (33,700 gal)**, a pressure car, for gases; the **Covered Hopper (3-Bay)**, for items; and the
+**Boxcar (50 ft)**, for items too, which you can walk into.
 
 A locomotive is one of three kinds by what moves it: **diesel-electric**, whose diesel engine turns a generator that
 feeds the motors on its axles; **steam**, which boils water over a coal fire; and **electric**, which runs on FE. The
@@ -381,6 +382,19 @@ slots. What's in it is weight: each stack counts as the share of a full one it i
 carries the real one's 91 tonnes on top of the 28.2 it weighs empty. Its hatches and its gates don't work yet: it's
 loaded and emptied by hand.
 
+### The boxcar
+
+The **Boxcar (50 ft)** carries items too, and it's a room. Each side has a sliding door: look at it and the strip says
+`Right Door` or `Left Door` / `[Right Click] to Open`, and it rolls back along its track, clear of the doorway, in a
+second and a half; use it again and it rolls shut. Two steps hang under each doorway: walk at them from the ground and
+you climb in onto a plank floor, between plywood-lined sides and ends, under the roof. A shut door is a wall, from
+outside and from inside, and both doors work from inside too.
+
+Look at its body from outside, or in through an open doorway, or at its floor or its walls from inside, and the strip
+says `Boxcar` / `[Right Click] to Open`: one big chest of **216 slots**, four double chests' worth, in nine rows of
+twenty-four over your own inventory. It weighs 28.1 tonnes empty and carries the real car's 71.7 tonnes with every slot
+full. What's in it is in its slots, not on its floor, and is reached whether its doors are open or shut.
+
 ### Coupling
 
 Run a locomotive into other stock and the two couple where they meet: the couplers' knuckles swing shut, the stock
@@ -420,7 +434,8 @@ wagon's cargo are dropped where it stood, as a chest's are.
 
 Stock is solid where its model is. You can walk its decks and platforms, climb its steps by walking at them (the first
 step up from the ground too), and stand on its hood and roofs; its hood and its cab's walls stop you, its handrails keep you on
-its decks, and you can't build inside it. This works whichever way it stands on the track.
+its decks, and you can't build inside it. This works whichever way it stands on the track. The boxcar is walked into
+through its doorways, up the steps under them, once a door is slid open.
 
 Ladders are climbed as any ladder is: walk into one and hold forward (or jump) to go up, sneak to hold on. A ladder
 holds you to its rungs, following them where they turn in (over the tank's shoulder), so you come off at the top onto
@@ -508,12 +523,12 @@ A stock is `data/<namespace>/arcforge_railroading/stock/<name>.json`:
 | `engine.steam` | A steam locomotive. Its water `tank` and its coal `bunker`, each a store as below (the bunker's `capacity` in kg). Optionally `water`, the fluid tag that's water to it (`#minecraft:water`), and how it uses them: `steam_rate`, the mB of water boiled for each kWh (10, a superheated engine; about 14 for a saturated one); `evaporation`, the mB a kg of coal boils (7); and `standby`, the share of its full rate it uses standing in steam (0.03) |
 | `engine.electric` | An electric locomotive. Its `battery`, a store as below (its `capacity` in FE), and optionally `auxiliary`, the share of its power its auxiliaries draw whenever it's switched on (0.02) |
 | `tank` | A tank for a load, on rolling stock: a store as below, its `capacity` in mB. It takes any liquid, or with `"holds": "gas"` any gas and no liquid |
-| `cargo` | Room for items, on rolling stock, opened as a chest: its `name`, the `box` in the model players look at to open it, and its `slots`, 162 at most (up to 54 stand in rows of nine, up to 108 in rows of twelve, more in rows of eighteen). Optionally `load`, what it carries in kg with every slot full: it weighs the share of that its slots are full |
+| `cargo` | Room for items, on rolling stock, opened as a chest: its `name`, the `box` in the model players look at to open it, and its `slots`, 216 at most (up to 54 stand in rows of nine, up to 108 in rows of twelve, up to 162 in rows of eighteen, more in rows of twenty-four). A player standing inside the box opens it by looking at the stock's own solid parts there (a boxcar's floor and walls). Optionally `load`, what it carries in kg with every slot full: it weighs the share of that its slots are full |
 | `engine.diesel` | A diesel-electric. The fuel `tank`: its `name`, the `box` in the model players look at to open it (`min` and `max`), and its `capacity` in mB. The `fuel` it burns, a fluid tag. What it burns in mB an hour, `idle` and at `full` power. And its `rpm`, idling and in notch 8: turning over unloaded in a notch it burns `idle` times that notch's rpm over the idle rpm, and its load adds the rest in proportion. And `start`, the seconds its starter cranks it before it runs (3). A steam or an electric locomotive starts at once |
 | `engine.exhausts` | Where the engine's exhaust comes out, as points in the model: the tops of its stacks, which smoke while it runs |
 | `cab` | A locomotive's cab: the point in the model its driver's `seat` is at (the top of the cushion; the driver's eyes are about a block above it). Optionally the point they're stood at when they get up (`exit`: without it they're put down on the ground beside the locomotive), and the `chair`: its `name`, the model `group` it's made of, and where its post stands, across and along the stock (`pivot`), which it turns on. With a chair, a player drives by using the chair; without one, by using the locomotive anywhere. And `levers`, the handles on the control stand that the model has, one at most for each `control` (`throttle`, `reverser`, `brake`, `horn`, `bell`): its `name`, the model `group` that moves, where its shaft stands, across and along the stock (`pivot`), and how it moves from its first place to its last: its `swing`, how far round the upright through its shaft it's turned in its first place and in its last, in degrees from where the model has it, and its `slide`, how far it has moved by its last place from where the model has it, as `[x, y, z]` in px (a knob that's pushed in). Either can be left out, and a handle with both is swung and then slid. A throttle and a brake have nine places, a reverser three, and a horn and a bell two, off and on. A locomotive has its horn and its bell whether or not it has handles for them |
 | `fans` | Up to sixteen fans whose rotors spin while a locomotive's engine runs, each with the model `group` that turns and where its shaft stands, across and along the stock (`pivot`): `{"group": "fan_radiator_0", "pivot": [0, -62.5]}`. The rotor turns about the upright through there. It's only drawn: a rotor is nothing to stand on, so leave whatever is round it (its housing, its grille) in the body |
-| `doors` | Up to eight doors players open and shut, each with its `name`, the model `group` that swings, where its `hinge` stands, across and along the stock, and its `swing` to stand open, in degrees (seen from above with the front at the top, positive is anticlockwise) |
+| `doors` | Up to eight doors players open and shut, each with its `name`, the model `group` that moves, where its `hinge` stands, across and along the stock, and how it moves to stand open: its `swing` about the hinge, in degrees (seen from above with the front at the top, positive is anticlockwise), its `slide`, `[x, y, z]` in px from where the model has it shut (a boxcar's door along its track), or both, swung then slid. A door that only slides is solid where it stands all the way, and its `hinge` is only where a player has to be near to work it: the middle of its doorway. Optionally `time`, how long it takes to open or shut, in seconds: 0.4 unless given |
 
 The model's numbers are in its own units and axes, as Blockbench shows them: px, 16 to a block; x across the track, 0 on
 its centre line; y up, 0 at the top of the rail head; z along the track, with the front at the -z end. Wheel treads
@@ -598,7 +613,10 @@ which was measured off a model of an ACF 33,100 gallon LPG tank car, none of who
 centres are the published ones for a 33,700 gallon DOT-112J340W. The covered hopper's is
 `blockbench/Covered Hopper (3-Bay).bbmodel`, from `tools/covered_hopper_3bay_model_gen.py`, which was measured off a
 model of a Santa Fe ACF Center Flow three-bay covered hopper, none of whose mesh is in it; its length is the published
-one for a 4,600 cubic foot car. The GP38-2's is
+one for a 4,600 cubic foot car. The boxcar's is `blockbench/Boxcar (50 ft).bbmodel`, from
+`tools/boxcar_50ft_model_gen.py`, which was measured off a model of an FMC 5,347 cubic foot boxcar, none of whose mesh
+is in it; its length is the published one. Its doors as groups of their own, its doorways, its floor and lining and the
+steps under its doorways were added for the game, so it can be walked into. The GP38-2's is
 `blockbench/gp38-2.bbmodel`, from `tools/gp38-2_model_gen.py`; the railroad's name and emblem on it were painted by
 hand, and the generator lays them on again from `tools/gp38-2_lettering.png`. The SD9043MAC's is
 `blockbench/sd9043mac.bbmodel`, from `tools/sd9043mac_model_gen.py`. The SD60M's is `blockbench/sd60m.bbmodel`, from

@@ -52,6 +52,13 @@
           "type": "minecraft:model",
           "model": "arcforge_railroading:item/stock/covered_hopper_3bay"
         }
+      },
+      {
+        "when": "arcforge_railroading:boxcar_50ft",
+        "model": {
+          "type": "minecraft:model",
+          "model": "arcforge_railroading:item/stock/boxcar_50ft"
+        }
       }
     ],
     "fallback": {

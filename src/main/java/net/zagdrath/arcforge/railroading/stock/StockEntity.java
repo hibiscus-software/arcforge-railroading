@@ -5,6 +5,8 @@
 
 package net.zagdrath.arcforge.railroading.stock;
 
+import java.util.List;
+
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
 import org.jspecify.annotations.Nullable;
@@ -103,8 +105,9 @@ public abstract class StockEntity extends VehicleEntity {
     private static final EntityDataAccessor<Integer> DATA_ENERGY = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.INT);
     // How far from one of its stores a player's eyes may be for them to open it, and keep it open, in blocks.
     private static final double STORE_REACH = 7;
-    // How many ticks a door takes to swing open or shut; how far a player may be from a door's hinge to work it, across
-    // the ground, in blocks; and how fast an empty chair turns back to face the front, in degrees a tick.
+    // How many ticks a door takes to swing open or shut, unless its definition says; how far a player may be from a
+    // door's hinge to work it, across the ground, in blocks; and how fast an empty chair turns back to face the front,
+    // in degrees a tick.
     private static final int DOOR_TICKS = 8;
     private static final double DOOR_REACH = 7;
     private static final float CHAIR_RETURN = 15;
@@ -588,9 +591,10 @@ public abstract class StockEntity extends VehicleEntity {
             knucklesBefore[which] = knuckles[which];
             knuckles[which] = easing < 0 ? shut : Mth.clamp(shut, knuckles[which] - 1F / KNUCKLE_TICKS, knuckles[which] + 1F / KNUCKLE_TICKS);
         }
+        List<StockDefinition.Door> hung = definition() == null ? List.of() : definition().doors();
         for (int door = 0; door < doors.length; door++) {
-            float open = doorOpen(door) ? 1 : 0;
-            doors[door] = easing < 0 ? open : Mth.clamp(open, doors[door] - 1F / DOOR_TICKS, doors[door] + 1F / DOOR_TICKS);
+            float open = doorOpen(door) ? 1 : 0, step = 1F / (door < hung.size() ? hung.get(door).ticks() : DOOR_TICKS);
+            doors[door] = easing < 0 ? open : Mth.clamp(open, doors[door] - step, doors[door] + step);
             doorsBefore[door] = easing < 0 ? doors[door] : doorsBefore[door];
         }
         // The chair turns as whoever sits in it does, and back to the front once they've got up.

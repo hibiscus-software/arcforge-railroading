@@ -118,11 +118,15 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
                     state.frontKnuckle, light);
             submit(collector, poseStack, types, model.rearCoupler(), model.rearKnuckle(), definition.couplers().rear(), body, state.rearAim, false,
                     state.rearKnuckle, light);
-            // Each door, swung on its hinge as far as it's open; and the driver's chair, turned on its post.
+            // Each door, swung on its hinge and slid along its track as far as it's open; and the driver's chair, turned
+            // on its post.
             for (int door = 0; door < model.doors().size() && door < definition.doors().size(); door++) {
                 StockDefinition.Door hung = definition.doors().get(door);
-                turned(collector, poseStack, types, model.doors().get(door), (float) Math.toRadians(hung.swing()) * state.doors[door], hung.hingeX(), hung.hingeZ(),
-                        light);
+                Vec3d slid = hung.slid(state.doors[door]).scale(StockDefinition.PX);
+                poseStack.pushPose();
+                poseStack.translate(slid.x(), slid.y(), slid.z());
+                turned(collector, poseStack, types, model.doors().get(door), (float) hung.angle(state.doors[door]), hung.hingeX(), hung.hingeZ(), light);
+                poseStack.popPose();
             }
             StockDefinition.Chair chair = definition.cab().flatMap(StockDefinition.Cab::chair).orElse(null);
             if (chair != null) {

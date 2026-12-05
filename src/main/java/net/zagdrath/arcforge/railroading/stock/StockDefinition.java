@@ -209,7 +209,7 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
     // with every slot full, in kg: it weighs that share of it that its slots are full (none, left out).
     public record Cargo(String name, Bounds box, int slots, double load) {
         // The most slots: nine rows of eighteen, which is as much as fits on a screen with the player's own.
-        public static final int MAX_SLOTS = 162;
+        public static final int MAX_SLOTS = 216;
 
         static final Codec<Cargo> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.STRING.fieldOf("name").forGetter(Cargo::name),
@@ -219,9 +219,9 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         ).apply(i, Cargo::new));
 
         // How many slots are in a row of it on screen: nine as a chest's, up to six rows of them; then twelve, up to
-        // nine rows; then eighteen.
+        // nine rows; then eighteen, up to nine rows; then twenty-four.
         public int columns() {
-            return slots <= 54 ? 9 : slots <= 108 ? 12 : 18;
+            return slots <= 54 ? 9 : slots <= 108 ? 12 : slots <= 162 ? 18 : 24;
         }
 
         public int rows() {
@@ -448,16 +448,36 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         }
     }
 
-    // A door a player opens and shuts: the name it goes by, the model group that swings, where its hinge stands, across
-    // and along the stock, and how far it swings to stand open, in degrees about the upright (seen from above, positive
-    // is anticlockwise with the stock's front at the top).
-    public record Door(String name, String group, double hingeX, double hingeZ, double swing) {
+    // A door a player opens and shuts: the name it goes by, the model group that moves, where its hinge stands, across
+    // and along the stock, and how it moves to stand open. It swings: how far, in degrees about the upright through its
+    // hinge (seen from above, positive is anticlockwise with the stock's front at the top). And it slides: how far it
+    // has moved, open, from where the model has it, shut, in px (a boxcar's door, along its track). Either may be left
+    // out, and then it doesn't; with both, it's swung and then slid. A door that only slides has no hinge to swing on,
+    // but its hinge is still where a player has to be near to work it: the middle of its doorway. And how long it
+    // takes to open or shut, in seconds: a cab door's 0.4 unless it says.
+    public record Door(String name, String group, double hingeX, double hingeZ, double swing, Vec3d slide, double time) {
         static final Codec<Door> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.STRING.fieldOf("name").forGetter(Door::name),
                 Codec.STRING.fieldOf("group").forGetter(Door::group),
                 Codec.DOUBLE.listOf(2, 2).fieldOf("hinge").forGetter(door -> List.of(door.hingeX, door.hingeZ)),
-                Codec.doubleRange(-180, 180).fieldOf("swing").forGetter(Door::swing)
-        ).apply(i, (name, group, hinge, swing) -> new Door(name, group, hinge.get(0), hinge.get(1), swing)));
+                Codec.doubleRange(-180, 180).optionalFieldOf("swing", 0.0).forGetter(Door::swing),
+                VECTOR.optionalFieldOf("slide", Vec3d.ZERO).forGetter(Door::slide),
+                Codec.doubleRange(0.05, 10).optionalFieldOf("time", 0.4).forGetter(Door::time)
+        ).apply(i, (name, group, hinge, swing, slide, time) -> new Door(name, group, hinge.get(0), hinge.get(1), swing, slide, time)));
+
+        // How far round it's swung, in radians, and how far it's slid, in px, when it's open by some share.
+        public double angle(double open) {
+            return Math.toRadians(swing) * open;
+        }
+
+        public Vec3d slid(double open) {
+            return slide.scale(open);
+        }
+
+        // How many ticks it takes to open or shut.
+        public float ticks() {
+            return (float) Math.max(1, time * 20);
+        }
     }
 
     // The most doors a stock has.
