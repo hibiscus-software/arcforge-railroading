@@ -9,8 +9,10 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
 
@@ -44,10 +46,13 @@ import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 //
 // Its doors, in the definition's order, the driver's chair (a piece of nothing when there's none) and the control
 // stand's handles, in the definition's order, are pieces too. So are its fans' rotors, in the definition's order: those
-// are only drawn, and have no solid parts. And so are its cargo's goods, in the order they're there as it fills. A group
-// the definition names that the model hasn't is a piece of nothing.
+// are only drawn, and have no solid parts. And so are its cargo's goods, in the order they're there as it fills, and its
+// tank's ports' lids, by the port's place (a port without one has a piece of nothing): those swing open, and have no
+// solid parts either. A group the definition names that the model hasn't is a piece of nothing.
+//
+// What isn't stock is read the same way by named groups (read(BufferedReader, List)): the liquid terminal's pieces.
 public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler, Piece rearCoupler, Piece frontKnuckle, Piece rearKnuckle,
-        List<Piece> doors, Piece chair, List<Piece> levers, List<Piece> fans, List<Piece> goods) {
+        List<Piece> doors, Piece chair, List<Piece> levers, List<Piece> fans, List<Piece> goods, List<Piece> lids) {
     // Floats per vertex: position, UV (0..1, v down as Minecraft has it), normal.
     public static final int STRIDE = 8;
 
@@ -148,7 +153,17 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
         count += fans;
         int firstGoods = count, goods = definition.cargo().flatMap(StockDefinition.Cargo::goods).map(StockDefinition.Goods::count).orElse(0);
         count += goods;
+        List<StockDefinition.Port> ports = definition.ports();
+        int firstLid = count;
+        count += ports.size();
         int body = count++;
+        for (int i = 0; i < ports.size(); i++) {
+            int lid = firstLid + i;
+            ports.get(i).lid().ifPresent(cover -> {
+                groups.add(cover.group());
+                owners.add(lid);
+            });
+        }
         for (int i = 0; i < goods; i++) {
             groups.add(definition.cargo().flatMap(StockDefinition.Cargo::goods).orElseThrow().group() + "." + i);
             owners.add(firstGoods + i);
@@ -185,6 +200,44 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
         owners.add(frontFrame);
         groups.add(rear.group());
         owners.add(rearFrame);
+        // (A fan's rotor spins, and a lid swings: they're nothing to stand on.)
+        Set<Integer> bare = new HashSet<>();
+        for (int i = 0; i < fans; i++) {
+            bare.add(firstFan + i);
+        }
+        for (int i = 0; i < ports.size(); i++) {
+            bare.add(firstLid + i);
+        }
+        List<Piece> pieces = pieces(obj, groups, owners, count, body, bare);
+
+        int frontAxles = front.axles().size(), rearAxles = rear.axles().size();
+        return new StockModel(pieces.get(body),
+                new Truck(pieces.get(frontFrame), List.copyOf(pieces.subList(0, frontAxles))),
+                new Truck(pieces.get(rearFrame), List.copyOf(pieces.subList(frontAxles, frontAxles + rearAxles))),
+                pieces.get(frontCoupler), pieces.get(rearCoupler), pieces.get(frontKnuckle), pieces.get(rearKnuckle),
+                List.copyOf(pieces.subList(firstDoor, firstDoor + definition.doors().size())), pieces.get(chair),
+                List.copyOf(pieces.subList(firstLever, firstLever + levers.size())), List.copyOf(pieces.subList(firstFan, firstFan + fans)),
+                List.copyOf(pieces.subList(firstGoods, firstGoods + goods)), List.copyOf(pieces.subList(firstLid, firstLid + ports.size())));
+    }
+
+    // A model that isn't stock, by its groups: a piece for each group, in their order, and a last one for whatever is in
+    // none of them. An object goes in the first group it's in, so a group inside another (arm.boom in arm) goes first.
+    // Those in bare have no solid parts: they're only drawn.
+    public static List<Piece> read(BufferedReader obj, List<String> groups, Set<String> bare) throws IOException {
+        List<Integer> owners = new ArrayList<>();
+        Set<Integer> bareOwners = new HashSet<>();
+        for (int i = 0; i < groups.size(); i++) {
+            owners.add(i);
+            if (bare.contains(groups.get(i))) {
+                bareOwners.add(i);
+            }
+        }
+        return pieces(obj, groups, owners, groups.size() + 1, groups.size(), bareOwners);
+    }
+
+    // Reads an OBJ into count pieces: an object goes in the piece its first group is owned by (see pieceOf), or in body.
+    private static List<Piece> pieces(BufferedReader obj, List<String> groups, List<Integer> owners, int count, int body, Set<Integer> bare)
+            throws IOException {
         List<FloatList> solid = new ArrayList<>(), open = new ArrayList<>();
         List<List<StockCollision.Box>> boxes = new ArrayList<>(), bars = new ArrayList<>(), slants = new ArrayList<>();
         for (int i = 0; i < count; i++) {
@@ -222,7 +275,6 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
 
         finish(object, edges, solid.get(piece), open.get(piece), boxes.get(piece), bars.get(piece), slants.get(piece));
 
-        int frontAxles = front.axles().size(), rearAxles = rear.axles().size();
         List<Piece> pieces = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             // The bars that make ladders are ladders; the rest are rails, and solid. So are the slanted rails, but for a
@@ -240,17 +292,10 @@ public record StockModel(Piece body, Truck front, Truck rear, Piece frontCoupler
                     boxes.get(i).add(slant);
                 }
             }
-            // (A fan's rotor spins: it's nothing to stand on.)
-            boolean rotor = i >= firstFan && i < firstFan + fans;
-            pieces.add(new Piece(solid.get(i).mesh(), open.get(i).mesh(), rotor ? List.of() : List.copyOf(boxes.get(i)), rotor ? List.of() : List.copyOf(ladders)));
+            boolean drawnOnly = bare.contains(i);
+            pieces.add(new Piece(solid.get(i).mesh(), open.get(i).mesh(), drawnOnly ? List.of() : List.copyOf(boxes.get(i)), drawnOnly ? List.of() : List.copyOf(ladders)));
         }
-        return new StockModel(pieces.get(body),
-                new Truck(pieces.get(frontFrame), List.copyOf(pieces.subList(0, frontAxles))),
-                new Truck(pieces.get(rearFrame), List.copyOf(pieces.subList(frontAxles, frontAxles + rearAxles))),
-                pieces.get(frontCoupler), pieces.get(rearCoupler), pieces.get(frontKnuckle), pieces.get(rearKnuckle),
-                List.copyOf(pieces.subList(firstDoor, firstDoor + definition.doors().size())), pieces.get(chair),
-                List.copyOf(pieces.subList(firstLever, firstLever + levers.size())), List.copyOf(pieces.subList(firstFan, firstFan + fans)),
-                List.copyOf(pieces.subList(firstGoods, firstGoods + goods)));
+        return pieces;
     }
 
     // A face's edge, from one corner to the next, the corners rounded off so that those that meet are equal.

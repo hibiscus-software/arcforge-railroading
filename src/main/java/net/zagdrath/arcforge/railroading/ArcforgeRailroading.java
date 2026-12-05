@@ -14,6 +14,8 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
+import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.zagdrath.arcforge.railroading.config.RailroadingConfig;
 import net.zagdrath.arcforge.railroading.gametest.RailroadingGameTests;
@@ -29,6 +31,7 @@ import net.zagdrath.arcforge.railroading.registry.ModMenuTypes;
 import net.zagdrath.arcforge.railroading.registry.ModParticles;
 import net.zagdrath.arcforge.railroading.registry.ModRegistries;
 import net.zagdrath.arcforge.railroading.registry.ModSounds;
+import net.zagdrath.arcforge.railroading.terminal.TerminalBlockEntity;
 import net.zagdrath.arcforge.railroading.track.graph.TrackGraphs;
 import net.zagdrath.arcforge.railroading.train.Trains;
 
@@ -54,6 +57,7 @@ public class ArcforgeRailroading {
         RailroadingGameTests.register(modEventBus);
         TrackGraphs.register(NeoForge.EVENT_BUS);
         Trains.register(NeoForge.EVENT_BUS);
+        modEventBus.addListener(ArcforgeRailroading::registerCapabilities);
 
         // The file name is fixed so it stays arcforge_railroading-common.toml whichever name the type has.
         modContainer.registerConfig(localConfigType(), RailroadingConfig.SPEC, MODID + "-common.toml");
@@ -68,6 +72,11 @@ public class ArcforgeRailroading {
             }
         }
         throw new IllegalStateException("ModConfig.Type has neither LOCAL nor COMMON");
+    }
+
+    // A liquid terminal's headers take and give fluid at any of their blocks.
+    private static void registerCapabilities(RegisterCapabilitiesEvent event) {
+        event.registerBlockEntity(Capabilities.Fluid.BLOCK, ModBlockEntityTypes.TERMINAL.get(), TerminalBlockEntity::header);
     }
 
     public static Identifier id(String path) {

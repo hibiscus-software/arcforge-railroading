@@ -54,6 +54,14 @@
       "max": [30.4, 83.2, 151.7]
     },
     "capacity": 512000,
-    "volume": 87064
+    "volume": 87064,
+    "ports": [
+      {
+        "kind": "top_hatch",
+        "at": [0, 82.6, -13],
+        "lid": {"group": "lid_manway", "hinge": [-8, 82.6, -13], "swing": 100}
+      },
+      {"kind": "bottom_outlet", "at": [0, 11.8, 0]}
+    ]
   }
 }

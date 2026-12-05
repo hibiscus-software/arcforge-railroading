@@ -183,15 +183,32 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
     // that much (left out, a mB is a litre). For a tank that's a load, what it carries, liquids (left out) or gases;
     // and what a litre of that weighs in it, in kg, when that isn't the fluid's own density: a gas has none to weigh
     // by, and goes in a pressure car as a liquid (left out, the fluid's own, which for a gas is nothing).
-    public record Store(String name, Bounds box, int capacity, double volume, Contents holds, Optional<Double> density) {
+    // A tank may have ports, where a terminal fills it and empties it (the liquid terminal's loading rack and unloading
+    // line, TerminalSpot).
+    public record Store(String name, Bounds box, int capacity, double volume, Contents holds, Optional<Double> density, List<Port> ports) {
         static final Codec<Store> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.STRING.fieldOf("name").forGetter(Store::name),
                 Bounds.CODEC.fieldOf("box").forGetter(Store::box),
                 Codec.intRange(1, 2_000_000_000).fieldOf("capacity").forGetter(Store::capacity),
                 Codec.doubleRange(0, 2_000_000_000).optionalFieldOf("volume").forGetter(store -> store.volume == store.capacity ? Optional.empty() : Optional.of(store.volume)),
                 Contents.CODEC.optionalFieldOf("holds", Contents.LIQUID).forGetter(Store::holds),
-                Codec.doubleRange(0, 100).optionalFieldOf("density").forGetter(Store::density)
-        ).apply(i, (name, box, capacity, volume, holds, density) -> new Store(name, box, capacity, volume.orElse((double) capacity), holds, density)));
+                Codec.doubleRange(0, 100).optionalFieldOf("density").forGetter(Store::density),
+                Port.CODEC.listOf(0, MAX_PORTS).optionalFieldOf("ports", List.of()).forGetter(Store::ports)
+        ).apply(i, (name, box, capacity, volume, holds, density, ports) -> new Store(name, box, capacity, volume.orElse((double) capacity), holds, density, ports)));
+
+        public Store(String name, Bounds box, int capacity, double volume, Contents holds, Optional<Double> density) {
+            this(name, box, capacity, volume, holds, density, List.of());
+        }
+
+        // Its first port of a kind, by its place among its ports, or -1 when it has none.
+        public int port(PortKind kind) {
+            for (int i = 0; i < ports.size(); i++) {
+                if (ports.get(i).kind() == kind) {
+                    return i;
+                }
+            }
+            return -1;
+        }
 
         // The litres a mB in it stands for.
         public double litres() {
@@ -529,6 +546,49 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
         ).apply(i, (group, pivot) -> new Fan(group, pivot.get(0), pivot.get(1))));
     }
 
+    // The ways into and out of a tank that a terminal works: a hatch on top, which a loading rack's arm fills through,
+    // and an outlet underneath, which an unloading line's hose empties through.
+    public enum PortKind implements StringRepresentable {
+        TOP_HATCH("top_hatch"),
+        BOTTOM_OUTLET("bottom_outlet");
+
+        public static final Codec<PortKind> CODEC = StringRepresentable.fromEnum(PortKind::values);
+
+        private final String name;
+
+        PortKind(String name) {
+            this.name = name;
+        }
+
+        @Override
+        public String getSerializedName() {
+            return name;
+        }
+    }
+
+    // A port of a tank: what kind it is, and where in the model (px) its mouth is: the middle of a hatch's rim, the face
+    // of an outlet's cap. And, if it has one, its lid.
+    public record Port(PortKind kind, Vec3d at, Optional<Lid> lid) {
+        static final Codec<Port> CODEC = RecordCodecBuilder.create(i -> i.group(
+                PortKind.CODEC.fieldOf("kind").forGetter(Port::kind),
+                VECTOR.fieldOf("at").forGetter(Port::at),
+                Lid.CODEC.optionalFieldOf("lid").forGetter(Port::lid)
+        ).apply(i, Port::new));
+    }
+
+    // A port's lid (a manway's cover): the model group that's it, and its hinge, a line along the stock through a point
+    // of the model (px), about which it swings open by so many degrees, anticlockwise seen from the front.
+    public record Lid(String group, Vec3d hinge, double swing) {
+        static final Codec<Lid> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.fieldOf("group").forGetter(Lid::group),
+                VECTOR.fieldOf("hinge").forGetter(Lid::hinge),
+                Codec.doubleRange(-180, 180).fieldOf("swing").forGetter(Lid::swing)
+        ).apply(i, Lid::new));
+    }
+
+    // The most ports a tank has.
+    public static final int MAX_PORTS = 8;
+
     // A locomotive's lights go in sets, each switched as one: the headlight at its front, the one at its rear, and the
     // ditch lights, the pair low on its front that light the sides of the track.
     public enum Lights implements StringRepresentable {
@@ -638,6 +698,11 @@ public record StockDefinition(Kind kind, Identifier model, Identifier texture, B
             case BUNKER -> engine.flatMap(Engine::steam).map(Steam::bunker);
             case BATTERY -> engine.flatMap(Engine::electric).map(Electric::battery);
         };
+    }
+
+    // Its tank's ports: only a tank that's a load has any.
+    public List<Port> ports() {
+        return tank.map(Store::ports).orElse(List.of());
     }
 
     // Whether a fluid goes in its tank: an engine's takes what the engine runs on; one for a load takes any liquid, but

@@ -603,6 +603,13 @@ pressure vessel, for gases and not liquids (left out it's `"liquid"`), and a `de
 weighs in kg, in place of the fluid's own: a gas has no weight to go by, so a tank for gas without one carries
 nothing's weight. Stock has one tank at most: its engine's or one for a load.
 
+A tank for a load can have `ports`, where the liquid terminal's equipment connects to it, up to 8:
+`{"kind": ..., "at": [x, y, z], "lid": {"group": ..., "hinge": [x, y, z], "swing": ...}}`. Its `kind` is `top_hatch`
+(the loading rack's arm goes into it) or `bottom_outlet` (the unloading line's hose couples to it), and `at` is the
+middle of its opening in px. A `lid` is optional: the model group that's its lid, opened by the arm as it comes,
+swinging `swing` degrees about a hinge running along the car through `hinge`. The DOT-111's manway is
+`{"kind": "top_hatch", "at": [0, 82.6, -13], "lid": {"group": "lid_manway", "hinge": [-8, 82.6, -13], "swing": 100}}`.
+
 What a locomotive of each kind uses, for one whose real figures you don't have:
 
 | Kind | Uses | For a 1,000 kW engine at full power |
@@ -647,6 +654,50 @@ hand, and the generator lays them on again from `tools/gp38-2_lettering.png`. Th
 OUTPISTON ([Sketchfab](https://sketchfab.com/3d-models/bnsf-emd-sd60m-triclops-b47a7e23b433477598f5b06841b2e945),
 CC-BY-NC-SA-4.0), none of whose mesh is in it. The railroad's name and emblem aren't painted on it: a blank box
 outlined in black stands where each goes.
+
+## The liquid terminal
+
+A liquid terminal fills tank cars from above and empties them from below, a car at a time at each of its **spots**.
+
+**Putting it up.** Use a **Liquid Loading Rack** or a **Liquid Unloading Station** on straight track where the middle
+of a car is to stand, from the side of the track it's to go on. It puts up a whole spot: the loading rack is a raised
+platform with stairs up at its front, an end cap at its rear, and a swinging arm over the track; the unloading station
+is a low line beside the rails with a hose that reaches under the car. Either kind can stand alone, and both can share a
+spot: use the other item inside a spot that has one and it's added to it, and the spot both fills and empties. A rack is
+put up next to the end of one there already (within a spot's length) joins on as its next spot; its ends open and
+close to suit, the stairs and end caps going to the ends of the whole run. A spot is 21 or 22 blocks long, so that a
+string of them stands one to each car of a train of DOT-111s coupled end to end. Nothing but air, grass or snow can be
+in the way of its blocks, or it isn't put up and you're told where. Break any block of a rack or a line with a pickaxe
+and that one comes down whole, and you get the item back.
+
+**Headers.** Each spot's rack and line have a header, a pipe running their length, each holding **32,000 mB**. Pipes
+connect to either header at any of its blocks (the rack's runs along its top, the line's on the ground), and what's in
+neighbouring spots' headers evens out between them. The rack also fills itself from anything beside its header that
+holds fluid, and the line empties itself into anything beside its header that takes it. Use a header block to see
+what's in it.
+
+**The controller.** A **Terminal Controller**, set down within 24 blocks of a spot, works every spot of the run
+that spot is part of. Use it to set it up:
+
+| Button | What it does |
+|---|---|
+| Mode | **Manual**: nothing happens until you press **Start**. Each spot with a car at it then fills or empties it, and when every spot is done the run is **Done**. **Stop** puts everything away at once. **Automatic**: any car that stands at a spot is filled or emptied, with no need to start it |
+| Job | **Load** (through the rack's arm) or **Unload** (through the line's hose) |
+| Redstone | **Ignored**, **Works while powered** or **Works while unpowered**. Held off, the equipment is put away, and a manual run waits to start again |
+
+Its lamp is teal while it's idle, amber while a spot is busy, and green when a manual run is done; the screen says the
+same, and how many spots and cars it's working and how far along they are. A comparator reads how full the cars are
+when loading (how empty when unloading), and 15 once a manual run is done.
+
+**At a spot.** A car has to stand still, with a port where the equipment reaches it: a top hatch for the rack's arm, a
+bottom outlet for the line's hose (the DOT-111 has both). Loading, the arm swings out over the car, its lid opens, and
+the arm is let down into the hatch; unloading, the hose swings out under the car and couples to its outlet. Fluid moves
+at **1,000 mB a tick** until the car is full or empty; if the header runs dry (or, unloading, fills up) the equipment
+waits where it is for more. Then the equipment goes back the way it came and the lid shuts. If the car moves, or the controller stops, the equipment is put
+away there and then. A car that already holds something different isn't touched.
+
+**The spot marker.** A **Spot Marker** beside the track shows the nearest spot within 24 blocks: **red** while its arm
+or hose is out, so the train isn't to move, and **green** when both are put away.
 
 ## Config
 

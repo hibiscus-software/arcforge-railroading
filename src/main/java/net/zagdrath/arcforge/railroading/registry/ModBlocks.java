@@ -12,6 +12,9 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
+import net.zagdrath.arcforge.railroading.terminal.SpotMarkerBlock;
+import net.zagdrath.arcforge.railroading.terminal.TerminalBlock;
+import net.zagdrath.arcforge.railroading.terminal.TerminalControllerBlock;
 import net.zagdrath.arcforge.railroading.track.SwitchStandBlock;
 import net.zagdrath.arcforge.railroading.track.TrackBlock;
 import net.zagdrath.arcforge.railroading.track.TrackJointBlock;
@@ -31,6 +34,18 @@ public final class ModBlocks {
     // hold it there, so nothing moves it or blows it up.
     public static final DeferredBlock<TrackJointBlock> TRACK_JOINT = BLOCKS.registerBlock("track_joint", TrackJointBlock::new,
             p -> p.mapColor(MapColor.NONE).strength(-1.0F, 3600000.0F).noCollision().noOcclusion().noLootTable().pushReaction(PushReaction.IMMOVEABLE));
+
+    // A block of the liquid terminal, where its pieces are solid: as hard to break as iron, and the whole spot's part
+    // goes with it; no item of its own (TerminalItem puts the spot up), and nothing moves it or blows it up.
+    public static final DeferredBlock<TerminalBlock> TERMINAL = BLOCKS.registerBlock("terminal", TerminalBlock::new,
+            p -> p.mapColor(MapColor.METAL).strength(3.0F, 3600000.0F).sound(SoundType.METAL).noOcclusion().dynamicShape().noLootTable()
+                    .pushReaction(PushReaction.IMMOVEABLE));
+
+    // The terminal's controller and its spot marker: iron cabinets and posts.
+    public static final DeferredBlock<TerminalControllerBlock> TERMINAL_CONTROLLER = BLOCKS.registerBlock("terminal_controller", TerminalControllerBlock::new,
+            p -> p.mapColor(MapColor.METAL).strength(2.0F, 6.0F).sound(SoundType.METAL).noOcclusion().requiresCorrectToolForDrops());
+    public static final DeferredBlock<SpotMarkerBlock> SPOT_MARKER = BLOCKS.registerBlock("spot_marker", SpotMarkerBlock::new,
+            p -> p.mapColor(MapColor.METAL).strength(1.5F, 6.0F).sound(SoundType.METAL).noOcclusion());
 
     private ModBlocks() {}
 

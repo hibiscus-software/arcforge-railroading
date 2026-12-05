@@ -66,6 +66,8 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         float chair;
         // How many of its cargo's goods are there.
         int goods;
+        // How far open each of its ports' lids is, 0 shut to 1 open.
+        final float[] lids = new float[StockDefinition.MAX_PORTS];
         // What each set of a locomotive's lights is switched to, by the set's number.
         final int[] lights = new int[StockDefinition.Lights.values().length];
         // How far each of a locomotive's controls is from its first place to its last, 0 to 1, by the control's number.
@@ -103,6 +105,9 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         }
         state.chair = stock.drawnChair(partialTicks);
         state.goods = stock.goods();
+        for (int port = 0; port < state.lids.length; port++) {
+            state.lids[port] = stock.drawnLid(port, partialTicks);
+        }
         for (StockDefinition.Lights set : StockDefinition.Lights.values()) {
             state.lights[set.ordinal()] = stock instanceof LocomotiveEntity locomotive ? locomotive.light(set) : 0;
         }
@@ -164,6 +169,19 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
                         emit(pose, buffer, model.goods().get(piece).meshes().get(which), light);
                     }
                 });
+            }
+            // Each port's lid, swung up on its hinge as far as it's open.
+            List<StockDefinition.Port> ports = definition.ports();
+            for (int port = 0; port < ports.size() && port < model.lids().size(); port++) {
+                StockDefinition.Lid lid = ports.get(port).lid().orElse(null);
+                if (lid != null) {
+                    Vec3d hinge = lid.hinge().scale(StockDefinition.PX);
+                    poseStack.pushPose();
+                    poseStack.rotateAround(new Quaternionf().rotationZ((float) Math.toRadians(lid.swing() * state.lids[port])), (float) hinge.x(),
+                            (float) hinge.y(), (float) hinge.z());
+                    submit(collector, poseStack, types, model.lids().get(port), light);
+                    poseStack.popPose();
+                }
             }
             StockDefinition.Chair chair = definition.cab().flatMap(StockDefinition.Cab::chair).orElse(null);
             if (chair != null) {
@@ -292,7 +310,7 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
     }
 
     // A piece: its solid faces one-sided, its open ones two-sided.
-    private static void submit(SubmitNodeCollector collector, PoseStack poseStack, RenderType[] types, StockModel.Piece piece, int light) {
+    public static void submit(SubmitNodeCollector collector, PoseStack poseStack, RenderType[] types, StockModel.Piece piece, int light) {
         for (int i = 0; i < 2; i++) {
             StockModel.Mesh mesh = piece.meshes().get(i);
             if (mesh.quads() > 0) {
@@ -301,11 +319,16 @@ public class StockRenderer extends EntityRenderer<StockEntity, StockRenderer.Sta
         }
     }
 
-    private static void emit(PoseStack.Pose pose, VertexConsumer buffer, StockModel.Mesh mesh, int light) {
+    public static void emit(PoseStack.Pose pose, VertexConsumer buffer, StockModel.Mesh mesh, int light) {
+        emit(pose, buffer, mesh, light, -1);
+    }
+
+    // The same, tinted: the texture's colours multiplied by colour (ARGB).
+    public static void emit(PoseStack.Pose pose, VertexConsumer buffer, StockModel.Mesh mesh, int light, int colour) {
         float[] v = mesh.vertices();
         for (int i = 0; i < v.length; i += StockModel.STRIDE) {
             buffer.addVertex(pose, v[i], v[i + 1], v[i + 2])
-                    .setColor(-1)
+                    .setColor(colour)
                     .setUv(v[i + 3], v[i + 4])
                     .setOverlay(OverlayTexture.NO_OVERLAY)
                     .setLight(light)

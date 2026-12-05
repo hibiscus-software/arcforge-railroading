@@ -25,6 +25,10 @@ public final class ModCreativeTabs {
                     .displayItems((parameters, output) -> {
                         output.accept(ModItems.TRACK.get());
                         output.accept(ModItems.SWITCH_STAND.get());
+                        output.accept(ModItems.LIQUID_LOADING_RACK.get());
+                        output.accept(ModItems.LIQUID_UNLOADING_STATION.get());
+                        output.accept(ModItems.TERMINAL_CONTROLLER.get());
+                        output.accept(ModItems.SPOT_MARKER.get());
                         // Every stock the data packs have, by name.
                         parameters.holders().lookup(ModRegistries.STOCK).ifPresent(stock -> stock.listElementIds()
                                 .sorted((a, b) -> a.identifier().compareTo(b.identifier()))

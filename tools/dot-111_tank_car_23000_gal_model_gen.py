@@ -615,7 +615,11 @@ def build():
     # on its neck, and the safety vent beyond the walkways' end.
     crest = y0 + TANK_R
     cylinder("manway_nozzle", fit, "steel", "y", (0, crest - 0.5, MANWAY_Z), 3.2, 6.5, 12, caps=(None, None))
-    cylinder("manway_cover", fit, "steel", "y", (0, crest + 2.7, MANWAY_Z), 1.6, 8, 12, caps=("plain", "manway"))
+    # The cover is a group of its own, lid_manway, for the loading rack to open: it swings up on a hinge along its left
+    # edge (the group's pivot), about the car's length. Inside the nozzle, what shows when it's up: the dark of the opening.
+    cylinder("cover", "lid_manway", "steel", "y", (0, crest + 2.7, MANWAY_Z), 1.6, 8, 12, caps=("plain", "manway"))
+    PIVOTS["lid_manway"] = (-8, crest + 2.7, MANWAY_Z)
+    cylinder("manway_throat", fit, "shade", "y", (0, crest + 0.5, MANWAY_Z), 0.3, 6, 12, caps=(None, "hole"))
     cylinder("valve_neck", fit, "steel", "y", (0, crest - 0.3, 10.8), 1.6, 3, 8, caps=(None, None))
     cylinder("valve_housing", fit, "steel", "y", (0, crest + 1.3, 10.8), 6.5, 5.4, 10, caps=("plain", "plain"))
     cylinder("safety_vent", fit, "steel", "y", (0, crest - 0.2, 26.5), 4.8, 2, 8, caps=(None, "plain"))

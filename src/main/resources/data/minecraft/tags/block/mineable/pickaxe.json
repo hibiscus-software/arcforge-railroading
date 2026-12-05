@@ -1,6 +1,9 @@
 {
  "values": [
   "arcforge_railroading:track",
-  "arcforge_railroading:switch_stand"
+  "arcforge_railroading:switch_stand",
+  "arcforge_railroading:terminal",
+  "arcforge_railroading:terminal_controller",
+  "arcforge_railroading:spot_marker"
  ]
 }

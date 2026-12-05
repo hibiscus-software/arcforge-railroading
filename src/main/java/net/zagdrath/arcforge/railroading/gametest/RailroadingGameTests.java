@@ -34,6 +34,9 @@ public final class RailroadingGameTests {
     // a locomotive and a tank car with room to move, and the yard and ladder tests lay track 54 blocks out.
     private static final int PADDING = 56;
     private static final Map<String, Consumer<GameTestHelper>> TESTS = new LinkedHashMap<>();
+    // The tests that take longer than 200 ticks, and how long they're given.
+    private static final java.util.Set<String> LONG = java.util.Set.of("terminal_loads");
+    private static final int LONG_TICKS = 800;
 
     static {
         TESTS.put("track_phase_north_south", TrackBlockGameTests::phaseNorthSouth);
@@ -180,6 +183,9 @@ public final class RailroadingGameTests {
         TESTS.put("stock_horn_and_bell", StockGameTests::hornAndBell);
         TESTS.put("stock_fans", StockGameTests::fans);
         TESTS.put("stock_driver_panel", StockGameTests::driverPanel);
+        TESTS.put("terminal_layout", TerminalGameTests::layout);
+        TESTS.put("terminal_place", TerminalGameTests::place);
+        TESTS.put("terminal_loads", TerminalGameTests::loads);
         TESTS.forEach((name, test) -> FUNCTIONS.register(name, () -> test));
     }
 
@@ -194,7 +200,11 @@ public final class RailroadingGameTests {
         Holder<TestEnvironmentDefinition<?>> environment = event.registerEnvironment(ArcforgeRailroading.id("default"));
         TestData<Holder<TestEnvironmentDefinition<?>>> data = new TestData<>(environment, Level.OVERWORLD, Identifier.withDefaultNamespace("empty"),
                 200, 0, true, Rotation.NONE, false, 1, 1, false, PADDING);
-        TESTS.keySet().forEach(name -> event.registerTest(ArcforgeRailroading.id(name), new FunctionGameTestInstance(function(name), data)));
+        // (The terminal's loading and unloading takes its equipment out and back twice: longer than the rest.)
+        TestData<Holder<TestEnvironmentDefinition<?>>> longer = new TestData<>(environment, Level.OVERWORLD, Identifier.withDefaultNamespace("empty"),
+                LONG_TICKS, 0, true, Rotation.NONE, false, 1, 1, false, PADDING);
+        TESTS.keySet().forEach(name -> event.registerTest(ArcforgeRailroading.id(name), new FunctionGameTestInstance(function(name),
+                LONG.contains(name) ? longer : data)));
     }
 
     private static ResourceKey<Consumer<GameTestHelper>> function(String path) {

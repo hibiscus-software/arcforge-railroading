@@ -29,6 +29,9 @@ import net.zagdrath.arcforge.railroading.stock.client.StockHud;
 import net.zagdrath.arcforge.railroading.stock.client.StockModels;
 import net.zagdrath.arcforge.railroading.stock.client.StockRenderer;
 import net.zagdrath.arcforge.railroading.stock.client.StockTargets;
+import net.zagdrath.arcforge.railroading.terminal.client.TerminalControllerScreen;
+import net.zagdrath.arcforge.railroading.terminal.client.TerminalPartRenderer;
+import net.zagdrath.arcforge.railroading.terminal.client.TerminalRenderer;
 import net.zagdrath.arcforge.railroading.track.client.CurveBreaking;
 import net.zagdrath.arcforge.railroading.track.client.CurveTargeting;
 import net.zagdrath.arcforge.railroading.track.client.RailroadingKeys;
@@ -74,6 +77,9 @@ public class ArcforgeRailroadingClient {
     private static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerBlockEntityRenderer(ModBlockEntityTypes.TRACK.get(), TrackBlockEntityRenderer::new);
         event.registerBlockEntityRenderer(ModBlockEntityTypes.SWITCH_STAND.get(), SwitchStandRenderer::new);
+        event.registerBlockEntityRenderer(ModBlockEntityTypes.TERMINAL.get(), TerminalRenderer::new);
+        event.registerBlockEntityRenderer(ModBlockEntityTypes.TERMINAL_CONTROLLER.get(), TerminalPartRenderer::controller);
+        event.registerBlockEntityRenderer(ModBlockEntityTypes.SPOT_MARKER.get(), TerminalPartRenderer::marker);
         event.registerEntityRenderer(ModEntityTypes.LOCOMOTIVE.get(), StockRenderer::new);
         event.registerEntityRenderer(ModEntityTypes.ROLLING_STOCK.get(), StockRenderer::new);
     }
@@ -81,6 +87,7 @@ public class ArcforgeRailroadingClient {
     private static void registerScreens(RegisterMenuScreensEvent event) {
         event.register(ModMenuTypes.STOCK_STORE.get(), StockStoreScreen::new);
         event.register(ModMenuTypes.STOCK_CARGO.get(), StockCargoScreen::new);
+        event.register(ModMenuTypes.TERMINAL_CONTROLLER.get(), TerminalControllerScreen::new);
     }
 
     // Stock models are read from the resource packs as they're needed, so they're dropped when the packs reload.

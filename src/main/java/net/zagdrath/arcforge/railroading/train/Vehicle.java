@@ -120,6 +120,9 @@ public final class Vehicle {
     // Nor what a locomotive's engine was doing last tick: the power it gave, in W; what it was using from its tank, in mB
     // an hour; and the coal it was burning, in kg an hour.
     private double output, using, firing;
+    // Nor which of its tank's ports' lids a terminal has open, a bit each, by the port's place: the terminal working it
+    // opens it again each tick it needs it open (TerminalSpot).
+    private int lids;
 
     // New stock stands with its brake on.
     public Vehicle(ResourceKey<StockDefinition> stock, StockPose pose) {
@@ -227,6 +230,19 @@ public final class Vehicle {
     // Opens or shuts a door. Whoever does marks the Trains changed.
     public void setDoorOpen(int door, boolean open) {
         doors = open ? doors | 1 << door : doors & ~(1 << door);
+    }
+
+    // Which of its ports' lids stand open, a bit each.
+    public int lids() {
+        return lids;
+    }
+
+    public boolean lidOpen(int port) {
+        return (lids >> port & 1) != 0;
+    }
+
+    public void setLidOpen(int port, boolean open) {
+        lids = open ? lids | 1 << port : lids & ~(1 << port);
     }
 
     // Whether a locomotive's bell is ringing.

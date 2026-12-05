@@ -2092,6 +2092,9 @@ final class StockGameTests {
                 && StockDefinition.Control.FRONT_LIGHT.lights() == StockDefinition.Lights.FRONT && StockDefinition.Control.REAR_LIGHT.lights() == StockDefinition.Lights.REAR
                 && StockDefinition.Control.DITCH_LIGHTS.lights() == StockDefinition.Lights.DITCH, Component.literal("each switch has its set"));
 
+        // The lights go up to twenty blocks ahead and to either side, past the test's own structure: the chunks
+        // they'd be in are loaded first, or they'd be left out, as in a chunk that isn't.
+        loadChunks(helper, new BlockPos(-8, 0, -12), new BlockPos(64, 0, 14));
         line(helper, 0, 55, 1);
         Vehicle vehicle = place(helper, MP15DC, new BlockPos(25, 2, 1), EAST);
         LocomotiveEntity locomotive = (LocomotiveEntity) entity(helper, vehicle);
@@ -3096,6 +3099,16 @@ final class StockGameTests {
     }
 
     // Lays an east-west line of track from x0 to x1 at z, on stone, and has the graph take it in.
+    // Loads the chunks a box of the test's (from a to b, its own coordinates) is in, now.
+    static void loadChunks(GameTestHelper helper, BlockPos a, BlockPos b) {
+        BlockPos from = helper.absolutePos(a), to = helper.absolutePos(b);
+        for (int x = Math.min(from.getX(), to.getX()) >> 4; x <= Math.max(from.getX(), to.getX()) >> 4; x++) {
+            for (int z = Math.min(from.getZ(), to.getZ()) >> 4; z <= Math.max(from.getZ(), to.getZ()) >> 4; z++) {
+                helper.getLevel().getChunk(x, z);
+            }
+        }
+    }
+
     private static void line(GameTestHelper helper, int x0, int x1, int z) {
         for (int x = x0; x <= x1; x++) {
             BlockPos pos = new BlockPos(x, 2, z);

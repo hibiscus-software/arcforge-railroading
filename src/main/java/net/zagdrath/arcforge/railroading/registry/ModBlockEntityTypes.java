@@ -12,6 +12,9 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
+import net.zagdrath.arcforge.railroading.terminal.SpotMarkerBlockEntity;
+import net.zagdrath.arcforge.railroading.terminal.TerminalBlockEntity;
+import net.zagdrath.arcforge.railroading.terminal.TerminalControllerBlockEntity;
 import net.zagdrath.arcforge.railroading.track.SwitchStandBlockEntity;
 import net.zagdrath.arcforge.railroading.track.TrackBlockEntity;
 
@@ -24,6 +27,15 @@ public final class ModBlockEntityTypes {
 
     public static final Supplier<BlockEntityType<SwitchStandBlockEntity>> SWITCH_STAND = BLOCK_ENTITY_TYPES.register("switch_stand",
             () -> new BlockEntityType<>(SwitchStandBlockEntity::new, ModBlocks.SWITCH_STAND.get()));
+
+    public static final Supplier<BlockEntityType<TerminalBlockEntity>> TERMINAL = BLOCK_ENTITY_TYPES.register("terminal",
+            () -> new BlockEntityType<>(TerminalBlockEntity::new, ModBlocks.TERMINAL.get()));
+
+    public static final Supplier<BlockEntityType<TerminalControllerBlockEntity>> TERMINAL_CONTROLLER = BLOCK_ENTITY_TYPES.register("terminal_controller",
+            () -> new BlockEntityType<>(TerminalControllerBlockEntity::new, ModBlocks.TERMINAL_CONTROLLER.get()));
+
+    public static final Supplier<BlockEntityType<SpotMarkerBlockEntity>> SPOT_MARKER = BLOCK_ENTITY_TYPES.register("spot_marker",
+            () -> new BlockEntityType<>(SpotMarkerBlockEntity::new, ModBlocks.SPOT_MARKER.get()));
 
     private ModBlockEntityTypes() {}
 

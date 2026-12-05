@@ -99,6 +99,8 @@ public abstract class StockEntity extends VehicleEntity {
     private static final EntityDataAccessor<Byte> DATA_COUPLED = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.BYTE);
     // Which of its doors stand open, a bit each.
     private static final EntityDataAccessor<Integer> DATA_DOORS = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.INT);
+    // Which of its tank's ports' lids stand open, a bit each (Vehicle.lids).
+    private static final EntityDataAccessor<Integer> DATA_LIDS = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.INT);
     // What its vehicle holds: its tank's fluid, how many mB and of which fluid, by its number in the registry; its
     // coal, in kg; and its charge, in FE. The last two rounded up, so there's none only when there is none.
     private static final EntityDataAccessor<Integer> DATA_TANK = SynchedEntityData.defineId(StockEntity.class, EntityDataSerializers.INT);
@@ -111,6 +113,8 @@ public abstract class StockEntity extends VehicleEntity {
     // door's hinge to work it, across the ground, in blocks; and how fast an empty chair turns back to face the front,
     // in degrees a tick.
     private static final int DOOR_TICKS = 8;
+    // How long a port's lid takes to swing open or shut, in ticks.
+    public static final int LID_TICKS = 16;
     private static final double DOOR_REACH = 7;
     private static final float CHAIR_RETURN = 15;
     // How many ticks a knuckle takes to swing shut or open.
@@ -147,6 +151,8 @@ public abstract class StockEntity extends VehicleEntity {
     // the front, in degrees clockwise seen from above, this tick and last.
     private final float[] doors = new float[StockDefinition.MAX_DOORS], doorsBefore = new float[StockDefinition.MAX_DOORS];
     private float chair, chairBefore;
+    // And how far open each port's lid is drawn, 0 shut to 1 open, this tick and last.
+    private final float[] lids = new float[StockDefinition.MAX_PORTS], lidsBefore = new float[StockDefinition.MAX_PORTS];
 
     protected StockEntity(EntityType<? extends StockEntity> type, Level level) {
         super(type, level);
@@ -167,6 +173,7 @@ public abstract class StockEntity extends VehicleEntity {
         entityData.define(DATA_FRONT_AIM, new Vector3f());
         entityData.define(DATA_REAR_AIM, new Vector3f());
         entityData.define(DATA_DOORS, 0);
+        entityData.define(DATA_LIDS, 0);
         entityData.define(DATA_CARGO, 0F);
         entityData.define(DATA_TANK, 0);
         entityData.define(DATA_TANK_FLUID, BuiltInRegistries.FLUID.getId(Fluids.EMPTY));
@@ -189,6 +196,7 @@ public abstract class StockEntity extends VehicleEntity {
     // points.
     public void show(Vehicle vehicle, Vec3d frontAim, Vec3d rearAim) {
         entityData.set(DATA_DOORS, vehicle.doors());
+        entityData.set(DATA_LIDS, vehicle.lids());
         entityData.set(DATA_CARGO, (float) vehicle.cargoFull());
         entityData.set(DATA_COUPLED, (byte) ((vehicle.train().coupled(vehicle, true) ? 1 : 0) | (vehicle.train().coupled(vehicle, false) ? 2 : 0)));
         entityData.set(DATA_FRONT_AIM, vector(frontAim));
@@ -280,6 +288,16 @@ public abstract class StockEntity extends VehicleEntity {
     // Whether one of its doors stands open (or is on its way there).
     public boolean doorOpen(int door) {
         return (entityData.get(DATA_DOORS) >> door & 1) != 0;
+    }
+
+    // Whether one of its ports' lids stands open (or is on its way there), and how far open a client draws it part way
+    // through a tick: 0 shut, 1 open.
+    public boolean lidOpen(int port) {
+        return (entityData.get(DATA_LIDS) >> port & 1) != 0;
+    }
+
+    public float drawnLid(int port, float partialTicks) {
+        return Mth.lerp(partialTicks, lidsBefore[port], lids[port]);
     }
 
     // How many of its cargo's goods are there: as many as it's full (StockDefinition.Cargo.goods).
@@ -606,6 +624,12 @@ public abstract class StockEntity extends VehicleEntity {
             float open = doorOpen(door) ? 1 : 0, step = 1F / (door < hung.size() ? hung.get(door).ticks() : DOOR_TICKS);
             doors[door] = easing < 0 ? open : Mth.clamp(open, doors[door] - step, doors[door] + step);
             doorsBefore[door] = easing < 0 ? doors[door] : doorsBefore[door];
+        }
+        for (int port = 0; port < lids.length; port++) {
+            float open = lidOpen(port) ? 1 : 0;
+            lidsBefore[port] = lids[port];
+            lids[port] = easing < 0 ? open : Mth.clamp(open, lids[port] - 1F / LID_TICKS, lids[port] + 1F / LID_TICKS);
+            lidsBefore[port] = easing < 0 ? lids[port] : lidsBefore[port];
         }
         // The chair turns as whoever sits in it does, and back to the front once they've got up.
         chairBefore = chair;
