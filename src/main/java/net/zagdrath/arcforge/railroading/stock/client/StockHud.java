@@ -5,6 +5,7 @@
 
 package net.zagdrath.arcforge.railroading.stock.client;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import net.minecraft.client.DeltaTracker;
@@ -17,6 +18,7 @@ import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.zagdrath.arcforge.railroading.ArcforgeRailroading;
 import net.zagdrath.arcforge.railroading.stock.LocomotiveEntity;
+import net.zagdrath.arcforge.railroading.stock.StockDefinition;
 import net.zagdrath.arcforge.railroading.track.TrackMessages;
 import net.zagdrath.arcforge.railroading.train.Vehicle;
 import org.jspecify.annotations.Nullable;
@@ -25,7 +27,10 @@ import org.jspecify.annotations.Nullable;
 // own see-through black (DriverPanel has where everything on it goes).
 // - Two ladders of rungs, a rung to a notch: the throttle's, green, and the dynamic brake's, amber. Each is lit from
 //   the bottom up to the notch it's in, the rest dim, with that notch's number under it.
-// - Beside them the reverser's three places, forward, neutral and reverse, one above another, the one it's in boxed.
+// - Beside them a gauge for each thing its engine runs on: a diesel's fuel, a steam engine's water and coal, an
+//   electric one's charge. Each is filled from the bottom as far as its store is full, with how full that is in a
+//   hundred under it, and turns red when it's down to a tenth.
+// - Beside those the reverser's three places, forward, neutral and reverse, one above another, the one it's in boxed.
 // - Under those the speed, in km/h, its number twice the size of the other words.
 // - Under the ladders two markers, the horn's and the bell's, lit while the one sounds and the other rings.
 // - Along the foot, a lamp and a word for the engine: grey and off, amber and being started, green and running, or red
@@ -52,6 +57,10 @@ public final class StockHud {
     private static final int THROTTLE = 0xFF55E065, THROTTLE_DIM = 0xFF1C3B20, BRAKE = 0xFFFFB02E, BRAKE_DIM = 0xFF45310F;
     // The engine's lamp: off, being started, running, and out of what it runs on.
     private static final int LAMP_OFF = 0xFF707070, LAMP_STARTING = 0xFFFFB02E, LAMP_RUNNING = 0xFF55E065, LAMP_OUT = 0xFFFF5555;
+    // The gauges: what each is filled with, the ground it's filled on, and what one that's low is filled with; and how
+    // full, at most, one is low.
+    private static final int FUEL = 0xFFE6D27A, WATER = 0xFF5AA9FF, COAL = 0xFFB0B0B8, POWER = 0xFF5FD4C4, GAUGE_DIM = 0xFF2A2A2E, GAUGE_LOW = 0xFFFF5555;
+    private static final double LOW = 0.1;
     // A marker that's lit, and the word on it.
     private static final int MARKER = 0xFFFFE04A, MARKER_WORD = 0xFF202020;
     // Every word the engine's lamp has: the panel is wide enough for the widest.
@@ -61,7 +70,26 @@ public final class StockHud {
     private static int driven = -1, noticeSeen;
     private static long noticeUntil;
 
+    // One of the panel's gauges: the word over it, which store it's of, and what it's filled with.
+    private record Gauge(String head, StockDefinition.Hold hold, int colour) {}
+
     private StockHud() {}
+
+    // The gauges a locomotive's panel has: one for each thing its engine runs on.
+    private static List<Gauge> gauges(LocomotiveEntity locomotive) {
+        StockDefinition definition = locomotive.definition();
+        StockDefinition.Engine engine = definition == null ? null : definition.engine().orElse(null);
+        List<Gauge> gauges = new ArrayList<>();
+        if (engine != null && engine.diesel().isPresent()) {
+            gauges.add(new Gauge("panel.fuel", StockDefinition.Hold.TANK, FUEL));
+        } else if (engine != null && engine.steam().isPresent()) {
+            gauges.add(new Gauge("panel.water", StockDefinition.Hold.TANK, WATER));
+            gauges.add(new Gauge("panel.coal", StockDefinition.Hold.BUNKER, COAL));
+        } else if (engine != null && engine.electric().isPresent()) {
+            gauges.add(new Gauge("panel.power", StockDefinition.Hold.BATTERY, POWER));
+        }
+        return gauges;
+    }
 
     public static void register(RegisterGuiLayersEvent event) {
         event.registerAbove(VanillaGuiLayers.OVERLAY_MESSAGE, ArcforgeRailroading.id("stock_controls"), StockHud::render);
@@ -116,14 +144,27 @@ public final class StockHud {
         for (String each : STATUSES) {
             statusWidth = Math.max(statusWidth, font.width(word(each)));
         }
+        List<Gauge> gauges = gauges(locomotive);
         DriverPanel.Layout layout = DriverPanel.layout(graphics.guiWidth(), graphics.guiHeight(), new DriverPanel.Words(font.lineHeight, font.width(throttle),
                 font.width(brake), font.width(reverser), placeWidth, DriverPanel.SPEED_SCALE * Math.max(font.width(speed), font.width("000")), font.width(unit),
-                statusWidth, font.width(horn), font.width(bell)));
+                statusWidth, font.width(horn), font.width(bell), gauges.stream().map(gauge -> font.width(word(gauge.head()))).toList(), font.width("100%")));
 
         DriverPanel.Box panel = layout.panel();
         graphics.fill(panel.x(), panel.y(), panel.right(), panel.bottom(), ARGB.black(minecraft.options.textBackgroundOpacity().get().floatValue()));
         ladder(graphics, font, layout, layout.throttle(), throttle, locomotive.throttle(), THROTTLE, THROTTLE_DIM, horn, locomotive.hornSounding());
         ladder(graphics, font, layout, layout.brake(), brake, locomotive.brake(), BRAKE, BRAKE_DIM, bell, locomotive.bellRinging());
+        // The gauges: each as full as its store.
+        for (int i = 0; i < gauges.size(); i++) {
+            Gauge gauge = gauges.get(i);
+            StockDefinition.Store store = locomotive.store(gauge.hold());
+            double share = store == null ? 0 : Math.clamp((double) locomotive.stored(gauge.hold()) / store.capacity(), 0, 1);
+            int colour = share <= LOW ? GAUGE_LOW : gauge.colour();
+            DriverPanel.Box box = layout.gauges().get(i), filled = layout.filled(box, share);
+            centred(graphics, font, word(gauge.head()), box, layout.heads(), colour, true);
+            graphics.fill(box.x(), box.y(), box.right(), box.bottom(), GAUGE_DIM);
+            graphics.fill(filled.x(), filled.y(), filled.right(), filled.bottom(), colour);
+            centred(graphics, font, Component.literal(DriverPanel.percent(share) + "%"), box, layout.numbers(), WHITE, true);
+        }
         // The reverser: the place it's in boxed.
         centred(graphics, font, reverser, layout.side(), layout.heads(), WHITE, true);
         int row = DriverPanel.row(locomotive.reverser());

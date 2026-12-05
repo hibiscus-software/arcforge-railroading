@@ -2632,11 +2632,17 @@ final class StockGameTests {
     // The driver's panel stands in the bottom right corner of the screen, all of it on the screen and clear of the
     // hotbar and what's beside and over it, whatever the window's size and the GUI's scale, and whatever the words on it
     // measure; everything on it is inside it, in its own place; a ladder has a rung to a notch, lit from the bottom up
-    // to the notch it's in; and the reverser's place is forward at the top, reverse at the bottom.
+    // to the notch it's in; a gauge stands beside the ladders for each thing the engine runs on, as tall as they are
+    // and filled from its foot as far as its store is full; and the reverser's place is forward at the top, reverse at
+    // the bottom.
     static void driverPanel(GameTestHelper helper) {
-        // The panel's words as the game's font has them in English, and as long as another language might.
-        DriverPanel.Words english = new DriverPanel.Words(9, 17, 17, 17, 5, 34, 22, 52, 23, 23), wordy = new DriverPanel.Words(9, 48, 60, 44, 9, 34, 30, 110, 40, 44);
-        for (DriverPanel.Words words : List.of(english, wordy)) {
+        // The panel's words as the game's font has them in English, and as long as another language might: a
+        // diesel's, with its fuel gauge, a steam engine's, with two, and one's with no gauge.
+        DriverPanel.Words english = new DriverPanel.Words(9, 17, 17, 17, 5, 34, 22, 52, 23, 23, List.of(23), 24);
+        DriverPanel.Words steam = new DriverPanel.Words(9, 17, 17, 17, 5, 34, 22, 52, 23, 23, List.of(17, 23), 24);
+        DriverPanel.Words wordy = new DriverPanel.Words(9, 48, 60, 44, 9, 34, 30, 110, 40, 44, List.of(40, 36), 24);
+        DriverPanel.Words bare = new DriverPanel.Words(9, 17, 17, 17, 5, 34, 22, 52, 23, 23, List.of(), 24);
+        for (DriverPanel.Words words : List.of(english, steam, wordy, bare)) {
             for (int[] window : new int[][] {{854, 480}, {640, 480}, {1280, 720}, {1366, 768}, {1920, 1080}, {2560, 1440}, {480, 854}, {320, 240}}) {
                 for (int asked = 1; asked <= 4; asked++) {
                     // (The game brings the GUI's scale down until the screen is 320 by 240 of its px or more.)
@@ -2663,6 +2669,21 @@ final class StockGameTests {
                             new DriverPanel.Box(throttle.x(), layout.heads(), throttle.width(), words.line()),
                             new DriverPanel.Box(side.x(), layout.unit(), side.width(), words.line()))) {
                         helper.assertTrue(panel.holds(box) && box.width() > 0 && box.height() > 0, Component.literal(box + " is on the panel " + panel + on));
+                    }
+                    // A gauge for each head, side by side between the ladders and the reverser's column, as tall as the
+                    // ladders and wide enough for its head and its number; filled from its foot.
+                    helper.assertValueEqual(layout.gauges().size(), words.gauges().size(), Component.literal("gauges"));
+                    DriverPanel.Box before = brake;
+                    for (int i = 0; i < layout.gauges().size(); i++) {
+                        DriverPanel.Box gauge = layout.gauges().get(i);
+                        helper.assertTrue(panel.holds(gauge) && before.right() < gauge.x() && gauge.right() < side.x() && gauge.y() == throttle.y()
+                                && gauge.height() == throttle.height() && gauge.width() >= Math.max(words.gauges().get(i), words.percent()),
+                                Component.literal("the gauge " + gauge + " stands after " + before + on));
+                        DriverPanel.Box half = layout.filled(gauge, 0.5), full = layout.filled(gauge, 1), drop = layout.filled(gauge, 0.0001), none = layout.filled(gauge, 0);
+                        helper.assertTrue(full.equals(gauge) && half.bottom() == gauge.bottom() && half.height() == gauge.height() / 2 && half.width() == gauge.width()
+                                && drop.height() == 1 && drop.bottom() == gauge.bottom() && none.height() == 0 && layout.filled(gauge, 3).equals(gauge),
+                                Component.literal("a gauge fills from its foot, got " + half + " of " + gauge));
+                        before = gauge;
                     }
                     // The ladders stand side by side, the reverser's column beside them, each wide enough for its words.
                     helper.assertTrue(throttle.right() < brake.x() && brake.right() < side.x() && throttle.y() == brake.y() && throttle.height() == brake.height()
@@ -2698,6 +2719,12 @@ final class StockGameTests {
             }
         }
         // On a screen with room beside the hotbar it's at the foot of the screen; on a narrower one, above the hotbar.
+        // It's taller than the hotbar and its bars together, and a gauge makes it wider.
+        helper.assertTrue(DriverPanel.layout(854, 480, english).panel().height() > 100 && DriverPanel.layout(854, 480, english).panel().width()
+                > DriverPanel.layout(854, 480, bare).panel().width() && DriverPanel.layout(854, 480, steam).panel().width() > DriverPanel.layout(854, 480, english).panel().width(),
+                Component.literal("the panel's size, got " + DriverPanel.layout(854, 480, english).panel()));
+        helper.assertTrue(DriverPanel.percent(0) == 0 && DriverPanel.percent(0.001) == 1 && DriverPanel.percent(0.5) == 50 && DriverPanel.percent(0.999) == 99
+                && DriverPanel.percent(1) == 100 && DriverPanel.percent(2) == 100, Component.literal("how full a gauge says it is"));
         DriverPanel.Box roomy = DriverPanel.layout(854, 480, english).panel(), narrow = DriverPanel.layout(427, 240, english).panel();
         helper.assertTrue(roomy.bottom() == 476 && narrow.bottom() <= 240 - 24 && narrow.y() >= 4, Component.literal("the panel is at " + roomy + " and " + narrow));
         // A screen too small for it, which the game never has: what fits of it is on, from its top left.

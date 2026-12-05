@@ -185,23 +185,26 @@ While you're in the seat the **driver's panel** is in the bottom right corner of
 ground like the game's own:
 
 ```
- THR    DYN     REV
- ----   ----     F
- ----   ----    [N]
- ----   ----     R
- ####   ----
- ####   ----    42
- ####   ----   km/h
- ####   ####
- ####   ####
-  5      2
+ THR    DYN    FUEL    REV
+ ----   ----   |  |     F
+ ----   ----   |  |    [N]
+ ----   ----   |##|     R
+ ####   ----   |##|
+ ####   ----   |##|
+ ####   ----   |##|    42
+ ####   ####   |##|   km/h
+ ####   ####   |##|
+  5      2     74%
  HORN   BELL
  * Running
 ```
 
 - Two ladders of eight rungs, a rung to a notch: the throttle's (`THR`), green, and the dynamic brake's (`DYN`),
   amber. Each is lit from the bottom up to the notch it's in, with that notch's number under it.
-- Beside them the reverser (`REV`): `F`, `N` and `R` one above another, the one it's in boxed.
+- Beside them a gauge for what the engine runs on: a diesel's fuel (`FUEL`), a steam engine's water and coal (`WTR`,
+  `COAL`), an electric one's charge (`PWR`). It's filled as far as the tank is full, with how full that is in a hundred
+  under it, and turns red when it's down to a tenth.
+- Beside that the reverser (`REV`): `F`, `N` and `R` one above another, the one it's in boxed.
 - Under those the speed, in km/h.
 - Under the ladders, `HORN` and `BELL`, lit while the horn sounds and the bell rings.
 - Along the foot, a lamp and a word for the engine: grey and `Engine Off`, amber and `Starting`, green and `Running`,
